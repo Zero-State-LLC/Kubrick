@@ -13,3 +13,10 @@ df12c0f208ba9ca876a86623dfe676cc01964e79:examples/local-review/observations.json
 df12c0f208ba9ca876a86623dfe676cc01964e79:skills/kubrick/examples/local-review/observations.json:generic-api-key:9
 df12c0f208ba9ca876a86623dfe676cc01964e79:skills/kubrick/examples/local-review/observations.json:generic-api-key:54
 df12c0f208ba9ca876a86623dfe676cc01964e79:skills/kubrick/examples/local-review/observations.json:generic-api-key:106
+# Owner-approved PR #158 fixture findings only.
+2a13966b46d65c344152a7e8a3b570bd147b7405:examples/local-review/observations.json:generic-api-key:9
+2a13966b46d65c344152a7e8a3b570bd147b7405:examples/local-review/observations.json:generic-api-key:54
+2a13966b46d65c344152a7e8a3b570bd147b7405:examples/local-review/observations.json:generic-api-key:106
+2a13966b46d65c344152a7e8a3b570bd147b7405:skills/kubrick/examples/local-review/observations.json:generic-api-key:9
+2a13966b46d65c344152a7e8a3b570bd147b7405:skills/kubrick/examples/local-review/observations.json:generic-api-key:54
+2a13966b46d65c344152a7e8a3b570bd147b7405:skills/kubrick/examples/local-review/observations.json:generic-api-key:106

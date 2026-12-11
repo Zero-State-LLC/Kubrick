@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMITS = (
+    "2a13966b46d65c344152a7e8a3b570bd147b7405",
     "c24e992d70c30f6c2e0d7c35ada0b2f09246ce5f",
     "df12c0f208ba9ca876a86623dfe676cc01964e79",
 )
@@ -70,7 +71,7 @@ def validate(binary: str) -> None:
                if line.strip() and not line.lstrip().startswith("#")]
     expected = {f"{sha}:{path}:generic-api-key:{line}"
                 for sha in COMMITS for path in PATHS for line in (9, 54, 106)}
-    require(len(entries) == 12 and set(entries) == expected, "exception set differs from approval")
+    require(len(entries) == 18 and set(entries) == expected, "exception set differs from approval")
 
     with tempfile.TemporaryDirectory(prefix="kubrick-scanner-") as directory:
         scratch = Path(directory)
@@ -82,11 +83,11 @@ def validate(binary: str) -> None:
         history = scratch / "history.git"
         git(scratch, "clone", "--mirror", "--no-hardlinks", str(ROOT), str(history))
         _, original = scan(binary, history, empty, scratch / "original.json")
-        require(len(original) == 12 and {f["Fingerprint"] for f in original} == expected,
-                "unfiltered history differs from the 12 reviewed findings")
+        require(len(original) == 18 and {f["Fingerprint"] for f in original} == expected,
+                "unfiltered history differs from the 18 reviewed findings")
         code, filtered = scan(binary, ROOT, ignore, scratch / "filtered.json")
         require(code == 0 and not filtered, "full history still has unreviewed findings")
-        print("PASS: exactly 12 reviewed historical findings; zero after exact exceptions")
+        print("PASS: exactly 18 reviewed historical findings; zero after exact exceptions")
 
         probe = scratch / "probe"
         probe.mkdir()
