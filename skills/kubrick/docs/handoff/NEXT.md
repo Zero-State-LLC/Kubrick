@@ -1,20 +1,21 @@
-# Kubrick handoff for Surface and Codex
+# Kubrick handoff for Codex on Mac
 
 ## Resume prompt
 
-Open the Kubrick checkout in Codex on the Surface and send this prompt.
+Open the Kubrick checkout in Codex on your Mac and send this prompt.
 
 ```text
-Resume Kubrick as Astra on this Surface. Read AGENTS.md, this handoff,
+Resume Kubrick as Astra on this Mac. Read AGENTS.md, this handoff,
 intent/2026-12-10-local-filmmaker-workflow/intent.md and its spec.md.
 Use Zero-State-LLC/Kubrick. Check the remote, branch, working tree and HEAD.
 Fetch origin/main and verify that 207f8a08d2a89705e51744feb422dd16d1b64a45
 is an ancestor. Preserve local edits. Fast-forward a clean main if needed.
 The filmmaker candidate and macOS fixes already merged in PR #158.
 
-Check the actual Windows architecture, Python version, FFmpeg and FFprobe.
+Record sw_vers, uname -m, the Python version and platform.machine().
+Check that Python runs natively and verify FFmpeg and FFprobe availability.
 Use an isolated environment. Run the fast checks and local first-film
-demo below in a fresh project. Open the printed review, verify all three
+demo below in a fresh project. Run the board-vision setup regression. Open the printed review, verify all three
 boards and the 2.00 to 3.75 second repair marker, and check local playback.
 Record any unavailable dependencies or client limitations. Report the SHA,
 commands, results, review path and remaining owner decisions.
@@ -25,18 +26,29 @@ for owner review. Keep all film outputs proposed. Pause for owner approval
 before spending, external publication, merges or creative promotion.
 ```
 
-## Windows first run
+## macOS first run
 
-From the repository root in PowerShell, use a fresh environment and project
-path. These commands assume the Python 3.12 launcher is available. Use the
-installed compatible interpreter if necessary.
+Run these commands in Terminal from the repository root with native Python
+3.12. Use a fresh project directory so existing film files stay separate.
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-ci.txt opentimelineio==0.18.1
-.\.venv\Scripts\python.exe tools\verify.py fast
-.\.venv\Scripts\python.exe tools\first_film.py --host codex --project "..\Kubrick Surface Film" --otio
+```sh
+sw_vers
+uname -m
+python3.12 -c 'import platform, sys; print(sys.version, platform.machine())'
+ffmpeg -version
+ffprobe -version
+run_dir="$(mktemp -d "${TMPDIR:-/tmp}/kubrick-mac.XXXXXX")"
+python3.12 -m venv "$run_dir/venv"
+py="$run_dir/venv/bin/python"
+"$py" -m pip install -r requirements-ci.txt opentimelineio==0.18.1
+"$py" tools/verify.py fast
+"$py" -m pytest -q scripts/test_board_vision_tools.py::test_setup_persists_the_selected_judge
+"$py" tools/first_film.py --host codex --project "$run_dir/Kubrick Mac Film" --otio
 ```
+
+Open the printed review path in a browser. Keep the media folder alongside
+the HTML and OTIO files. This demo uses temporary storage. Copy the entire
+film project to a permanent location if you want to keep it.
 
 ## Merged checkpoint
 
@@ -47,7 +59,7 @@ candidate `7df1ebd8`. Use main for pickup. That local SHA was consolidated
 into the PR and is not required for a fresh clone.
 
 - Native Windows x64 passed 687 tests with four POSIX skips and 83.39%
-  statement coverage. The Surface needs its own device check.
+  statement coverage.
 - Stock arm64 macOS passed 691 tests with 83.36% coverage, including
   detached proxy startup and repeatable judge persistence. Ubuntu passed
   all 95 targeted tests. [Mac run](https://github.com/Zero-State-LLC/Kubrick/actions/runs/48876933150/job/150308019738)
