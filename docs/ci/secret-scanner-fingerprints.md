@@ -10,6 +10,14 @@ facts, provider prompts, and prior shot fingerprints. These are evidence
 identifiers, not credentials. The three checked-in values matched regenerated
 installed-demo output during diagnosis.
 
+## PR #158 follow-up
+
+The owner approved six additional findings from commit
+`2a13966b46d65c344152a7e8a3b570bd147b7405`. All three identifiers in both
+historical files matched the fresh native Mac first-film compile at
+`0f73e0f`. The same two paths, rule and line numbers apply.
+The combined set contains 18 reviewed findings.
+
 ## Exact scope
 
 The root `.gitleaksignore` lists only the reviewed finding fingerprints:
@@ -36,7 +44,7 @@ From a full development clone, with Git, Python 3.10+, and Gitleaks 8.30.1:
 python tools/validate_gitleaks_fingerprints.py
 ```
 
-The harness requires the exact 12-entry exception set. It scans a temporary
+The harness requires the exact 18-entry exception set. It scans a temporary
 bare mirror without exceptions, then scans the source history with them.
 The unfiltered control must report exactly the 12 reviewed findings; the
 filtered scan must report none. Gitleaks automatically loads an ignore file

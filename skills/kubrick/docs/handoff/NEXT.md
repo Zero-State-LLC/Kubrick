@@ -1,6 +1,18 @@
 # Kubrick handoff for Codex on Mac
 
-## Resume prompt
+## Mac pickup after PR #158
+
+At `0f73e0f`, native arm64 Python 3.12.13 on macOS 26.3.1 passed smoke,
+52 fast tests and judge persistence with loopback access. FFmpeg and FFprobe
+8.1.2 were available. The Codex first-film demo with OTIO 0.18.1 produced
+three boards and the 2.00 to 3.75 second marker. Chrome played the embedded
+clip past two seconds. Outputs remain proposed.
+
+Main CI and Hermes passed. Security reported six findings matching the fresh
+compile. The owner approved [six exact exceptions](../ci/secret-scanner-fingerprints.md)
+for this revision. Verify hosted checks before merge. Release remains on hold.
+
+## Original resume prompt
 
 Open the Kubrick checkout in Codex on your Mac and send this prompt.
 
