@@ -53,6 +53,7 @@ from kubrick.gates.board_image_plan import (
     subject_box,
 )
 from kubrick.gates.board_lock_checks import judge_lock_checks, lock_verdicts, warn_only_rows
+from kubrick.gates.board_receipt import binding, scoped_document
 from kubrick.qc.board_pixels import (
     Crop,
     ImageUnreadable,
@@ -69,6 +70,7 @@ from kubrick.qc.board_vision import (
     resolve_embedder,
     resolve_judge,
 )
+from kubrick.runtime.runtime_identity import value_digest as fingerprint
 
 _RECOMMENDATION = (
     "regenerate the board for this shot from the approved ref_pack identity views "
@@ -110,6 +112,7 @@ class _Backends:
     answers_path: str | None = None
     embed_error: str = ""
     judge_error: str = ""
+    detector: Callable | None = None
     cache: dict[str, list[float]] = field(default_factory=dict)
 
     def get_embedder(self) -> Embedder:
@@ -236,10 +239,28 @@ def _check_frame(
         else:
             crop = isolate_subject(image, box)
         views = identity_views(spec, base_dir)
-        rows.append(_identity(shot, name, crop, views, threshold, backends))
-        questions = lock_questions(document, name, spec)
-        rows.extend(judge_lock_checks(shot, name, crop.image, digest, questions,
-                                      backends.get_judge))
+        identity_crop = crop
+        head_boxes = frame.get("head_boxes") or {}
+        head_box = head_boxes.get(name) if isinstance(head_boxes, Mapping) else None
+        if head_box is None and backends.detector is not None and single:
+            head_box = backends.detector(image, name)
+        if head_box is not None:
+            from kubrick.qc.board_pixels import crop as crop_pixels
+            from kubrick.qc.board_pixels import normalized_box
+            coords = normalized_box(image, head_box)
+            if coords is not None:
+                identity_crop = Crop(crop_pixels(image, coords), coords, "head_box")
+        if backends.detector is not None and identity_crop.method != "head_box":
+            rows.append(_row(shot, "identity", "UNVERIFIED", "BOARD_IDENTITY_UNVERIFIED",
+                             detail="head detector returned no usable box", character=name))
+        else:
+            rows.append(_identity(shot, name, identity_crop, views, threshold, backends))
+        questions = lock_questions(scoped_document(document, frame), name, spec)
+        # Hand, material and prop questions need context outside a head box.
+        details = judge_lock_checks(shot, name, image, digest, questions, backends.get_judge)
+        for row in details:
+            row["crop"] = "full_frame"
+        rows.extend(details)
     return rows
 
 
@@ -294,6 +315,9 @@ def check_board_images(
     judge: LockJudge | None = None,
     answers_path: str | None = None,
     identity_threshold: float | None = None,
+    cache_dir: Path | None = None,
+    check_version: str | None = None,
+    head_detector: Callable | None = None,
     opt_out: bool = False,
     opt_out_reason: str = "",
     opt_out_source: str = "",
@@ -302,8 +326,20 @@ def check_board_images(
     """Check the board image of every selected shot. ``shots=None`` checks them all."""
     if opt_out:
         return _opted_out(opt_out_reason, opt_out_source, shots, log)
+    import os
+    answers_path = answers_path or os.environ.get("KUBRICK_BOARD_JUDGE_ANSWERS")
     root = Path(base_dir) if base_dir is not None else Path.cwd()
-    backends = _Backends(embedder=embedder, judge=judge, answers_path=answers_path)
+    policy = document.get("board_image_gate")
+    if isinstance(policy, Mapping) and policy.get("head_detector") == "opencv-frontal":
+        from kubrick.qc.head_detector import FrontalHeadDetector
+        head_detector = FrontalHeadDetector()
+    backends = _Backends(embedder=embedder, judge=judge, answers_path=answers_path,
+                         detector=head_detector)
+    if cache_dir is not None:
+        from kubrick.runtime.io_safety import resolve_bounded_path
+        cache_dir = resolve_bounded_path(cache_dir, for_write=True)
+        cache_dir.mkdir(parents=True, exist_ok=True)
+    receipts = {}
     checks: list[dict[str, object]] = []
     warnings: list[dict[str, object]] = []
     earlier: dict[str, str] = {}
@@ -336,6 +372,29 @@ def check_board_images(
         if not selected or image is None:
             continue
         checked += 1
+        cache_path = None
+        cacheable = all(backend is None or bool(getattr(backend, "name", None))
+                        for backend in (head_detector, judge, embedder))
+        if cache_dir is not None and check_version and cacheable:
+            cache_config = {"version": check_version, "threshold": identity_threshold,
+                            "detector": getattr(head_detector, "name", None),
+                            "embedder": getattr(embedder, "name", None),
+                            "judge": getattr(judge, "name", None),
+                            "answers_path": answers_path, "prior_use": reused}
+            try:
+                cache_key = fingerprint(binding(document, frame, shot, root, cache_config))
+                cache_path = cache_dir / (cache_key + ".json")
+                saved = json.loads(cache_path.read_text(encoding="utf-8"))
+                receipt = saved["receipt"]
+                digest_ok = receipt["digest"] == fingerprint([receipt["inputs"], receipt["checks"]])
+                if (saved["key"] == cache_key and receipt["status"] == "PASS"
+                        and digest_ok and receipt["inputs"] == binding(
+                            document, frame, shot, root, receipt["config"])):
+                    receipts[shot] = receipt
+                    checks.extend(receipt["checks"])
+                    continue
+            except (KeyError, TypeError, ValueError, OSError):
+                pass
         checks.append(_row(shot, "image", "PASS", None, path=str(path), sha256=digest,
                            size=[image.width, image.height]))
         if reused is not None and is_hard_cut(frame):
@@ -346,7 +405,37 @@ def check_board_images(
                                detail="the board hides the identity the shot reveals"))
         checks.extend(_check_frame(document, frame, shot, image, digest, root,
                                    identity_threshold, backends))
-    return _summarize(checks, warnings, checked, backends)
+        selected_checks = [row for row in checks if row["shot"] == shot]
+        for row in selected_checks:
+            row["observed_at"] = datetime.now(timezone.utc).isoformat()
+            row.setdefault("reason", row.get("detail") or row.get("code") or str(row["status"]))
+            row.update(source_sha256=digest, check_version="board-check/2",
+                       evidence_mode="fixture" if answers_path or row.get("judge") == "recorded"
+                       else "model observation" if row["check"] in {"identity", "lock_detail"}
+                       else "local measurement")
+        config = {"check_version": check_version, "threshold": identity_threshold,
+                  "judge": getattr(backends.judge, "name", None),
+                  "embedder": getattr(backends.embedder, "name", None),
+                  "detector": getattr(head_detector, "name", None),
+                  "answers_path": str(Path(answers_path).resolve()) if answers_path else None}
+        try:
+            inputs = binding(document, frame, shot, root, config)
+        except (ImageUnreadable, OSError):
+            inputs = None
+        clean = all(row["status"] in {"PASS", "WARN"} for row in selected_checks)
+        passed = inputs is not None and clean
+        receipts[shot] = {"inputs": inputs, "config": config, "base_dir": str(root.resolve()),
+                          "checks": selected_checks, "status": "PASS" if passed else "BLOCKED",
+                          "digest": fingerprint([inputs, selected_checks])}
+        if cache_path and passed:
+            import tempfile
+            with tempfile.NamedTemporaryFile(dir=cache_path.parent, suffix=".tmp", mode="w",
+                                             delete=False, encoding="utf-8") as handle:
+                json.dump({"key": cache_key, "receipt": receipts[shot]}, handle)
+            Path(handle.name).replace(cache_path)
+    result = _summarize(checks, warnings, checked, backends)
+    result["receipts"] = receipts
+    return result
 
 
 def _frame_rows(document: Mapping[str, object]) -> list[Mapping[str, object]]:
@@ -440,6 +529,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--input", required=True, help="storyboard plan (YAML/JSON)")
     parser.add_argument("--shot", action="append", default=None, help="shot to check")
     parser.add_argument("--out", default=None)
+    parser.add_argument("--cache", type=Path, help="directory for versioned checks")
+    parser.add_argument("--check-version", help="immutable backend configuration version")
     add_board_image_arguments(parser)
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
@@ -453,6 +544,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     requested, reason, source = opt_out_requested(args.board_image_opt_out)
     report = check_board_images(
         raw,
+        cache_dir=args.cache,
+        check_version=args.check_version,
         shots=set(args.shot) if args.shot else None,
         base_dir=Path(args.input).resolve().parent,
         answers_path=args.board_judge_answers,

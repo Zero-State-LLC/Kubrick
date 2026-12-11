@@ -278,8 +278,9 @@ def carrier_for(
             lock_id = ident.strip()
     if _start_carries(frame):
         status, evidence, code, detail = _image_status(frame, lock_id, text, lock)
-        if status == "verified":
-            return _carrier_record(lock_id, "start_frame", evidence, "verified")
+        from kubrick.gates.board_receipt import matches
+        if status != "contradicted" and matches(document, frame, lock_id, character):
+            return _carrier_record(lock_id, "start_frame", "board_receipt", "verified")
         if status == "contradicted":
             return _carrier_record(
                 lock_id, "contradicted", evidence, "contradicted", code, detail,

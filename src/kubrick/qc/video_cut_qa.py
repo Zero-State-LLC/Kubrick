@@ -48,7 +48,8 @@ def _start_frame_commands(
             f"ffmpeg -hide_banner -ss {at:.3f} -i {shlex.quote(final)} -i {shlex.quote(asset)} "
             f'-frames:v 1 -lavfi "{MAE_FILTER}" -f null -'
         )
-        commands.append({"kind": "start_frame_mae", "shot": row.get("shot"), "command": command})
+        commands.append({"kind": "start_frame_mae", "shot": row.get("shot"), "at": at,
+                         "asset": asset, "command": command})
     return commands
 
 
@@ -70,13 +71,15 @@ def cut_qa(
         expected.append({"index": i, "at_seconds": at, "tolerance_seconds": tolerance})
         for suffix, t in (("before", at - 0.04), ("after", at + 0.04)):
             commands.append(
-                {"kind": "frame_grab", "command": _grab(final, t, f"cut-{i:02d}-{suffix}.png")}
+                {"kind": "frame_grab", "at": t,
+                 "command": _grab(final, t, f"cut-{i:02d}-{suffix}.png")}
             )
     scene = (
         f"ffmpeg -hide_banner -i {shlex.quote(final)} "
         f"-filter:v \"select='gt(scene,{threshold})',showinfo\" -f null -"
     )
-    commands.append({"kind": "scene_detect", "command": scene})
+    commands.append({"kind": "scene_detect", "threshold": threshold, "cuts": cuts,
+                     "tolerance": tolerance, "command": scene})
     commands.extend(_start_frame_commands(document, rows, final))
     return {
         "status": "PROPOSED",
