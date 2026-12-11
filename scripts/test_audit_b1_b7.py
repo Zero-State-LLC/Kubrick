@@ -55,9 +55,29 @@ def test_b2_ci_runs_pytest_and_every_script_test() -> None:
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     hermes = (ROOT / ".github/workflows/hermes-evals.yml").read_text(encoding="utf-8")
     assert "requirements-ci.txt" in ci
-    assert "pytest -q scripts tests tests_audit" in ci
-    assert ci.count("pytest -q scripts tests tests_audit") == 1
-    assert "set -euo pipefail" in ci
+    assert ci.count("python tools/verify.py full") == 1
+    # Observe the verifier's real argument vectors and failure propagation.
+    import runpy
+    from unittest.mock import patch
+
+    verifier = runpy.run_path(str(ROOT / "tools/verify.py"))
+    commands = []
+
+    def simulate(argv, **kwargs):
+        commands.append(argv)
+        return subprocess.CompletedProcess(argv, 1 if "pytest" in argv else 0)
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(
+        verifier["main"].__globals__, ROOT=Path(tmp)
+    ), patch.object(sys, "argv", ["verify.py", "full"]), patch.object(
+        subprocess, "run", side_effect=simulate
+    ):
+        assert verifier["main"]() != 0
+    pytest_calls = [command for command in commands if "pytest" in command]
+    assert len(pytest_calls) == 1
+    assert pytest_calls[0][-3:] == ["scripts", "tests", "tests_audit"]
+    assert "coverage" in pytest_calls[0]
+    assert any("--fail-under=75" in command for command in commands)
     assert "for test in scripts/test_*.py" not in ci
     assert "stdlib-contract" in hermes and "validation-eval" in hermes
     eval_at = hermes.find("run_hermes_evals.py")
@@ -67,7 +87,7 @@ def test_b2_ci_runs_pytest_and_every_script_test() -> None:
     names = sorted(path.name for path in SCRIPTS.glob("test_*.py"))
     assert names
     project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'testpaths = ["scripts"]' in project
+    assert 'testpaths = ["scripts", "tests", "tests_audit"]' in project
     assert 'python_files = ["test_*.py"]' in project
 
 

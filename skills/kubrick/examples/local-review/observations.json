@@ -6,7 +6,7 @@
       "crop": "full frame",
       "observed_at": "2026-12-10",
       "check_version": "staging-review/1",
-      "evidence_key": "cc0b92a1de4668946e97ac6d4e8ed4fe1f75b5dc39a208ed1e5ebdb896587f75",
+      "evidence_key": "a60c93dcce44b091f7fe3b57ad25a307ec509d709734634826fba70b53ee0e5f",
       "observed": {
         "supervisor": {
           "status": "observed",
@@ -51,7 +51,7 @@
       "crop": "full frame",
       "observed_at": "2026-12-10",
       "check_version": "staging-review/1",
-      "evidence_key": "b653988133432867f054de988fc429d8ad2c3f327f978eff722861ee67592002",
+      "evidence_key": "de54149d64abbc00a58a3e739b7543a0198fffb45a855a88af38c742f4e12061",
       "observed": {
         "subordinate": {
           "status": "ambiguous",
@@ -103,7 +103,7 @@
       "crop": "full frame",
       "observed_at": "2026-12-10",
       "check_version": "staging-review/1",
-      "evidence_key": "655641ff405a01c4a04c9e43752e6d362e50c6e8b2a8f389b0ed7c4eabed77b7",
+      "evidence_key": "a6e2100276126d3e36d5b5119f704ae05529c01992f976fe1fbacd9c0457739b",
       "observed": {
         "open to subordinate and closed to former supervisor": {
           "status": "observed",

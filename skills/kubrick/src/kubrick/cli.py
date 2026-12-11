@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from kubrick.paths import SCRIPTS, SKILL_ROOT, telemetry_state_dir
 
@@ -29,6 +30,7 @@ import kubrick.runtime.intent_router as ir  # noqa: E402
 import kubrick.runtime.runtime_deps as runtime_deps  # noqa: E402
 import kubrick.runtime.telemetry as telemetry  # noqa: E402
 from kubrick.runtime.diagnostics import abort, diagnostic  # noqa: E402
+from kubrick.runtime.project_context import select_project  # noqa: E402
 
 
 def _abort_router(error: ir.RouterError) -> None:
@@ -81,6 +83,8 @@ def _child_env(*, include_telemetry_token: bool = False) -> dict[str, str]:
     telemetry adapter receives ``KUBRICK_TELEMETRY_TOKEN``.
     """
     env = dict(os.environ)
+    if sys.dont_write_bytecode:
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
     if not include_telemetry_token:
         env.pop("KUBRICK_TELEMETRY_TOKEN", None)
     if not env.get("KUBRICK_CALLER_CWD"):
@@ -91,7 +95,18 @@ def _child_env(*, include_telemetry_token: bool = False) -> dict[str, str]:
 def _prepared_argv(argv: list[str], env: dict[str, str]) -> list[str]:
     """Absolutize relative path flags against the caller cwd (#82)."""
     caller = env.get("KUBRICK_CALLER_CWD", "").strip() or os.getcwd()
-    return caller_paths.rewrite(argv, caller)
+    project = env.get("KUBRICK_PROJECT_DIR", "").strip()
+    try:
+        return caller_paths.rewrite(argv, caller, project=Path(project) if project else None)
+    except (OSError, ValueError) as error:
+        _abort_router(ir.RouterError(str(error)))
+        raise SystemExit(2) from error
+
+
+def _command(script: Path, argv: list[str], env: dict[str, str]) -> list[str]:
+    if env.get("KUBRICK_MCP_DISPATCH") == "1":
+        return [PY, str(SCRIPTS / "_mcp_dispatch.py"), str(script), *argv]
+    return [PY, str(script), *argv]
 
 
 def _dispatch_smoke(call: ir.IntentCall) -> None:
@@ -103,7 +118,10 @@ def _dispatch_smoke(call: ir.IntentCall) -> None:
         "validate_hermes_skill.py",
         "validate_pattern_corpus.py",
     ):
-        r = subprocess.run([PY, str(SCRIPTS / script), *argv], cwd=ROOT, env=env)
+        r = subprocess.run(
+            _command(SCRIPTS / script, argv, env),
+            cwd=env.get("KUBRICK_PROJECT_DIR") or ROOT, env=env,
+        )
         if r.returncode != 0:
             raise SystemExit(r.returncode)
     print("check smoke: PASS")
@@ -118,6 +136,12 @@ def _execution_argv(call: ir.IntentCall) -> list[str]:
     flag so the implementation never has to infer operator intent.
     """
     argv = list(call.argv)
+    if (
+        (call.intent, call.action) == ("bundle", "sample")
+        and os.environ.get("KUBRICK_PROJECT_DIR")
+        and not any(token == "--root" or token.startswith("--root=") for token in argv)
+    ):
+        argv.extend(["--root", os.environ["KUBRICK_PROJECT_DIR"]])
     if call.intent == "telemetry":
         argv = ["--action", call.action, *argv]
     if call.script.name == "generate_design_spec.py":
@@ -159,6 +183,8 @@ def _top_help(argv: list[str]) -> bool:
     if argv and not (argv[0] in {"-h", "--help", "help"} and len(argv) == 1):
         return False
     sys.stdout.write(ir.format_top_level_help())
+    print("\nProject: kubrick --project <directory> <command>")
+    print("Stdio:   kubrick --project <directory> mcp")
     raise SystemExit(0)
 
 
@@ -177,7 +203,7 @@ def _receipts(argv: list[str]) -> bool:
         return False
     env = _child_env()
     receipt = [PY, str(SCRIPTS / "list_receipts.py"), *_prepared_argv(argv[1:], env)]
-    raise SystemExit(subprocess.call(receipt, cwd=ROOT, env=env))
+    raise SystemExit(subprocess.call(receipt, cwd=env.get("KUBRICK_PROJECT_DIR") or ROOT, env=env))
 
 
 def _qa_sugar(argv: list[str]) -> list[str]:
@@ -288,13 +314,18 @@ def _dispatch(argv: list[str]) -> None:
         )
     if call.intent == "check" and call.action == "smoke":
         _dispatch_smoke(call)
+    if (call.intent, call.action) == ("mcp", "serve"):
+        from kubrick.runtime.mcp_kubrick_server import main as serve
+
+        serve(call.argv)
+        return
     runtime_deps.check_action(ir.MANIFEST, call.intent, call.action)
     env = _child_env(include_telemetry_token=call.intent == "telemetry")
     started = time.monotonic()
     try:
         result = subprocess.run(
-            [PY, str(call.script), *_prepared_argv(_execution_argv(call), env)],
-            cwd=ROOT,
+            _command(call.script, _prepared_argv(_execution_argv(call), env), env),
+            cwd=env.get("KUBRICK_PROJECT_DIR") or ROOT,
             env=env,
         )
     except (OSError, subprocess.SubprocessError):
@@ -305,8 +336,18 @@ def _dispatch(argv: list[str]) -> None:
 
 
 def main() -> None:
+    try:
+        argv = select_project(sys.argv[1:])
+    except (OSError, RuntimeError, ValueError) as error:
+        _abort_router(ir.RouterError(str(error)))
+        return
     _pin_caller_cwd()
-    _dispatch(_prepare_argv(sys.argv[1:]))
+    if argv[:1] == ["mcp"]:
+        from kubrick.runtime.mcp_kubrick_server import main as serve
+
+        serve(argv[1:])
+        return
+    _dispatch(_prepare_argv(argv))
 
 
 if __name__ == "__main__":

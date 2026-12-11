@@ -40,6 +40,10 @@ Kubrick works as a skill for agents such as Hermes, Grok Bot and [OpenClaw](http
 
 ## Quick start
 
+To make your first film review from a coding agent, follow the
+[project-local agent setup](docs/AGENT-SETUP.md). It builds a portable
+three-shot contact sheet with the installation you will use for your project.
+
 ```bash
 git clone https://github.com/Zero-State-LLC/Kubrick.git
 cd Kubrick

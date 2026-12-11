@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+from kubrick.plan.revision_evidence import (
+    ARTIFACTS,
+    MEDIA_KEY_VERSION,
+    VERSION,
+    CarrierIdentities,
+    artifact_keys,
+)
 from kubrick.runtime.runtime_identity import value_digest as fingerprint
 
 
-def compile_review(brief, state, packet=None, previous=None):
+def compile_review(
+    brief, state, packet=None, previous=None, *, plan=None, asset_base=None, asset_root=None,
+):
     rules = brief.get("shot_contract", {})
     frames = state["frames"]
     by_id = {f["frame_id"]: f for f in frames}
@@ -13,26 +22,56 @@ def compile_review(brief, state, packet=None, previous=None):
         raise ValueError("duplicate storyboard frame id")
     if not isinstance(rules, dict) or set(rules) - by_id.keys():
         raise ValueError("shot contract references an unknown frame")
-    public = {f["frame_id"]: f for f in (packet or {}).get("frames", [])}
-    if packet and "shots" in packet:
+    packet = packet or {}
+    public = {f["frame_id"]: f for f in packet.get("frames", [])}
+    if "shots" in packet:
         # Keyframe uses an ordered shot array in its public movie contract.
         movie_shots = packet["shots"]
         if len(movie_shots) != len(frames):
             raise ValueError("Keyframe shot count differs from storyboard")
-        public = {
-            f["frame_id"]: {"prompt": s.get("imagePrompt", "")} for f, s in zip(frames, movie_shots)
-        }
-    old = {s["shot_id"]: s["evidence_key"] for s in (previous or {}).get("shots", [])}
-    keys: dict[str, str] = {}
-    shots, errors = [], []
+        public = {f["frame_id"]: s for f, s in zip(frames, movie_shots)}
+    old = {s["shot_id"]: s for s in (previous or {}).get("shots", [])}
+    previous_version = (previous or {}).get("evidence_key_version")
+    keys: dict[str, dict[str, str]] = {}
+    shots, errors, recheck = [], [], []
+    document = {**state, **(plan or {})}
+    authored = {
+        spec.get("frame_id", f"frame-{ordinal:03d}"): spec
+        for ordinal, spec in enumerate((plan or {}).get("frames", []), start=1)
+    }
+    candidates = ("provider", "aspectRatio", "style", "qualityPreset",
+                  "referenceImages", "reference_images")
+    carrier = CarrierIdentities(asset_base, asset_root)
+    cut_ranges = {
+        row["shot"]: (row["source_in"], row["source_out"])
+        for row in packet.get("cut_list", [])
+    }
+    latent = packet.get("shared_latent_graph") or {}
+    shared = carrier({
+        **{name: packet[name] for name in candidates if name in packet},
+        **{name: document[name] for name in ("reference_images", "board_image_gate")
+           if name in document},
+        **{name: latent[name] for name in ("continuity_rules", "prohibited_resets")
+           if latent.get(name)},
+    })
     for frame in frames:
         shot = frame["frame_id"]
+        provider_shot = public.get(shot, {})
+        image_prompt = provider_shot.get("imagePrompt", provider_shot.get("prompt", ""))
         rule = rules.get(shot, {})
         if rules and not rule:
             errors.append(f"{shot}: missing shot contract")
         prior = rule.get("depends_on", [])
         if any(p not in keys for p in prior):
             errors.append(f"{shot}: dependencies must identify earlier frames")
+        source = None
+        start = provider_shot.get("startImage")
+        if isinstance(start, dict) and "sourceFrame" in start:
+            name = start["sourceFrame"]
+            if isinstance(name, str) and name in keys:
+                source = (name, keys[name]["take"])
+            else:
+                errors.append(f"{shot}: startImage.sourceFrame {name!r} must name an earlier frame")
         facts = rule.get("facts", [])
         if rule and not facts:
             errors.append(f"{shot}: missing visible lock")
@@ -52,11 +91,7 @@ def compile_review(brief, state, packet=None, previous=None):
                 errors.append(
                     f"{shot}: {field}.{key or ''} expected {expected!r}, observed {observed!r}"
                 )
-            if (
-                packet
-                and str(expected).casefold()
-                not in str(public.get(shot, {}).get("prompt", "")).casefold()
-            ):
+            if packet and str(expected).casefold() not in str(image_prompt).casefold():
                 errors.append(f"{shot}: provider prompt missing {expected!r}")
             verified.append(expected)
         facts_for_review = {
@@ -71,18 +106,43 @@ def compile_review(brief, state, packet=None, previous=None):
             "material_states": frame.get("material_states", {}),
             "light_states": frame.get("light_states", {}),
         }
-        keys[shot] = fingerprint(
-            [facts_for_review, public.get(shot, {}).get("prompt"), [keys.get(p) for p in prior]]
+        current, direct = artifact_keys(
+            shot, facts_for_review, frame, authored.get(shot, {}), provider_shot, shared,
+            document, [(name, keys.get(name, {})) for name in prior], source, carrier,
+            cut_range=cut_ranges.get(shot),
         )
-        shots.append(dict(shot_id=shot, evidence_key=keys[shot], **facts_for_review))
-    affected = [s for s in keys if keys[s] != old.get(s)] if previous else []
+        keys[shot] = current
+        shots.append(dict(shot_id=shot, evidence_key=fingerprint(current),
+                          artifact_keys=current, artifact_inputs=direct, **facts_for_review))
+        if previous is not None:
+            changed = _changes(current, direct, old.get(shot), previous_version)
+            if changed:
+                recheck.append({"shot_id": shot, "artifacts": list(changed), "reasons": changed})
     return {
         "authority": "PROPOSED",
         "graph_id": state["graph_id"],
+        "evidence_key_version": VERSION,
         "shots": shots,
         "errors": errors,
-        "recheck": [
-            {"shot_id": s, "artifacts": ["provider_packet", "board", "take"]} for s in affected
-        ],
+        # Compile still produces the full plan. These are proposed follow-up checks.
+        "recheck": recheck,
         "removed": sorted(old.keys() - keys.keys()),
     }
+
+
+def _changes(current, direct, previous_shot, previous_version):
+    if previous_shot is None:
+        return dict.fromkeys(ARTIFACTS, "added")
+    old_keys = previous_shot.get("artifact_keys")
+    old_inputs = previous_shot.get("artifact_inputs")
+    if (previous_version not in (MEDIA_KEY_VERSION, VERSION)
+            or not isinstance(old_keys, dict) or not isinstance(old_inputs, dict)):
+        return dict.fromkeys(ARTIFACTS, "legacy")
+    changed = {}
+    for name in ARTIFACTS:
+        if (name not in old_keys or name not in old_inputs
+                or (name == "editorial" and previous_version == MEDIA_KEY_VERSION)):
+            changed[name] = "legacy"
+        elif current[name] != old_keys[name] or direct[name] != old_inputs[name]:
+            changed[name] = "direct" if direct[name] != old_inputs[name] else "upstream"
+    return changed

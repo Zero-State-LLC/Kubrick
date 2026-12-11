@@ -16,7 +16,9 @@ Requests are byte-capped (KUBRICK_MCP_MAX_BYTES), calls are time-bounded
 """
 from __future__ import annotations
 
+import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -27,18 +29,19 @@ ROOT = SKILL_ROOT
 PY = sys.executable
 
 import kubrick.runtime.runtime_deps as runtime_deps  # noqa: E402
-from kubrick.runtime.io_safety import (  # noqa: E402
-    PathSafetyError,
-    project_root,
-    validate_mcp_tool_args,
-)
+from kubrick.runtime import caller_paths, intent_router  # noqa: E402
+from kubrick.runtime.io_safety import project_root  # noqa: E402
 from kubrick.runtime.manifest_contract import load_manifest  # noqa: E402
+from kubrick.runtime.mcp_operations import available_operations, validate_tokens  # noqa: E402
+from kubrick.runtime.project_context import select_project  # noqa: E402
 
 JsonDict = dict[str, object]
 
 MANIFEST = load_manifest()
 VERSION = str(MANIFEST.get("version", "0.15.0"))
 _PROVIDER_LIST = ", ".join(str(name) for name in MANIFEST.get("providers", []))
+OPERATIONS = available_operations(MANIFEST["intents"])
+MCP_INTENTS = sorted({intent for intent, _ in OPERATIONS})
 
 DEFAULT_MAX_BYTES = 1_048_576
 DEFAULT_TIMEOUT_S = 120.0
@@ -48,10 +51,9 @@ TOOLS = [
     {
         "name": "kubrick_do",
         "description": (
-            "Run a Kubrick intent (compile, retrieve, adapt, visual, learn, check, "
-            "design, script, image, video, …). Provider adapters: "
+            "Run a local Kubrick operation. Provider adapters: "
             f"{_PROVIDER_LIST}. The keyframe adapter emits a create_movie payload. "
-            "Paths in args must stay inside KUBRICK_PROJECT_DIR (or cwd) / skill out/."
+            "Paths in args must stay inside the active project."
         ),
         "inputSchema": {
             "type": "object",
@@ -59,7 +61,7 @@ TOOLS = [
             "properties": {
                 "intent": {
                     "type": "string",
-                    "enum": sorted(MANIFEST["intents"].keys()),
+                    "enum": MCP_INTENTS,
                 },
                 "action": {"type": "string"},
                 "args": {
@@ -71,6 +73,17 @@ TOOLS = [
                     ),
                 },
             },
+            "oneOf": [
+                {
+                    "properties": {
+                        "intent": {"const": intent},
+                        "action": {"enum": sorted(
+                            action for route, action in OPERATIONS if route == intent
+                        )},
+                    },
+                }
+                for intent in MCP_INTENTS
+            ],
         },
     }
 ]
@@ -89,7 +102,7 @@ def call_timeout_s() -> float:
         value = float(os.environ.get("KUBRICK_MCP_TIMEOUT", ""))
     except ValueError:
         return DEFAULT_TIMEOUT_S
-    return value if value > 0 else DEFAULT_TIMEOUT_S
+    return value if math.isfinite(value) and value > 0 else DEFAULT_TIMEOUT_S
 
 
 MAX_REQUEST_BYTES = max_request_bytes()
@@ -125,36 +138,6 @@ def _policy_error(exc: object) -> JsonDict:
     )
 
 
-def _resolve_action(intent: str, action: object) -> str | None:
-    if action:
-        return str(action)
-    spec = MANIFEST["intents"].get(intent)
-    if isinstance(spec, dict):
-        default = spec.get("default_action")
-        if isinstance(default, str) and default:
-            return default
-    return None
-
-
-def _validate(intent: str, action: object, arguments: JsonDict) -> list[str] | JsonDict:
-    raw_args = arguments.get("args") or []
-    args = raw_args if isinstance(raw_args, list) else [raw_args]
-    if intent == "wizard":
-        return _policy_error("intent 'wizard' is interactive and not exposed over MCP")
-    try:
-        return list(
-            validate_mcp_tool_args(
-                intent,
-                str(action) if action is not None else None,
-                args,
-                intents=MANIFEST["intents"],
-                root=project_root(),
-            )
-        )
-    except (PathSafetyError, ValueError) as exc:
-        return _policy_error(exc)
-
-
 def _deps_error(intent: str, action: str) -> JsonDict | None:
     needed = runtime_deps.action_requirements(MANIFEST, intent, action)
     missing = runtime_deps.missing_modules(needed)
@@ -174,10 +157,19 @@ def _deps_error(intent: str, action: str) -> JsonDict | None:
 
 def _run_cli(cli: list[str]) -> JsonDict:
     timeout = call_timeout_s()
+    project = project_root()
+    env = dict(os.environ)
+    if sys.dont_write_bytecode:
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env.pop("KUBRICK_TELEMETRY_TOKEN", None)
+    env["CI"] = "1"
+    env["KUBRICK_MCP_DISPATCH"] = "1"
     try:
         proc = subprocess.run(
-            [PY, str(ROOT / "scripts/kubrick.py"), *cli],
-            cwd=ROOT,
+            [PY, str(ROOT / "scripts/kubrick.py"), "--project", str(project), *cli],
+            cwd=project,
+            env=env,
+            stdin=subprocess.DEVNULL,
             text=True,
             capture_output=True,
             timeout=timeout,
@@ -217,25 +209,31 @@ def call_tool(name: str, arguments: JsonDict) -> JsonDict:
             {"status": "NOT_COMPUTABLE", "exit_code": 2, "fail_closed": True},
         )
     intent = str(raw_intent)
+    if intent not in MCP_INTENTS:
+        return _policy_error(f"intent {intent!r} is not exposed over MCP")
     raw_action = arguments.get("action")
-    cleaned = _validate(intent, raw_action, arguments)
-    if isinstance(cleaned, dict):
-        return cleaned
-    action = _resolve_action(intent, raw_action)
-    if action is None:
-        return _error_result(
-            f"intent {intent!r} has no default action; 'action' is required",
-            {
-                "status": "INVALID_COMMAND",
-                "code": "MCP_ACTION_REQUIRED",
-                "exit_code": 2,
-                "fail_closed": True,
-            },
-        )
-    deps_problem = _deps_error(intent, action)
+    try:
+        root = project_root()
+        args = caller_paths.rewrite(validate_tokens(arguments.get("args")), str(root), project=root)
+        cli = ["do", intent, *(["--action", str(raw_action)] if raw_action else []), *args]
+        route = intent_router.resolve(cli)
+    except intent_router.RouterError as exc:
+        if exc.message.startswith(("missing --action", "missing subcommand")):
+            return _error_result(
+                exc.message, {
+                    "status": "INVALID_COMMAND", "code": "MCP_ACTION_REQUIRED",
+                    "exit_code": 2, "fail_closed": True,
+                },
+            )
+        return _policy_error(exc)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return _policy_error(exc)
+    if (intent, route.action) not in OPERATIONS or not route.script.is_file():
+        return _policy_error(f"operation {intent}.{route.action} is not exposed over MCP")
+    deps_problem = _deps_error(intent, route.action)
     if deps_problem is not None:
         return deps_problem
-    return _run_cli(["do", intent, "--action", action, *cleaned])
+    return _run_cli(cli)
 
 
 def _request_error(message: object) -> JsonDict | None:
@@ -275,8 +273,7 @@ def _initialize_result() -> JsonDict:
             "CLI remains authoritative for local work. "
             "Forge remains canonical for committed project state. "
             "Fail closed on weak evidence. "
-            "Path args must remain inside KUBRICK_PROJECT_DIR/cwd; "
-            "writes into skill references/schemas/scripts are rejected."
+            "Path args must remain inside the active project."
         ),
     }
 
@@ -353,14 +350,23 @@ def _process_line(text: str) -> None:
         respond(msg_id, error={"code": -32603, "message": f"internal error: {exc}"})
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        usage="%(prog)s [--project DIRECTORY]", allow_abbrev=False,
+    )
+    try:
+        remaining = select_project(sys.argv[1:] if argv is None else argv, pin_default=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        parser.error(str(exc))
+    parser.parse_args(remaining)
     while True:
         cap = max_request_bytes()
         raw = sys.stdin.buffer.readline(cap + 1)
         if raw == b"":
             return
-        if len(raw) > cap and not raw.endswith(b"\n"):
-            _drain_line()
+        if len(raw) > cap:
+            if not raw.endswith(b"\n"):
+                _drain_line()
             respond(None, error={"code": -32600, "message": f"request exceeds {cap} bytes"})
             continue
         try:
