@@ -1,0 +1,15 @@
+# Reviewed non-secret shot evidence fingerprints. Owner approved 2026-12-11.
+# Issue #156; rationale and reproduction: docs/ci/secret-scanner-fingerprints.md
+# Exact historical findings only. New commits and changed values remain scanned.
+c24e992d70c30f6c2e0d7c35ada0b2f09246ce5f:examples/local-review/observations.json:generic-api-key:9
+c24e992d70c30f6c2e0d7c35ada0b2f09246ce5f:examples/local-review/observations.json:generic-api-key:54
+c24e992d70c30f6c2e0d7c35ada0b2f09246ce5f:examples/local-review/observations.json:generic-api-key:106
+c24e992d70c30f6c2e0d7c35ada0b2f09246ce5f:skills/kubrick/examples/local-review/observations.json:generic-api-key:9
+c24e992d70c30f6c2e0d7c35ada0b2f09246ce5f:skills/kubrick/examples/local-review/observations.json:generic-api-key:54
+c24e992d70c30f6c2e0d7c35ada0b2f09246ce5f:skills/kubrick/examples/local-review/observations.json:generic-api-key:106
+df12c0f208ba9ca876a86623dfe676cc01964e79:examples/local-review/observations.json:generic-api-key:9
+df12c0f208ba9ca876a86623dfe676cc01964e79:examples/local-review/observations.json:generic-api-key:54
+df12c0f208ba9ca876a86623dfe676cc01964e79:examples/local-review/observations.json:generic-api-key:106
+df12c0f208ba9ca876a86623dfe676cc01964e79:skills/kubrick/examples/local-review/observations.json:generic-api-key:9
+df12c0f208ba9ca876a86623dfe676cc01964e79:skills/kubrick/examples/local-review/observations.json:generic-api-key:54
+df12c0f208ba9ca876a86623dfe676cc01964e79:skills/kubrick/examples/local-review/observations.json:generic-api-key:106
