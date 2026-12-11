@@ -27,9 +27,37 @@ Windows results, optional OTIO support, or full-suite coverage.
 
 ## Remaining work
 
-- Hosted CI remains blocked under [issue #153](https://github.com/Zero-State-LLC/Kubrick/issues/153).
+- Hosted runner execution was restored after the owner made the repository
+  public. The remaining security check defect is
+  [issue #156](https://github.com/Zero-State-LLC/Kubrick/issues/156).
 - [PR #154](https://github.com/Zero-State-LLC/Kubrick/pull/154) records the
   separate Linux verification and missing-model GPU blocker.
 - Independent, rights-cleared holdout labels remain required for pilot claims.
 
 No runtime code, fixtures, workflows, model files, or generated media changed.
+
+## Hosted follow-up
+
+On 2026-12-11, public visibility was confirmed and the blocked runs were
+restarted without workflow changes.
+
+- [Main CI, attempt 2](https://github.com/Zero-State-LLC/Kubrick/actions/runs/48816925663/attempts/2)
+  passed: 655 tests passed, 6 skipped, and 5 subtests passed. The existing
+  subprocess-aware coverage command with `--fail-under=75` succeeded.
+  Its last-line log output does not report the exact coverage percentage.
+- [Main Hermes evals, attempt 2](https://github.com/Zero-State-LLC/Kubrick/actions/runs/48816925594/attempts/2)
+  passed.
+- [PR #155 native and media profiles, attempt 2](https://github.com/Zero-State-LLC/Kubrick/actions/runs/48855282034/attempts/2)
+  passed on evidence revision `8d44957449d7bd7f4046d4c256cad449806d5f44`:
+  native Windows installer, native macOS installer, and Linux measured media.
+- [PR #155 CI, attempt 2](https://github.com/Zero-State-LLC/Kubrick/actions/runs/48855281919/attempts/2)
+  and [Hermes evals](https://github.com/Zero-State-LLC/Kubrick/actions/runs/48855281948/attempts/2)
+  passed on that same revision.
+- The security run failed on 12 full-history `generic-api-key` matches.
+  All refer to three deterministic `evidence_key` fields in local-review
+  observations, their hub mirror, and two commits. All three current
+  fixture values matched the regenerated installed compile. The bounded
+  defect is #156; no scanner configuration or fixture was changed.
+
+These hosted results extend platform verification. They do not establish
+GPU render quality or independent pilot accuracy.
