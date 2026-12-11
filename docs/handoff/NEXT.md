@@ -14,8 +14,9 @@ Canonical repository: `Zero-State-LLC/Kubrick`. The personal repository is stale
 
 ## Next work
 
-1. Obtain authorization to publish this evidence branch and open a PR.
-   The accepted local filmmaker intent reserves publishing and merging.
+1. Publish this evidence branch and open a PR, authorized by the owner on
+   2026-12-11. Merge authorization remains a separate gate under the accepted
+   local filmmaker intent.
 2. Owner restores hosted Actions service (#153); then rerun existing checks
    without weakening coverage or assertions.
 3. Resume GPU verification on the original host after its missing model
