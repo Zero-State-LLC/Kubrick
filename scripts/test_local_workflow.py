@@ -269,3 +269,35 @@ def test_board_resume_and_crop_comparison(tmp_path):
     assert "BOARD_IDENTITY_UNVERIFIED" in json.dumps(cropped)
     details = [row for row in cropped["checks"] if row["check"] == "lock_detail"]
     assert details and all(row["crop"] == "full_frame" for row in details)
+
+
+@pytest.mark.parametrize("change", ["board", "reference", "lock", "answers", "detector", "shot"])
+def test_bound_receipt_invalidates_when_inputs_change(tmp_path, change):
+    from test_board_image_gate import FIXTURES, HistogramEmbedder, gate
+
+    from kubrick.gates.board_receipt import matches
+
+    assets = tmp_path / "project"
+    shutil.copytree(FIXTURES, assets)
+    plan = yaml.safe_load((assets / "plan.yaml").read_text(encoding="utf-8"))
+    frame = plan["frames"][0]
+    answers = assets / "judge-answers.json"
+    report = gate.check_board_images(
+        plan, shots={"01"}, base_dir=assets, answers_path=str(answers), embedder=HistogramEmbedder()
+    )
+    lock = report["locks"][0]["lock_id"]
+    frame["board_receipt"] = report["receipts"]["01"]
+    assert matches(plan, frame, lock)
+    if change == "board":
+        shutil.copyfile(assets / "board-mismatch.png", assets / frame["board_image"])
+    elif change == "reference":
+        shutil.copyfile(assets / "board-mismatch.png", assets / "myslef-front.png")
+    elif change == "lock":
+        plan["characters"]["myslef"]["character_locks"].append("no badge on lanyard")
+    elif change == "answers":
+        answers.write_text(answers.read_text() + "\n")
+    elif change == "detector":
+        plan["board_image_gate"]["head_detector"] = "opencv-frontal"
+    else:
+        frame["shot_id"] = "later"
+    assert not matches(plan, frame, lock)

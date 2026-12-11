@@ -54,7 +54,7 @@ def binding(document, frame, shot, root, config):
         "frame": fingerprint(current),
         "lock_set": fingerprint([questions, document.get("locks")]),
         "ref_pack": fingerprint(references),
-        "configuration": fingerprint([config, thresholds]),
+        "configuration": fingerprint([config, thresholds, document.get("board_image_gate")]),
     }
 
 
