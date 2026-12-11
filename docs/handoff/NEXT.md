@@ -1,9 +1,66 @@
-# Kubrick continuation, 2026-12-11
+# Kubrick handoff for Surface and Codex
 
-Canonical repository: `Zero-State-LLC/Kubrick`. The personal repository is stale.
-The owner requested public visibility on 2026-12-11; GitHub confirmed PUBLIC.
+## Resume prompt
 
-## Current state
+Open the Kubrick checkout in Codex on the Surface and send this prompt.
+
+```text
+Resume Kubrick as Astra on this Surface. Read AGENTS.md, this handoff,
+intent/2026-12-10-local-filmmaker-workflow/intent.md and its spec.md.
+Use Zero-State-LLC/Kubrick. Check the remote, branch, working tree and HEAD.
+Fetch origin/main and verify that 207f8a08d2a89705e51744feb422dd16d1b64a45
+is an ancestor. Preserve local edits. Fast-forward a clean main if needed.
+The filmmaker candidate and macOS fixes already merged in PR #158.
+
+Check the actual Windows architecture, Python version, FFmpeg and FFprobe.
+Use an isolated environment. Run the fast checks and local first-film
+demo below in a fresh project. Open the printed review, verify all three
+boards and the 2.00 to 3.75 second repair marker, and check local playback.
+Record any unavailable dependencies or client limitations. Report the SHA,
+commands, results, review path and remaining owner decisions.
+
+Inspect the latest main CI and security results. Compare any Gitleaks
+findings to the fixture evidence below. Leave scanner policy and exceptions
+for owner review. Keep all film outputs proposed. Pause for owner approval
+before spending, external publication, merges or creative promotion.
+```
+
+## Windows first run
+
+From the repository root in PowerShell, use a fresh environment and project
+path. These commands assume the Python 3.12 launcher is available. Use the
+installed compatible interpreter if necessary.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-ci.txt opentimelineio==0.18.1
+.\.venv\Scripts\python.exe tools\verify.py fast
+.\.venv\Scripts\python.exe tools\first_film.py --host codex --project "..\Kubrick Surface Film" --otio
+```
+
+## Merged checkpoint
+
+[PR #158](https://github.com/Zero-State-LLC/Kubrick/pull/158) merged at
+`207f8a08d2a89705e51744feb422dd16d1b64a45`. Its tree
+`7148c03724c6667385cf59cebce9a30f82799af6` matches the qualified local
+candidate `7df1ebd8`. Use main for pickup. That local SHA was consolidated
+into the PR and is not required for a fresh clone.
+
+- Native Windows x64 passed 687 tests with four POSIX skips and 83.39%
+  statement coverage. The Surface needs its own device check.
+- Stock arm64 macOS passed 691 tests with 83.36% coverage, including
+  detached proxy startup and repeatable judge persistence. Ubuntu passed
+  all 95 targeted tests. [Mac run](https://github.com/Zero-State-LLC/Kubrick/actions/runs/48876933150/job/150308019738)
+- Fifteen of sixteen PR checks passed. Gitleaks flagged six generated
+  evidence identifiers at lines 9, 54 and 106 of
+  `examples/local-review/observations.json` and its packaged mirror.
+  All six matched independently regenerated fixture values. The original
+  local history had nine findings. Keep release on hold for owner review.
+- Production accuracy is unvalidated. Collect 50 clean and 30 critical
+  cases across at least two independent rights-cleared projects. Freeze
+  the judge and roster after blind dual labeling and adjudication.
+
+## Earlier verification
 
 - PR #152 merged the accepted local filmmaker workflow into main at
   `df12c0f208ba9ca876a86623dfe676cc01964e79`, product 0.27.15.
@@ -20,7 +77,7 @@ The owner requested public visibility on 2026-12-11; GitHub confirmed PUBLIC.
   fixture compile/review succeeded. See
   [the dated report](../ci/macos-filmmaker-verification-2026-12-11.md).
 
-## Next work
+## Related evidence and remaining work
 
 1. Portable Mac review and optional OTIO verification are now complete.
    See the [follow-up evidence](../ci/macos-portable-review-2026-12-11.md).
@@ -47,5 +104,3 @@ creative promotion is authorized by this handoff.
   labelled, rights-cleared holdout projects. Do not relabel fixtures as a pilot.
 - Telemetry collector #150: jurisdiction, privacy, storage and budget decisions
   remain owner gates. Its design does not authorize implementation.
-- This follow-up is verification and documentation only; merging its PR remains
-  a separate authorization under the accepted intent.
