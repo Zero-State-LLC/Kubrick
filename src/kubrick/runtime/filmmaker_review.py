@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 from kubrick.plan.shot_intent import fingerprint
 from kubrick.qc.edit_route import route
-from kubrick.qc.take_qc import score_full
+from kubrick.qc.take_qc import ffmpeg_opted_in, score_full
 from kubrick.runtime.io_safety import load_structured, resolve_bounded_path
 
 MODES = {"fixture", "local measurement", "model observation", "human review"}
@@ -98,7 +98,7 @@ def _row(shot, obs, root, dest):
     take = obs.get("take")
     if take is not None and current:
         runner = None
-        if take.get("ffmpeg") is True and obs.get("media"):
+        if ffmpeg_opted_in(take) and obs.get("media"):
             from kubrick.qc.local_media import LocalRunner
 
             runner = LocalRunner(

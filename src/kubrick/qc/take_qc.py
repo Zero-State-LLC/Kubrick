@@ -36,7 +36,7 @@ def _defect(code: str, hold_id: str) -> dict[str, object]:
     return {"hold_id": hold_id, "score": 2, "defect_code": code, "t_start": None, "t_end": None}
 
 
-def _opted_in(document: Mapping[str, object]) -> bool:
+def ffmpeg_opted_in(document: Mapping[str, object]) -> bool:
     if document.get("ffmpeg") is True:
         return True
     opt = _mapping(document.get("opt_in"))
@@ -155,7 +155,7 @@ def _timestamps(
 def _ffmpeg(
     document: Mapping[str, object], runner: Runner | None,
 ) -> tuple[list[dict[str, object]], str | None, list[Mapping[str, object]]]:
-    if not _opted_in(document):
+    if not ffmpeg_opted_in(document):
         return [], None, []
     if runner is None:
         message = "ffmpeg was requested and no runner is configured; the command is not executed"
@@ -227,8 +227,8 @@ def score_full(
     report["authority"] = report["status"]
     report["defects"] = found
     executed = bool(issued) and not ffmpeg_message
-    report["ffmpeg"] = {"opted_in": _opted_in(document), "executed": executed}
-    if _opted_in(document):
+    report["ffmpeg"] = {"opted_in": ffmpeg_opted_in(document), "executed": executed}
+    if ffmpeg_opted_in(document):
         state = "computed" if executed else "failed" if issued else "unavailable"
         report["ffmpeg"] = {"opted_in": True, "executed": executed,
                             "attempted": bool(issued), "state": state}

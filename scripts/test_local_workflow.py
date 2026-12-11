@@ -113,6 +113,21 @@ def test_review_moves_and_round_trips(compiled, tmp_path):
             assert (moved / row["media"]).is_file()
 
 
+@MEDIA
+@pytest.mark.parametrize("opt_in", [{"ffmpeg": True}, {"opt_in": {"ffmpeg": True}}])
+def test_installed_review_measures_opted_in_media(compiled, tmp_path, opt_in):
+    project = tmp_path / "project"
+    shutil.copytree(DEMO, project)
+    observation = project / "observations.json"
+    evidence = json.loads(observation.read_text(encoding="utf-8"))
+    evidence["shots"]["frame-003"]["take"].update(opt_in)
+    observation.write_text(json.dumps(evidence), encoding="utf-8")
+    review = build(compiled / "compile-receipt.json", observation, tmp_path / "review")
+    row = review["shots"][2]
+    assert row["board"]["take_measurement"]["frames"]
+    assert row["decision"] == "repair"
+
+
 def test_otio_offsets_and_missing(compiled, tmp_path):
     otio = pytest.importorskip("opentimelineio")
     dest = tmp_path / "review"
