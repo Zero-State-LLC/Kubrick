@@ -26,7 +26,7 @@ Pass `--previous-review out/authority/shot-review.json` to a new compile and ins
 For measured frames install FFmpeg and FFprobe on PATH. The shot-clock defaults are included. Add cut times and hold boundaries in seconds as needed.
 
 ```sh
-python scripts/kubrick.py do bundle --action sample --root examples/local-review --input colors.mp4 --cut 2 --hold 1.6 --out out/frames
+python scripts/kubrick.py do bundle --action sample --root examples/local-review --input examples/local-review/colors.mp4 --cut 2 --hold 1.6 --out out/frames
 ```
 
 To regenerate the clip in a new directory, run the following command. Encoder versions can produce different bytes. Recompute the source digest and review the replacement before using it in a signed-off observation.
@@ -41,7 +41,7 @@ For editorial interchange, install `opentimelineio==0.18.1` and repeat the revie
 
 Run `python scripts/board_image_gate.py --help` for the judge, reference and opt-out options. When caching, pass both `--cache out/board-cache` and `--check-version` with an immutable identifier for the exact backend, weights and settings. Successful receipts bind the board, frame, applicable locks, reference content, recorded answers and configuration. In a review observation, set `board.plan` and `board.gate` to project-relative files and list the applicable `board.lock_ids`. A matching receipt can confer a verified carrier. A visual observation alone retains unverified carrier status.
 
-The default crop remains available. For an opt-in frontal face detector install OpenCV and use `board_image_gate.head_detector: opencv-frontal`. A supplied per-character `head_boxes` box takes precedence. Automatic detection requires a single on-screen character and one detected face. Missing evidence blocks critical identity checks. Hand, prop and material questions use the full frame. No detector quality claim follows from this demo.
+The default crop remains available. For an opt-in frontal face detector install `opencv-python-headless>=4.8,<5` and use `board_image_gate.head_detector: opencv-frontal`. A supplied per-character `head_boxes` box takes precedence. Automatic detection requires a single on-screen character and one detected face. Missing evidence blocks critical identity checks. Hand, prop and material questions use the full frame. No detector quality claim follows from this demo.
 
 ## Freeze and score a benchmark
 

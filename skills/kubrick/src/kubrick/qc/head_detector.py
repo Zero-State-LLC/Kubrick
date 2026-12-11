@@ -14,6 +14,8 @@ class FrontalHeadDetector:
             import numpy as np
         except ImportError:
             return None
+        if not hasattr(cv2, "CascadeClassifier") or not getattr(cv2.data, "haarcascades", None):
+            return None
         cascade = cv2.CascadeClassifier(
             str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml")
         )
