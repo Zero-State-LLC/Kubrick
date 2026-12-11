@@ -20,10 +20,11 @@ The owner requested public visibility on 2026-12-11; GitHub confirmed PUBLIC.
 
 1. Review PRs #154 and #155. Merge authorization remains a separate gate
    under the accepted local filmmaker intent.
-2. Resolve scanner defect #156 through an approved follow-up. All 12
-   gitleaks findings are reproducible non-secret shot evidence fingerprints.
-   Do not weaken scanning or change fixtures merely to force green.
-   Hosted runner execution is restored; #153 is superseded by measured runs.
+2. The owner approved the bounded correction for scanner defect #156.
+   PR #155 includes exactly 12 historical finding exceptions and a regression
+   harness; rules, fixtures and workflow behavior remain unchanged. See
+   [scope and verification](../ci/secret-scanner-fingerprints.md).
+   Merge remains gated. Hosted runner blocker #153 is closed.
 3. Resume GPU verification on the original host after its missing model
    files are supplied. PR #154 records seed 2715 failing before queueing;
    no new visual result or seed-2716 retry has been established.
