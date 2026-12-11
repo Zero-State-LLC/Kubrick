@@ -1,5 +1,9 @@
 # CI
 
+Native local evidence: [macOS filmmaker verification, 2026-12-11](macos-filmmaker-verification-2026-12-11.md).
+
+Secret scanning: [reviewed shot-evidence fingerprints](secret-scanner-fingerprints.md).
+
 Active workflow: [`.github/workflows/hermes-evals.yml`](../../.github/workflows/hermes-evals.yml).
 
 `hermes-evals.hardened.yml` in this directory is the same hardened definition kept as a
