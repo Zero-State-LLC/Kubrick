@@ -343,13 +343,11 @@ def adapt(packet: dict[str, Any], provider: str) -> dict[str, Any]:
     adapter_fn = ADAPTERS.get(provider, adapt_grok)
     for frame in packet.get("frames", []):
         rendered = adapter_fn(packet, frame)
-        # hard privacy / intent guards
-        text_blob = json.dumps(rendered).lower()
-        for banned in ("pattern_links", "lexicon_links", "nigredo", "rubedo", "syzygy"):
-            constraints = json.dumps(packet.get("shared_constraints", {})).lower()
-            if banned in text_blob and banned not in constraints:
-                # Flag only terms the adapter introduced outside the neutral constraints.
-                pass
+        prompt = str(rendered.get("prompt", "")).casefold()
+        private = ("pattern_links", "lexicon_links", "private_reasoning")
+        if any(field in prompt for field in private):
+            errors.append(f"{frame.get('frame_id')}: private field in public prompt")
+            rendered["prompt"] = ""
         frames.append(rendered)
 
     # Intent preservation checks

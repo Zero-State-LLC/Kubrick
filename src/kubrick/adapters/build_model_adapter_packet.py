@@ -105,7 +105,8 @@ def _rendered_frames(
     frames: list[dict[str, object]] = []
     previous: Mapping[str, object] | None = None
     for frame, prompt in zip(mapping_frames, prompts):
-        raw_continuity = continuity_clauses(str(graph_id), previous, labels) if previous else []
+        raw_continuity = (continuity_clauses(str(graph_id), previous, labels, frame)
+                          if previous else [])
         continuity = continuity_for_frame(raw_continuity, frame)
         frames.append(
             {
