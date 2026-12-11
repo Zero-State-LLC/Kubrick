@@ -17,6 +17,12 @@ Hardening includes:
 - relative Markdown link check (`scripts/check_doc_links.py`)
 - `dev-static` job: ruff + mypy + pytest on core modules
 
+## Local verification reports
+
+- [Linux filmmaker workflow, 2026-12-11](linux-filmmaker-verification-2026-12-11.md):
+  pinned portable demo passed; fresh GPU crossing render remained unverified
+  because its three required model files were missing.
+
 ## Removed workflows (#82)
 
 `codeql.yml` and `pages.yml` were removed. Neither can go green without a repository setting change, and this change does not turn those settings on.
