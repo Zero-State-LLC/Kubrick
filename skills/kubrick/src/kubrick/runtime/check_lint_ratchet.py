@@ -54,7 +54,7 @@ def ruff_counts(raw_json: str) -> dict[str, int]:
 def mypy_counts(text: str) -> dict[str, int]:
     counter: Counter[str] = Counter()
     for line in text.splitlines():
-        match = MYPY_LINE.match(line.strip())
+        match = MYPY_LINE.match(line.strip().replace("\\", "/"))
         if match:
             counter[match.group(1)] += 1
     return dict(sorted(counter.items()))

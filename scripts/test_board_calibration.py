@@ -53,7 +53,7 @@ def test_roots_resolve_with_overrides(monkeypatch: Any) -> None:
     monkeypatch.setenv("KUBRICK_CALIB_ROOT_FRAMES", "/env")
     roots = mf.roots(man, ["boards=/cli"])
     assert roots == {"boards": "/cli", "frames": "/env"}
-    assert mf.resolve("frames/x.png", roots) == "/env/x.png"
+    assert Path(mf.resolve("frames/x.png", roots)) == Path("/env/x.png")
 
 
 def test_v027_locks_ask_the_grille_and_the_long_lens_question() -> None:

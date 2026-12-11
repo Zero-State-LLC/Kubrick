@@ -184,12 +184,12 @@ def test_end_to_end_surfaces() -> None:
             assert v.returncode == 0, (schema, v.stdout, v.stderr)
 
 
-def test_video_sequence_fail_closed_without_end_state() -> None:
+def test_video_sequence_fail_closed_without_end_state(tmp_path: Path) -> None:
     proc = run(
         [
             "do", "video", "--action", "shot",
             "--brief", "dramatic_problem: fog rolls in",
-            "--output", "/tmp/should-not-matter.json",
+            "--output", str(tmp_path / "should-not-matter.json"),
         ]
     )
     # May write NOT_COMPUTABLE JSON and exit 4
@@ -206,7 +206,8 @@ def test_help_lists_four_surfaces() -> None:
 def main() -> None:
     test_help_lists_four_surfaces()
     test_end_to_end_surfaces()
-    test_video_sequence_fail_closed_without_end_state()
+    with tempfile.TemporaryDirectory() as folder:
+        test_video_sequence_fail_closed_without_end_state(Path(folder))
     print("cross-surface acceptance: PASS")
 
 

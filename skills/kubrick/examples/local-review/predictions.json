@@ -1,0 +1,32 @@
+{
+  "freeze_sha256": "b6afba1c1c9fd5c7339b712535ace19da4db7a4b93506bedcf0525f89e0fedde",
+  "results": [
+    {
+      "id": "synthetic-1",
+      "status": "pass",
+      "blocks": false
+    },
+    {
+      "id": "synthetic-2",
+      "status": "detected",
+      "blocks": true,
+      "lock": "light"
+    },
+    {
+      "id": "synthetic-3",
+      "status": "detected",
+      "blocks": true,
+      "lock": "wrong lock"
+    },
+    {
+      "id": "synthetic-4",
+      "status": "unverified",
+      "blocks": true
+    },
+    {
+      "id": "synthetic-6",
+      "status": "warn",
+      "blocks": false
+    }
+  ]
+}

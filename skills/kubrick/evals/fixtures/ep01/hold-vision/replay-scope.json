@@ -1,0 +1,39 @@
+{
+  "01-t1": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set."
+  },
+  "01-t2": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set."
+  },
+  "07-t1": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set.",
+    "lens_sides": "No lens-side label on the rear view."
+  },
+  "07-t2": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set.",
+    "lens_sides": "No lens-side label on the rear view."
+  },
+  "09-t1": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set."
+  },
+  "09-t2": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set."
+  },
+  "10-t1": {},
+  "10-t2": {},
+  "10-t3": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set."
+  },
+  "11-t1": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set."
+  },
+  "11-t2": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set."
+  },
+  "12-t1": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set."
+  },
+  "12-t2": {
+    "hands_silicon": "No binary hand-material label in the frozen EP-01 set."
+  }
+}

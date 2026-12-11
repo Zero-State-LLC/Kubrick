@@ -1,0 +1,94 @@
+{
+  "version": "kubrick-holdout/1",
+  "synthetic": true,
+  "judge_configuration": {
+    "version": "synthetic/1",
+    "decision_threshold": 0.5
+  },
+  "cases": [
+    {
+      "id": "synthetic-1",
+      "project": "mechanics-a",
+      "source_take": "artificial-1",
+      "lock": "badge",
+      "label": "clean",
+      "split": "holdout",
+      "reviewer": "synthetic oracle",
+      "rights": "generated test record, no owner media",
+      "views": [
+        "visible"
+      ],
+      "adjudication": "scripted fixture, independent validation unavailable"
+    },
+    {
+      "id": "synthetic-2",
+      "project": "mechanics-a",
+      "source_take": "artificial-2",
+      "lock": "light",
+      "label": "critical",
+      "split": "holdout",
+      "reviewer": "synthetic oracle",
+      "rights": "generated test record, no owner media",
+      "views": [
+        "occluded"
+      ],
+      "adjudication": "scripted fixture, independent validation unavailable"
+    },
+    {
+      "id": "synthetic-3",
+      "project": "mechanics-a",
+      "source_take": "artificial-3",
+      "lock": "identity",
+      "label": "critical",
+      "split": "holdout",
+      "reviewer": "synthetic oracle",
+      "rights": "generated test record, no owner media",
+      "views": [
+        "wide"
+      ],
+      "adjudication": "scripted fixture, independent validation unavailable"
+    },
+    {
+      "id": "synthetic-4",
+      "project": "mechanics-b",
+      "source_take": "artificial-4",
+      "lock": "identity",
+      "label": "clean",
+      "split": "holdout",
+      "reviewer": "synthetic oracle",
+      "rights": "generated test record, no owner media",
+      "views": [
+        "pov"
+      ],
+      "adjudication": "scripted fixture, independent validation unavailable"
+    },
+    {
+      "id": "synthetic-5",
+      "project": "mechanics-b",
+      "source_take": "artificial-5",
+      "lock": "light",
+      "label": "critical",
+      "split": "holdout",
+      "reviewer": "synthetic oracle",
+      "rights": "generated test record, no owner media",
+      "views": [
+        "cut"
+      ],
+      "adjudication": "scripted fixture, independent validation unavailable"
+    },
+    {
+      "id": "synthetic-6",
+      "project": "mechanics-b",
+      "source_take": "artificial-6",
+      "lock": "door",
+      "label": "clean",
+      "split": "holdout",
+      "reviewer": "synthetic oracle",
+      "rights": "generated test record, no owner media",
+      "views": [
+        "chain"
+      ],
+      "adjudication": "scripted fixture, independent validation unavailable"
+    }
+  ]
+}

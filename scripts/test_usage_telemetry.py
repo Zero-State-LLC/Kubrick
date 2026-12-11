@@ -142,8 +142,8 @@ def test_unmapped_process_exit_code_is_coarsened_to_a_fixed_reason() -> None:
 def test_telemetry_state_dir_uses_platform_user_state_locations() -> None:
     home = Path("/home/test-user")
     assert telemetry_state_dir(
-        platform="linux", environ={"XDG_STATE_HOME": "/state"}, home=home
-    ) == Path("/state/kubrick/telemetry")
+        platform="linux", environ={"XDG_STATE_HOME": str(Path("/state").resolve())}, home=home
+    ) == Path("/state/kubrick/telemetry").resolve()
     assert telemetry_state_dir(platform="darwin", environ={}, home=home) == Path(
         "/home/test-user/Library/Application Support/Kubrick/telemetry"
     )

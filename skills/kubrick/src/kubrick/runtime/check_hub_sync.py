@@ -152,8 +152,12 @@ def generator_mismatches() -> list[str]:
         dest = Path(tmp) / "hub"
         env = os.environ.copy()
         env["KUBRICK_HUB_DEST"] = str(dest)
+        command = ["bash", str(script)]
+        if os.name == "nt":
+            env["PYTHONPATH"] = str(ROOT / "src")
+            command = [sys.executable, "-m", "kubrick.runtime.sync_hub"]
         proc = subprocess.run(
-            ["bash", str(script)],
+            command,
             cwd=ROOT,
             env=env,
             capture_output=True,

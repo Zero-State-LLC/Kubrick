@@ -53,3 +53,29 @@ frames:
       - primary
     residue_add:
       - former supervisor remains outside
+
+shot_contract:
+  frame-001:
+    cause: The supervisor still controls entry while the chair stands empty.
+    change: Establish who holds the working badge.
+    facts:
+      - {field: motif_ownership, key: observed_2, value: supervisor}
+      - {field: node_states, key: observed_3, value: closed to subordinate}
+      - {field: material_states, key: badge, value: crack visible}
+  frame-002:
+    depends_on: [frame-001]
+    cause: Presenting the transferred badge opens the door.
+    change: The subordinate gains access on this beat.
+    facts:
+      - {field: motif_ownership, key: observed_2, value: subordinate}
+      - {field: node_states, key: observed_3, value: opening to subordinate}
+      - {field: material_states, key: badge, value: crack remains visible}
+      - {field: residue, value: former supervisor remains outside}
+  frame-003:
+    depends_on: [frame-002]
+    cause: The credential still controls entry after the transfer.
+    change: The subordinate wears the working badge.
+    facts:
+      - {field: node_states, key: observed_3, value: open to subordinate and closed to former supervisor}
+      - {field: material_states, key: badge, value: crack remains visible}
+      - {field: residue, value: former supervisor remains outside}

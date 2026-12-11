@@ -364,6 +364,7 @@ def main() -> None:
         choices=["none", "generic", "grok-imagine", "flux", "sd3", "midjourney", "keyframe"],
         default="none",
     )
+    parser.add_argument("--previous-review", help="prior shot-review.json for revision impact")
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
@@ -372,6 +373,12 @@ def main() -> None:
     plan_strict = isinstance(plan, dict) and plan.get("strict") is True
     strict = bool(args.strict) or brief.get("strict") is True or plan_strict
     RUN_IDENTITY = compile_identity(identity_input, mode=args.mode, provider=args.provider)
+    contract = brief.get("shot_contract", (plan or {}).get("shot_contract", {}))
+    for shot_id, rules in contract.items():
+        for fact in rules.get("facts", []):
+            if not fact.get("value"):
+                missing = f"{shot_id}: missing {fact.get('field')}.{fact.get('key')}"
+                fail(out, "shot-intent", ["MISSING_LOCKED_FACT"], missing)
     normalized = out / "brief.normalized.yaml"
     write(normalized, brief)
     selected = _selected_grammar(out, normalized)
@@ -400,12 +407,48 @@ def main() -> None:
             out, graph_path, args.storyboard_plan, artifacts, schema_reports,
         )
     if args.provider != "none":
+        from kubrick.providers.provider_capabilities import capabilities_for
+        caps = capabilities_for(args.provider)
+        unsupported = [name for name in brief.get("required_capabilities", [])
+                       if caps.get(name) is not True]
+        if unsupported:
+            fail(out, "provider", ["PROVIDER_CAPABILITY"], ", ".join(unsupported))
         extras = _compile_adapter(
             out, graph_path, args.provider, storyboard_path,
             artifacts, schema_reports, strict,
         )
     else:
         extras = {}
+    if storyboard_path:
+        from kubrick.plan.shot_intent import compile_review
+
+        packet_file = artifacts.get("provider_packet")
+        previous = read(args.previous_review) if args.previous_review else None
+        locked_brief = {**brief, "shot_contract": contract}
+        review = compile_review(locked_brief, read(storyboard_path),
+                                read(out / packet_file) if packet_file else None, previous)
+        write_text_bounded(out / "shot-review.json", json.dumps(review, indent=2))
+        if review["errors"]:
+            fail(out, "shot-intent", ["SHOT_LOCK_MISMATCH"], "\n".join(review["errors"]))
+        artifacts["shot_review"] = "shot-review.json"
+        if contract:
+            from kubrick.corpus.symbolic_ledger import append_evidence
+            from kubrick.surfaces.surface_script import script_handoff
+            shots = review["shots"]
+            beats = "\n".join(f"{s['shot_id']}: {s['cause']} {s['state_change']}" for s in shots)
+            handoff = script_handoff(beats, review["graph_id"])
+            handoff["result"]["shots"] = shots
+            handoff["result"]["source_graph_id"] = review["graph_id"]
+            write(out / "script-handoff.yaml", handoff)
+            artifacts["script_handoff"] = "script-handoff.yaml"
+            if "symbolic_ledger" in brief:
+                import copy
+                ledger = copy.deepcopy(brief["symbolic_ledger"])
+                for shot in shots:
+                    append_evidence(ledger, "proposed_beat", shot["cause"],
+                                    [shot["shot_id"], shot["evidence_key"]])
+                write(out / "proposed-ledger.yaml", {"authority": "PROPOSED", "ledger": ledger})
+                artifacts["proposed_ledger"] = "proposed-ledger.yaml"
     final = {
         "status": "COMPILED",
         "compiler_version": "0.3.0",
@@ -418,6 +461,9 @@ def main() -> None:
         "schema_reports": schema_reports,
         "reason_vector": [],
     }
+    if storyboard_path:
+        from kubrick.plan.shot_intent import fingerprint
+        final["shot_review_digest"] = fingerprint(review)
     final.update(extras)
     receipt = json.dumps(final, indent=2) + "\n"
     write_text_bounded(out / "compile-receipt.json", receipt)

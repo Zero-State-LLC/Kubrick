@@ -367,7 +367,11 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            raw = interactive_collect(ir.INTENT_REGISTRY)
+            try:
+                raw = interactive_collect(ir.INTENT_REGISTRY)
+            except EOFError:
+                print("wizard: input ended; supply --answers or --preset", file=sys.stderr)
+                return 2
         answers = validate_answers(raw, ir.INTENT_REGISTRY)
         plan = resolve_plan(answers, run=bool(args.run))
         if args.json:

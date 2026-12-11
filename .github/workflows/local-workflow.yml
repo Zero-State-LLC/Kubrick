@@ -1,0 +1,54 @@
+name: Local workflow profiles
+on: [pull_request, workflow_dispatch]
+jobs:
+  install:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:HERMES_HOME = Join-Path $env:RUNNER_TEMP 'kubrick-native'
+          .\install.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installed = Join-Path $env:HERMES_HOME 'skills/kubrick'
+          Set-Content "$installed/rollback-probe" original
+          .\install.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python "$installed/scripts/kubrick.py" do check --action smoke
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\install.ps1 -Rollback
+          if ((Get-Content "$installed/rollback-probe") -ne 'original') { throw 'rollback mismatch' }
+      - if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          export HERMES_HOME="$RUNNER_TEMP/kubrick-native"
+          bash install.sh
+          installed="$HERMES_HOME/skills/kubrick"
+          echo original > "$installed/rollback-probe"
+          bash install.sh
+          python "$installed/scripts/kubrick.py" do check --action smoke
+          bash install.sh --rollback
+          test "$(cat "$installed/rollback-probe")" = original
+  measured-media:
+    runs-on: ubuntu-latest
+    env:
+      KUBRICK_TEST_MEDIA: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python -m pip install -r requirements-ci.txt opentimelineio==0.18.1
+      - run: python -m pytest -q scripts/test_local_workflow.py
