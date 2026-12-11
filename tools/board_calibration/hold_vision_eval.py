@@ -64,9 +64,38 @@ def takes(man: dict[str, Any], shots: set[str]) -> dict[str, list[dict[str, Any]
     out: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in man["items"]:
         match = TAKE.match(item["id"])
-        if match and match["shot"].lstrip("0") in shots and item.get("truth"):
+        if match and match["shot"].lstrip("0") in shots:
             out[f"{match['shot']}-{match['take']}"].append({**item, "pos": match["pos"]})
     return {k: sorted(v, key=lambda i: POS_T[i["pos"]]) for k, v in sorted(out.items())}
+
+
+def completeness(selected, grouped, holds):
+    """Check the pinned EP-01 roster independently of what survived in the manifest."""
+    scope = json.loads((HOLDS.parent / "replay-scope.json").read_text(encoding="utf-8"))
+    requested = sorted(selected)
+    observed = sorted({take.split("-")[0].lstrip("0") for take in grouped})
+    errors = [f"missing shot {shot}" for shot in sorted(selected - set(observed))]
+    if not grouped:
+        errors.append("no eligible takes")
+    expected = {take for take in scope if take.split("-")[0].lstrip("0") in selected}
+    errors.extend(f"missing take {take}" for take in sorted(expected - grouped.keys()))
+    errors.extend(f"unlisted take {take}" for take in sorted(grouped.keys() - expected))
+    exclusions = {}
+    hold_ids = {h.hold_id for h in holds}
+    for take in sorted(expected & grouped.keys()):
+        items = grouped[take]
+        positions = [item["pos"] for item in items]
+        if sorted(positions) != sorted(POS_T):
+            errors.append(f"{take}: expected mid and end exactly once, observed {positions}")
+        exclusions[take] = scope[take]
+        for item in items:
+            truth = item.get("truth") or {}
+            for key in sorted(hold_ids - scope[take].keys()):
+                if truth.get(key) not in ("yes", "no"):
+                    errors.append(f"{item['id']}: missing or invalid label {key}")
+    return {"requested_shots": requested, "observed_shots": observed,
+            "expected_takes": sorted(expected), "observed_takes": sorted(grouped),
+            "excluded_holds": exclusions, "errors": errors}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -95,13 +124,17 @@ def main(argv: list[str] | None = None) -> int:
         routes = {name: Recorder(inner) for name, inner in routes.items()}
     blank = RGBImage(1, 1, b"\0\0\0")
     rows, per_shot = [], defaultdict(int)
-    for take, items in takes(man, shots).items():
+    grouped = takes(man, shots)
+    coverage = completeness(shots, grouped, holds)
+    for take, items in grouped.items():
         frames = []
         for item in items:
             image = blank if args.answers else isolate_subject(
                 load_rgb(mf.resolve(item["path"], root_map))).image
             frames.append(Frame(item["pos"], POS_T[item["pos"]], image, item["sha256"]))
-        labeled = [h for h in holds if all(h.hold_id in i["truth"] for i in items)]
+        excluded = coverage["excluded_holds"].get(take, {})
+        labeled = [h for h in holds if h.hold_id not in excluded and
+                   all((i.get("truth") or {}).get(h.hold_id) in ("yes", "no") for i in items)]
         report = judge_holds(labeled, frames, judge, routes)
         mismatches = []
         for row in report["holds"]:  # type: ignore[union-attr]
@@ -116,10 +149,10 @@ def main(argv: list[str] | None = None) -> int:
                      "notes": sorted({str(i.get("note")) for i in items})})
         print(f"{take:8} holds {len(labeled)} mismatches {len(mismatches)} "
               + ", ".join(f"{m['hold_id']}({m['judged']}!={m['labeled']})" for m in mismatches))
-    ok = all(n <= 1 for n in per_shot.values())
+    ok = not coverage["errors"] and all(n <= 1 for n in per_shot.values())
     summary = {"judge": getattr(judge, "name", "judge"), "per_shot_mismatches": dict(per_shot),
-               "accept_within_one_per_shot": ok, "takes": rows}
-    print(json.dumps({"per_shot_mismatches": dict(per_shot), "accept": ok}))
+               "accept_within_one_per_shot": ok, "takes": rows, "completeness": coverage}
+    print(json.dumps({"per_shot_mismatches": dict(per_shot), "accept": ok, "completeness": coverage}))
     if args.out:
         Path(args.out).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     if args.record and isinstance(judge, Recorder):

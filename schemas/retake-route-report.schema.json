@@ -21,10 +21,14 @@
           "shot": {"type": ["string", "null"]},
           "label": {
             "enum": [
-              "LOCALIZED_MATERIAL", "LOCALIZED_LIGHT", "FRAMING", "MOTION_INFEASIBLE", "IDENTITY"
+              "LOCALIZED_MATERIAL", "LOCALIZED_LIGHT", "FRAMING", "MOTION_INFEASIBLE", "IDENTITY", "HOLD_REVIEW"
             ]
           },
-          "action": {"enum": ["mask_edit", "reboard", "replan", "reference_fix"]},
+          "hold_id": {"type": "string"},
+          "t_start": {"type": ["number", "null"], "minimum": 0},
+          "t_end": {"type": ["number", "null"], "minimum": 0},
+          "failed_samples": {"type": "array", "items": {"type": "number", "minimum": 0}},
+          "action": {"enum": ["mask_edit", "reboard", "replan", "reference_fix", "review_hold"]},
           "full_retake": {"const": false},
           "instruction": {"type": "string", "minLength": 1},
           "provider": {"enum": ["aleph", "luma_modify", "wan_vace"]},
