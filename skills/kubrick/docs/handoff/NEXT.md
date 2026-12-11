@@ -8,8 +8,12 @@ The owner requested public visibility on 2026-12-11; GitHub confirmed PUBLIC.
 - PR #152 merged the accepted local filmmaker workflow into main at
   `df12c0f208ba9ca876a86623dfe676cc01964e79`, product 0.27.15.
 - PR #154 remains open with Linux verification evidence. Its initial jobs
-  failed before execution because of billing; reruns now execute.
-- PR #155 publishes the macOS evidence. Main CI and Hermes eval reruns passed.
+  failed before execution because of billing; reruns now execute. Its branch
+  has been updated with main's scanner correction.
+- PR #155 merged with owner approval at
+  `43210b541e83a96df752b529bb0324950253ec29`. All 12 pre-merge checks passed,
+  including security, and scanner defect #156 closed automatically.
+  Main CI and Hermes eval reruns on the earlier revision passed.
   Native Windows/macOS installer and Linux measured-media jobs passed on #155.
   See [hosted verification](../ci/macos-filmmaker-verification-2026-12-11.md#hosted-follow-up).
 - Native macOS installation, reinstallation, installed smoke, rollback and
@@ -18,13 +22,13 @@ The owner requested public visibility on 2026-12-11; GitHub confirmed PUBLIC.
 
 ## Next work
 
-1. Review PRs #154 and #155. Merge authorization remains a separate gate
-   under the accepted local filmmaker intent.
-2. The owner approved the bounded correction for scanner defect #156.
-   PR #155 includes exactly 12 historical finding exceptions and a regression
+1. Review PR #154. Its merge authorization remains a separate gate under
+   the accepted local filmmaker intent. PR #155 is already merged.
+2. Preserve the approved correction for scanner defect #156 on main:
+   exactly 12 historical finding exceptions and a regression
    harness; rules, fixtures and workflow behavior remain unchanged. See
    [scope and verification](../ci/secret-scanner-fingerprints.md).
-   Merge remains gated. Hosted runner blocker #153 is closed.
+   Hosted runner blocker #153 and scanner defect #156 are closed.
 3. Resume GPU verification on the original host after its missing model
    files are supplied. PR #154 records seed 2715 failing before queueing;
    no new visual result or seed-2716 retry has been established.
