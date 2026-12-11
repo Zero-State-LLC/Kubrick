@@ -51,64 +51,39 @@ def test_join_cut_with_source_shot_inherited_no_carrier() -> None:
     result = carrier_for(document, frame, "material", "silicon hands", None, HANDS)
     assert result["carrier"] != "start_frame"
 
-def test_join_chain_with_board_evidence_still_can_carrier() -> None:
-    """Issue #106 Acceptance 4: join: {chain_from: 'prev'} with verified board_evidence 
-    STILL can get carrier == 'start_frame'."""
-    document = {"locks": [HANDS]}
-    frame = {
-        "frame_id": "test-frame",
-        "join": {"chain_from": "prev"},
-        "board_evidence": [{"lock_id": "silicon-hands", "status": "verified"}],
-        "start_frame": {"asset": "prev_asset.png", "source_shot": "previous_shot"}
-    }
-    result = carrier_for(document, frame, "material", "silicon hands", None, HANDS)
-    assert result["carrier"] == "start_frame"
-    assert result["status"] == "verified"
+def _checked(join, inherited=False):
+    from test_board_image_gate import FIXTURES, HistogramEmbedder, _fixture_plan, gate
 
-def test_cut_vs_chain_same_lock_distinct_carriers() -> None:
-    """Issue #106 Acceptance 5: The cut case and the chain case have distinct 
-    carrier values for the same lock."""
-    document = {"locks": [HANDS]}
-    
-    cut_frame = {
-        "frame_id": "cut-frame",
-        "join": "cut",
-        "board_evidence": [{"lock_id": "silicon-hands", "status": "verified"}],
-        "start_frame": {"asset": "prev_asset.png", "source_shot": "previous_shot"}
-    }
-    
-    chain_frame = {
-        "frame_id": "chain-frame",
-        "join": {"chain_from": "prev"},
-        "board_evidence": [{"lock_id": "silicon-hands", "status": "verified"}],
-        "start_frame": {"asset": "prev_asset.png", "source_shot": "previous_shot"}
-    }
-    
-    cut_result = carrier_for(document, cut_frame, "material", "silicon hands", None, HANDS)
-    chain_result = carrier_for(document, chain_frame, "material", "silicon hands", None, HANDS)
-    
-    assert cut_result["carrier"] != chain_result["carrier"]
+    document = _fixture_plan()
+    frames = document["frames"]
+    assert isinstance(frames, list)
+    frame = frames[0]
+    frame["join"] = join
+    frame["start_frame"] = {"asset": frame["board_image"], "inherited": inherited}
+    result = gate.check_board_images(document, shots={"01"}, base_dir=FIXTURES,
+                                     answers_path=str(FIXTURES / "judge-answers.json"),
+                                     embedder=HistogramEmbedder())
+    assert result["status"] == "PASS"
+    frame["board_receipt"] = result["receipts"]["01"]
+    lock_id = result["locks"][0]["lock_id"]
+    return document, frame, lock_id
 
-def test_cut_non_inherited_start_frame_may_use_carrier() -> None:
-    """Issue #106 Acceptance 6: A cut with its own non-inherited start_frame 
-    (asset only, no source_shot, inherited not true) MAY still use start_frame 
-    as carrier when board_evidence verifies the lock."""
-    document = {"locks": [HANDS]}
-    frame = {
-        "frame_id": "test-frame",
-        "join": "cut",
-        "start_frame": {"asset": "own_asset.png"},
-        "board_evidence": [{"lock_id": "silicon-hands", "status": "verified"}]
-    }
-    result = carrier_for(document, frame, "material", "silicon hands", None, HANDS)
-    assert result["carrier"] == "start_frame"
-    assert result["status"] == "verified"
 
-if __name__ == "__main__":
-    test_join_cut_with_source_shot_inherited_start_frame_no_carrier()
-    test_join_cut_with_inherited_true_start_frame_no_carrier()
-    test_join_cut_with_source_shot_inherited_no_carrier()
-    test_join_chain_with_board_evidence_still_can_carrier()
-    test_cut_vs_chain_same_lock_distinct_carriers()
-    test_cut_non_inherited_start_frame_may_use_carrier()
-    print("PASS")
+def test_cut_vs_chain_verified_board():
+    for join, inherited, allowed in [({"chain_from": "prev"}, True, True),
+                                     ("cut", True, False), ("cut", False, True)]:
+        document, frame, lock = _checked(join, inherited)
+        found = carrier_for(document, frame, "material", lock, "myslef")
+        assert (found["carrier"] == "start_frame") == allowed
+
+
+def test_changed_board_or_reference_invalidates_evidence():
+    document, frame, lock = _checked("cut")
+    def status():
+        return carrier_for(document, frame, "material", lock, "myslef")["status"]
+    assert status() == "verified"
+    frame["board_image"] = "board-mismatch.png"
+    assert status() == "unverified"
+    frame["board_image"] = "board-match.png"
+    document["characters"]["myslef"]["ref_pack"]["asset_hash"] += "-changed"
+    assert status() == "unverified"

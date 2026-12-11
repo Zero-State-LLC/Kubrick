@@ -173,18 +173,18 @@ def _cuts(document: Mapping[str, object]) -> list[float]:
     return found
 
 
-def _span(frames: Sequence[Mapping[str, object]]) -> tuple[float, float]:
+def _span(frames: Sequence[Mapping[str, object]]) -> tuple[float | None, float | None]:
     times = [number for frame in frames if (number := _float(frame.get("t"))) is not None]
     if not times:
-        return 0.0, 0.0
+        return None, None
     return min(times), max(times)
 
 
 def _row(
     hold_id: str,
     score: int,
-    start: float,
-    end: float,
+    start: float | None,
+    end: float | None,
     code: str | None = None,
     warning: str | None = None,
 ) -> dict[str, object]:
@@ -251,12 +251,12 @@ def _head(
         return []
     if band is None:
         return [_gap("head_size", "push or pull has no head_ratio band")]
-    measured: list[tuple[float, float, str]] = []
+    measured: list[tuple[float | None, float, str]] = []
     for frame in frames:
         ratio, source = resolve_head_ratio(frame, subject)
         if ratio is None:
             return [_gap("head_size", "head ratio is not computable from pose or the dome")]
-        measured.append((_float(frame.get("t")) or 0.0, ratio, source))
+        measured.append((_float(frame.get("t")), ratio, source))
     _start, end = measured[0][0], measured[-1][0]
     score = _ratio_score(measured[-1][1], band[0], band[1])
     code = "push_drift" if push and score >= 2 else "head_ratio" if score >= 2 else None

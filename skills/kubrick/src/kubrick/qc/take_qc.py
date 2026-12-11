@@ -7,6 +7,7 @@ does not call subprocess and does not call a model.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 
 from kubrick.qc.vision_observe import sample_times, score_take
@@ -18,7 +19,11 @@ _IDENTITY = 0.85
 def _float(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _mapping(value: object) -> Mapping[str, object] | None:
@@ -28,10 +33,10 @@ def _mapping(value: object) -> Mapping[str, object] | None:
 
 
 def _defect(code: str, hold_id: str) -> dict[str, object]:
-    return {"hold_id": hold_id, "score": 2, "defect_code": code, "t_start": 0.0, "t_end": 0.0}
+    return {"hold_id": hold_id, "score": 2, "defect_code": code, "t_start": None, "t_end": None}
 
 
-def _opted_in(document: Mapping[str, object]) -> bool:
+def ffmpeg_opted_in(document: Mapping[str, object]) -> bool:
     if document.get("ffmpeg") is True:
         return True
     opt = _mapping(document.get("opt_in"))
@@ -50,25 +55,39 @@ def _vlm(document: Mapping[str, object]) -> tuple[list[dict[str, object]], str |
     if live or named:
         return [], "VLM calls are not run; supply a fixture verdict"
     status = _text(verdict.get("status")).casefold()
-    if status in {"", "not_computable"}:
+    incomplete = status == "not_computable"
+    if not status or (incomplete and not verdict.get("defects")):
         return [], "vlm fixture verdict is not computable"
     if status == "pass":
-        return [], None
-    if status != "fail":
+        return ([], "passing VLM record contains defects") if verdict.get("defects") else ([], None)
+    if status != "fail" and not incomplete:
         return [], "vlm fixture status must be pass, fail, or not_computable"
     defects: list[dict[str, object]] = []
     rows = verdict.get("defects")
     if not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)):
         return [], "vlm fail verdict has no defects"
     for item in rows:
-        if not isinstance(item, Mapping):
-            continue
+        if not isinstance(item, Mapping) or not _text(item.get("defect_code")):
+            return [], "malformed VLM defect"
         code = _text(item.get("defect_code"))
         if code:
-            defects.append(_defect(code, _text(item.get("hold_id")) or "vlm"))
+            defect = _defect(code, _text(item.get("hold_id")) or "vlm")
+            start, end = _float(item.get("t_start")), _float(item.get("t_end"))
+            samples = _times(item.get("failed_samples", []))
+            if (item.get("t_start") is not None or item.get("t_end") is not None
+                    or item.get("failed_samples")):
+                duration = _float(document.get("duration_seconds"))
+                if (start is None or end is None or not 0 <= start <= end
+                        or duration is not None and end > duration or samples is None
+                        or any(t < start or t > end for t in samples)):
+                    return [], "inconsistent VLM defect timing"
+            if start == end == 0 and not samples:
+                start = end = None  # old placeholder with no measured sample
+            defect.update(t_start=start, t_end=end, failed_samples=samples or [])
+            defects.append(defect)
     if not defects:
         return [], "vlm fail verdict has no defects"
-    return defects, None
+    return defects, "some VLM holds are unverified" if incomplete else None
 
 
 def _text(value: object) -> str:
@@ -90,6 +109,12 @@ def _identity(document: Mapping[str, object]) -> tuple[list[dict[str, object]], 
         threshold = _IDENTITY if "threshold" not in found else None
     if similarity is None or threshold is None:
         return [], "identity similarity or threshold is missing"
+    metric = found.get("metric", "cosine")
+    ranges = {"cosine": -1.0, "normalized": 0.0}
+    if not isinstance(metric, str) or metric not in ranges:
+        return [], "unknown identity metric"
+    if not all(ranges[metric] <= n <= 1.0 for n in (similarity, threshold)):
+        return [], "identity value outside metric range"
     if similarity < threshold:
         return [_defect("identity", "identity")], None
     return [], None
@@ -130,7 +155,7 @@ def _timestamps(
 def _ffmpeg(
     document: Mapping[str, object], runner: Runner | None,
 ) -> tuple[list[dict[str, object]], str | None, list[Mapping[str, object]]]:
-    if not _opted_in(document):
+    if not ffmpeg_opted_in(document):
         return [], None, []
     if runner is None:
         message = "ffmpeg was requested and no runner is configured; the command is not executed"
@@ -144,17 +169,28 @@ def _ffmpeg(
     payload = rows if isinstance(rows, list) else []
     issued = [item for item in payload if isinstance(item, Mapping)]
     try:
+        if not issued:
+            return [], "ffmpeg command plan is empty", []
         result = runner(issued)
     except Exception as exc:
         return [], f"ffmpeg runner failed: {exc}", issued
-    if result.get("status") == "NOT_COMPUTABLE":
+    if not isinstance(result, Mapping):
+        return [], "ffmpeg runner returned a non-object", issued
+    status = result.get("status")
+    if status == "NOT_COMPUTABLE":
         return [], _text(result.get("message")) or "ffmpeg runner is not computable", issued
-    defects: list[dict[str, object]] = []
+    if status not in ("PROPOSED", "pass", "fail") or set(result) - {"status", "defects", "message"}:
+        return [], "ffmpeg runner returned an unknown result", issued
     raw = result.get("defects")
-    if isinstance(raw, list):
-        for item in raw:
-            if isinstance(item, Mapping) and _text(item.get("defect_code")):
-                defects.append(_defect(_text(item.get("defect_code")), "ffmpeg"))
+    if not isinstance(raw, list):
+        return [], "ffmpeg runner must return a defects list", issued
+    if (status == "pass" and raw) or (status == "fail" and not raw):
+        return [], "ffmpeg runner status contradicts its defects", issued
+    defects = []
+    for item in raw:
+        if not isinstance(item, Mapping) or not _text(item.get("defect_code")):
+            return [], "ffmpeg runner returned a malformed defect", issued
+        defects.append(_defect(_text(item["defect_code"]), "ffmpeg"))
     return defects, None, issued
 
 
@@ -191,7 +227,11 @@ def score_full(
     report["authority"] = report["status"]
     report["defects"] = found
     executed = bool(issued) and not ffmpeg_message
-    report["ffmpeg"] = {"opted_in": _opted_in(document), "executed": executed}
+    report["ffmpeg"] = {"opted_in": ffmpeg_opted_in(document), "executed": executed}
+    if ffmpeg_opted_in(document):
+        state = "computed" if executed else "failed" if issued else "unavailable"
+        report["ffmpeg"] = {"opted_in": True, "executed": executed,
+                            "attempted": bool(issued), "state": state}
     if blocks:
         report["message"] = "; ".join(blocks)
     return report

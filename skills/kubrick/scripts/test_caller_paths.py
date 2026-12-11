@@ -51,7 +51,7 @@ def test_rewrite_relative_path_flags() -> None:
             "--answers",
             "-",
             "--out",
-            "/tmp/abs-out",
+            str(Path("/tmp/abs-out").resolve()),
             "--storyboard-plan",
             "plan.yaml",
             "--ledger",
@@ -66,7 +66,7 @@ def test_rewrite_relative_path_flags() -> None:
     assert argv[3:5] == ["--provider", "generic"]
     assert argv[6] == str((root / "takes.yaml").resolve())
     assert argv[7:9] == ["--answers", "-"]
-    assert argv[10] == "/tmp/abs-out"
+    assert argv[10] == str(Path("/tmp/abs-out").resolve())
     assert argv[12] == str((root / "plan.yaml").resolve())
     assert argv[14] == str((root / "ledgers" / "a.yaml").resolve())
     assert argv[16] == str((root / "examples" / "brief.yaml").resolve())
@@ -83,7 +83,7 @@ def test_rewrite_leaves_prose_and_labels() -> None:
     assert argv[1] == brief
     assert argv[3] == prose
     assert argv[5] == "manual_record"
-    assert argv[7].endswith("/reel.yaml")
+    assert Path(argv[7]) == (Path(root) / "reel.yaml").resolve()
 
 
 def test_inline_brief_with_slash_or_suffix_stays_prose() -> None:
@@ -129,7 +129,7 @@ def test_caller_cwd_env_wins_over_process_cwd() -> None:
             elsewhere,
             env,
         )
-        blob = proc.stdout + proc.stderr
+        blob = json.loads(proc.stdout)["diagnostic"]["message"]
         assert str((caller / "clip.yaml").resolve()) in blob
         assert str((elsewhere / "clip.yaml").resolve()) not in blob
         assert str((ROOT / "clip.yaml").resolve()) not in blob

@@ -43,6 +43,21 @@ there). Non-trivial work starts with [`intent/`](intent/README.md).
 
 5. Open a PR against the correct base (`main` or `openclaw`).
 
+For the full suite use the same three roots as CI. The coverage startup hook belongs in
+an isolated validation environment. CI also covers the Hermes eval subprocesses.
+
+```bash
+export KUBRICK_COVERAGE_ROOT="$PWD"
+export COVERAGE_PROCESS_START="$PWD/.coveragerc"
+site="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+echo "import coverage; coverage.process_startup()" > "$site/kubrick-coverage.pth"
+mkdir -p out/coverage
+python -m coverage run -m pytest -q scripts tests tests_audit
+python -m coverage run scripts/run_hermes_evals.py
+python -m coverage combine -q
+python -m coverage report --fail-under=75
+```
+
 ## What belongs where
 
 | Path | Role |

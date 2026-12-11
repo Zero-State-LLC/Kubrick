@@ -52,6 +52,8 @@ PATH_FLAG_NAMES = frozenset(
         "--state",
         "--grok-packet",
         "--expected-state",
+        "--previous-review",
+        "--predictions",
         "--takes",
         "--answers",
     }

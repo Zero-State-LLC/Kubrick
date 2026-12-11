@@ -87,6 +87,8 @@ def board_source(
 
 def is_hard_cut(frame: Mapping[str, object]) -> bool:
     join = frame.get("join")
+    if isinstance(join, Mapping):
+        join = join.get("type") or join.get("join")
     if isinstance(join, str) and join.strip().casefold() == "cut":
         return True
     if frame.get("new_angle") is True:

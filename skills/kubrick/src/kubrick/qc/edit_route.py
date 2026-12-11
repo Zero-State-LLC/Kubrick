@@ -20,6 +20,7 @@ from pathlib import Path
 from kubrick.paths import SKILL_ROOT
 
 _LABELS = {
+    "HOLD_REVIEW": "review_hold",
     "LOCALIZED_MATERIAL": "mask_edit",
     "LOCALIZED_LIGHT": "mask_edit",
     "FRAMING": "reboard",
@@ -27,6 +28,8 @@ _LABELS = {
     "IDENTITY": "reference_fix",
 }
 _FROM_DEFECT = {
+    "VLM_HOLD_FAIL": "HOLD_REVIEW",
+    "identity": "IDENTITY",
     "material": "LOCALIZED_MATERIAL",
     "light_emitter": "LOCALIZED_LIGHT",
     "crop_line": "FRAMING",
@@ -96,6 +99,8 @@ def _instruction(defect: Mapping[str, object], label: str) -> str:
     detail = _text(defect.get("detail"))
     if "nail" in detail.casefold():
         return "mask the faint nails; do not retake the shot"
+    if label == "HOLD_REVIEW":
+        return "review the failed hold at the observed samples before choosing a repair"
     if label == "LOCALIZED_LIGHT":
         return "mask the localized emitter and keep it dark"
     if label == "LOCALIZED_MATERIAL":
@@ -211,6 +216,9 @@ def _one(
         "full_retake": False,
         "instruction": _instruction(defect, label),
     }
+    for key in ("hold_id", "t_start", "t_end", "failed_samples"):
+        if key in defect:
+            route[key] = defect[key]
     if action == "mask_edit":
         provider = _provider(defect, label)
         if provider is None:

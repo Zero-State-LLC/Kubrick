@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -139,6 +140,7 @@ def judge_holds(
             "hold_id": hold.hold_id, "question": hold.question, "expect": hold.expect,
             "judge": str(getattr(hold_judge, "name", hold.judge)),
             "verdict": verdict, "frames": per_frame,
+            "failed_samples": list(failing),
             "t_start": min(failing) if failing else None,
             "t_end": max(failing) if failing else None,
         })
@@ -158,8 +160,11 @@ def take_qc_verdict(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
     """The ``vlm`` fixture verdict ``take_qc`` reads."""
     failed = [row for row in rows if row.get("verdict") == "fail"]
     if failed:
-        return {"status": "fail", "defects": [
-            {"hold_id": row["hold_id"], "defect_code": DEFECT_CODE} for row in failed]}
+        status = "not_computable" if any(r.get("verdict") == "unverified" for r in rows) else "fail"
+        return {"status": status, "defects": [
+            {"hold_id": row["hold_id"], "defect_code": DEFECT_CODE,
+             "t_start": row.get("t_start"), "t_end": row.get("t_end"),
+             "failed_samples": row.get("failed_samples", [])} for row in failed]}
     if any(row.get("verdict") == "unverified" for row in rows):
         return {"status": "not_computable"}
     return {"status": "pass"}
@@ -225,6 +230,8 @@ def _load_frame(spec: str, use_crop: bool) -> Frame:
     if not sep or not sep2 or not label or not path:
         raise ValueError(f"--frame must be LABEL=T=PATH (T may be empty): {spec!r}")
     t = float(t_text) if t_text.strip() else None
+    if t is not None and (not math.isfinite(t) or t < 0):
+        raise ValueError("frame timestamp must be finite and nonnegative")
     image = load_rgb(path)
     if use_crop:
         image = isolate_subject(image).image

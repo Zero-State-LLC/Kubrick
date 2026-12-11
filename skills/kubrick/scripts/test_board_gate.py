@@ -81,7 +81,7 @@ def test_board_checks_fail_and_a_clean_board_does_not() -> None:
     assert _codes(clean) == []
 
 
-def test_human_hands_block_and_silicon_hands_verify() -> None:
+def test_human_hands_block_and_unbound_silicon_measurement_needs_receipt() -> None:
     contradicted = {
         "frame_id": "b10",
         "duration_seconds": 4,
@@ -110,8 +110,8 @@ def test_human_hands_block_and_silicon_hands_verify() -> None:
         "board_measurements": {"hands": "silicon"},
     }
     ok = carrier_for(document, verified, "material", "silicon hands", "myslef", HANDS)
-    assert ok["carrier"] == "start_frame"
-    assert ok["status"] == "verified"
+    assert ok["carrier"] == "unverified"
+    assert ok["status"] == "unverified"
 
 
 def test_full_body_plate_fails_knees_up_before_spend() -> None:
@@ -142,8 +142,8 @@ def test_cut_does_not_inherit_a_start_and_a_chain_can() -> None:
         "board_evidence": [{"lock_id": "silicon-hands", "status": "verified"}],
     }
     kept = carrier_for(document, chained, "material", "silicon hands", None, HANDS)
-    assert kept["carrier"] == "start_frame"
-    assert kept["status"] == "verified"
+    assert kept["carrier"] == "unverified"
+    assert kept["status"] == "unverified"
     bare = {
         "frame_id": "bare-01",
         "start_frame": {"asset": "still.png"},

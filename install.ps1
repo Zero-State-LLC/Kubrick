@@ -87,7 +87,7 @@ $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
 $Stage = Join-Path $StagingBase "kubrick-$stamp"
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
 
-$exclude = @(".git", ".github", "out", "dist", "__pycache__", ".pytest_cache")
+$exclude = @(".git", ".github", "out", "dist", "__pycache__", ".pytest_cache", ".venv", ".mypy_cache", ".ruff_cache")
 Get-ChildItem -Force $Root | Where-Object { $exclude -notcontains $_.Name } | ForEach-Object {
     Copy-Item $_.FullName -Destination $Stage -Recurse -Force
 }

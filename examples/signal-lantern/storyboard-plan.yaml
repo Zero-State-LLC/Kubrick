@@ -1,0 +1,37 @@
+storyboard_id: fog-signal
+holds:
+  - {id: dark-shutter, text: The shutter stays dark., scope: {locations: [stairwell]}}
+frames:
+  - frame_id: stair
+    location: stairwell
+    node_states: {observed_1: empty, observed_2: held low, observed_3: shutter stays dark}
+    motif_ownership: {observed_2: keeper}
+    object_states: {lantern: dented brass}
+    material_states: {lantern: the dent faces camera}
+    residue_add: [the keeper leans on the stair rail]
+    convergence_sites: [primary]
+  - frame_id: window
+    location: lantern room
+    node_states: {observed_1: empty, observed_2: raised high, observed_3: shutter opens}
+    motif_ownership: {observed_2: deckhand}
+    object_states: {lantern: dented brass}
+    material_states: {lantern: the dent faces camera}
+    required_mutations: [ownership transfer]
+    residue_add: [the keeper waits on the stairs]
+    convergence_sites: [primary]
+shot_contract:
+  stair:
+    cause: The keeper cannot climb to the signal window.
+    change: The keeper offers the lamp.
+    facts:
+      - {field: motif_ownership, key: observed_2, value: keeper}
+      - {field: node_states, key: observed_3, value: shutter stays dark}
+      - {field: material_states, key: lantern, value: the dent faces camera}
+  window:
+    depends_on: [stair]
+    cause: The deckhand must raise the signal to warn the ferry.
+    change: Responsibility passes with the lantern.
+    facts:
+      - {field: motif_ownership, key: observed_2, value: deckhand}
+      - {field: node_states, key: observed_3, value: shutter opens}
+      - {field: residue, value: the keeper waits on the stairs}

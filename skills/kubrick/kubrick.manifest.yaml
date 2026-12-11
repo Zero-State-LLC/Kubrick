@@ -226,7 +226,10 @@
       "description": "Grok review bundle",
       "default_action": "build",
       "actions": {
-        "build": "build_grok_review_bundle.py"
+        "build": "build_grok_review_bundle.py",
+        "review": "filmmaker_review.py",
+        "sample": "local_media.py",
+        "benchmark": "quality_benchmark.py"
       }
     },
     "wizard": {

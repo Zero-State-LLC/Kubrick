@@ -1,0 +1,9 @@
+dramatic_problem: The fog signal must change hands.
+desired_state_change: A new keeper takes responsibility.
+observable_evidence: [dented brass lantern]
+shot_contract:
+  window:
+    cause: The keeper cannot climb the stair.
+    change: The lamp must pass to someone.
+    facts:
+      - {field: motif_ownership, key: observed_2, value: null}

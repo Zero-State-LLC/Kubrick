@@ -1,0 +1,163 @@
+{
+  "shots": {
+    "frame-001": {
+      "mode": "model observation",
+      "source": "Local ComfyUI Z-Image Turbo board, visually reviewed by Astra",
+      "crop": "full frame",
+      "observed_at": "2026-12-10",
+      "check_version": "staging-review/1",
+      "evidence_key": "cc0b92a1de4668946e97ac6d4e8ed4fe1f75b5dc39a208ed1e5ebdb896587f75",
+      "observed": {
+        "supervisor": {
+          "status": "observed",
+          "detail": "The grey-haired supervisor holds the only visible card."
+        },
+        "closed to subordinate": {
+          "status": "observed",
+          "detail": "Both characters stand outside the closed glass door."
+        },
+        "crack visible": {
+          "status": "observed",
+          "detail": "A dark diagonal break is visible across the card."
+        }
+      },
+      "image": "board-1.jpg",
+      "image_sha256": "39767c666dc87e5fc640a12a47511934d7f89431c3d39912ca6dd27428301be5",
+      "board": {
+        "status": "pass",
+        "reason": "Visible staging matches the locked beat."
+      },
+      "rate": "24000/1001",
+      "trim": 0,
+      "duration_frames": 95,
+      "take_mode": "fixture",
+      "take": {
+        "duration_seconds": 4,
+        "frames": [
+          {
+            "t": 0,
+            "edge_cut": false
+          },
+          {
+            "t": 3.75,
+            "edge_cut": false
+          }
+        ]
+      }
+    },
+    "frame-002": {
+      "mode": "model observation",
+      "source": "Local ComfyUI Z-Image Turbo board, visually reviewed by Astra",
+      "crop": "full frame",
+      "observed_at": "2026-12-10",
+      "check_version": "staging-review/1",
+      "evidence_key": "b653988133432867f054de988fc429d8ad2c3f327f978eff722861ee67592002",
+      "observed": {
+        "subordinate": {
+          "status": "ambiguous",
+          "detail": "The subordinate holds the large cracked card but also wears a second badge."
+        },
+        "opening to subordinate": {
+          "status": "observed",
+          "detail": "She steps through the doorway toward camera."
+        },
+        "crack remains visible": {
+          "status": "observed",
+          "detail": "A large black fracture is visible on the card."
+        },
+        "former supervisor remains outside": {
+          "status": "observed",
+          "detail": "The supervisor stands behind the threshold."
+        }
+      },
+      "image": "board-2.jpg",
+      "image_sha256": "9194dc7b5eaac6464bfb0ef54243e7f72e9aedf08f2339805e8594533a27e515",
+      "board": {
+        "status": "blocked",
+        "reason": "A second ID badge competes with the cracked credential. Remove the lanyard badge and retain the doorway staging."
+      },
+      "rate": "24000/1001",
+      "trim": 0,
+      "duration_frames": 95,
+      "take_mode": "fixture",
+      "take": {
+        "duration_seconds": 4,
+        "frames": [
+          {
+            "t": 0,
+            "edge_cut": false
+          },
+          {
+            "t": 3.75,
+            "edge_cut": false
+          }
+        ],
+        "identity": {
+          "similarity": null
+        }
+      }
+    },
+    "frame-003": {
+      "mode": "model observation",
+      "source": "Local ComfyUI Z-Image Turbo board, visually reviewed by Astra",
+      "crop": "full frame",
+      "observed_at": "2026-12-10",
+      "check_version": "staging-review/1",
+      "evidence_key": "655641ff405a01c4a04c9e43752e6d362e50c6e8b2a8f389b0ed7c4eabed77b7",
+      "observed": {
+        "open to subordinate and closed to former supervisor": {
+          "status": "observed",
+          "detail": "The subordinate is inside; the former supervisor is behind the glass."
+        },
+        "crack remains visible": {
+          "status": "observed",
+          "detail": "A dark fracture is visible on the badge worn on her jacket."
+        },
+        "former supervisor remains outside": {
+          "status": "observed",
+          "detail": "The supervisor waits on the other side of the door."
+        }
+      },
+      "image": "board-3.jpg",
+      "image_sha256": "282af51f3c8d57dcb839ecbe69b751304179faa34855d720187bb0c3caf1ca05",
+      "board": {
+        "status": "pass",
+        "reason": "Visible staging matches the locked beat."
+      },
+      "rate": "24000/1001",
+      "trim": 0,
+      "duration_frames": 95,
+      "take_mode": "fixture",
+      "take": {
+        "duration_seconds": 4,
+        "frames": [
+          {
+            "t": 0,
+            "edge_cut": false
+          },
+          {
+            "t": 3.75,
+            "edge_cut": false
+          }
+        ],
+        "vlm": {
+          "status": "fail",
+          "defects": [
+            {
+              "hold_id": "door indicator",
+              "defect_code": "light_emitter",
+              "t_start": 2,
+              "t_end": 3.75,
+              "failed_samples": [
+                2,
+                3.75
+              ]
+            }
+          ]
+        }
+      },
+      "media": "colors.mp4",
+      "media_sha256": "decca62127b7c82db6d3a4dd0f4e358230fb8aa7078844d1adc7a9c21d64dcf8"
+    }
+  }
+}

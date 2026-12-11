@@ -82,7 +82,9 @@ def test_fail_becomes_take_qc_defect() -> None:
     assert rows["glow"]["verdict"] == "borderline"
     assert report["authority"] == "PROPOSED"
     assert report["vlm"] == {"status": "fail",
-                             "defects": [{"hold_id": "hands", "defect_code": "VLM_HOLD_FAIL"}]}
+                             "defects": [{"hold_id": "hands", "defect_code": "VLM_HOLD_FAIL",
+                                          "t_start": 2.0, "t_end": 4.0,
+                                          "failed_samples": [2.0, 4.0]}]}
     assert "| hands | yes | fail |" in markdown(report)
     full = score_full({"duration_seconds": 4, "vlm": report["vlm"]})
     codes = {d.get("defect_code") for d in full.get("defects", []) if isinstance(d, dict)}

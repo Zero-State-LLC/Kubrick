@@ -1,0 +1,22 @@
+dramatic_problem: Authority transfers from the keeper to the deckhand through ownership of the signal lantern. The ferry will cross only when the beacon is lit.
+desired_state_change: Personal authority becomes institutional responsibility as access to the beacon transfers.
+character_pressure: The keeper can no longer climb the signal stair.
+format: storyboard
+observable_evidence: [empty signal cradle, dented brass lantern, shuttered signal window]
+relations:
+  - {source: observed_1, target: observed_2, relation: transfers, pressure: 0.8, transformation: The empty cradle leaves the keeper holding the signal.}
+  - {source: observed_2, target: observed_3, relation: crosses, pressure: 0.9, transformation: The deckhand lifts the brass lantern to the signal window.}
+geometry: [signal stair below a lantern room, ferry across the bar]
+state_differentials: [the keeper passes the lantern to the deckhand]
+residue: [the dent remains visible on the brass body]
+causal_actions: [the keeper passes the lantern because the stair is too steep]
+layers:
+  layout_geometry: [signal stair, upper lantern room]
+  semantics_function: [responsibility transfers through the signal]
+  attributes_states: [dented brass, dark shutter]
+symbolic_channels:
+  diegetic: [the dented lantern changes hands]
+  dramaturgical: [the deckhand accepts responsibility for the ferry]
+  cinematic: [the camera stays below the deckhand on the stair]
+convergence_effect: The lantern rises to the window while the keeper waits below.
+production_constraints: [one lantern, practical stair]

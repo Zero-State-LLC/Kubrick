@@ -232,8 +232,9 @@ def continuity_clauses(
     graph_id: str,
     previous: Mapping[str, object],
     labels: Mapping[str, str],
+    current: Mapping[str, object] | None = None,
 ) -> list[str]:
-    clauses = [f"preserve graph identity {graph_id}"]
+    clauses: list[str] = []
     for field in _CONTINUITY_FIELDS:
         raw = previous.get(field) or {}
         if not isinstance(raw, Mapping):
@@ -241,6 +242,9 @@ def continuity_clauses(
         label = field_label(field)
         for key in sorted(raw, key=str):
             value = raw[key]
+            next_values = (current or {}).get(field)
+            if isinstance(next_values, Mapping) and next_values.get(key, value) != value:
+                continue
             if is_blank(value):
                 continue
             rendered = render_name(key, labels)
