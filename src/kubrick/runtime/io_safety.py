@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from kubrick.paths import SKILL_ROOT
+from kubrick.runtime.project_context import project_root as project_root
 
 DEFAULT_MAX_BYTES = 2_000_000
 PATH_FLAG_NAMES = frozenset(
@@ -87,19 +88,6 @@ def skill_root() -> Path:
     return SKILL_ROOT
 
 
-def project_root() -> Path:
-    """Resolve the active project root.
-
-    Preference order:
-    1. ``KUBRICK_PROJECT_DIR``
-    2. current working directory
-    """
-    env = os.environ.get("KUBRICK_PROJECT_DIR", "").strip()
-    if env:
-        return Path(env).expanduser().resolve()
-    return Path.cwd().resolve()
-
-
 def _is_relative_to(path: Path, root: Path) -> bool:
     try:
         path.relative_to(root)
@@ -162,7 +150,7 @@ def resolve_bounded_path(
     proj = (root or project_root()).resolve()
     candidate = Path(text).expanduser()
     if not candidate.is_absolute():
-        candidate = (Path.cwd() / candidate).resolve()
+        candidate = ((proj if pinned else Path.cwd()) / candidate).resolve()
     else:
         candidate = candidate.resolve()
 
@@ -170,7 +158,9 @@ def resolve_bounded_path(
     in_skill = _is_relative_to(candidate, SKILL_ROOT)
 
     if for_write:
-        if _protected_skill_write(candidate):
+        if _protected_skill_write(candidate) or _is_relative_to(
+            candidate, proj / ".kubrick" / "host-install",
+        ):
             raise PathSafetyError(
                 f"refusing write into protected skill path: {candidate}"
             )

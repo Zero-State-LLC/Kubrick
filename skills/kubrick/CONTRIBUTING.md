@@ -24,7 +24,7 @@ there). Non-trivial work starts with [`intent/`](intent/README.md).
 3. Refresh the hub copy before committing skill payload changes:
 
    ```bash
-   bash scripts/sync_hub_skill.sh
+   python tools/sync_skill.py
    python scripts/check_hub_sync.py
    ```
 
@@ -43,19 +43,17 @@ there). Non-trivial work starts with [`intent/`](intent/README.md).
 
 5. Open a PR against the correct base (`main` or `openclaw`).
 
-For the full suite use the same three roots as CI. The coverage startup hook belongs in
-an isolated validation environment. CI also covers the Hermes eval subprocesses.
+Use an isolated Python environment with `requirements-ci.txt`. Both commands work on
+native Windows, macOS and Linux. The full profile runs the three pytest roots and
+Hermes evals under subprocess coverage, checks the 75% floor, validates the payload
+and runs the lint/type ratchet. Each run writes its commands, exit codes and coverage
+under `out/verification/`. Set `KUBRICK_TEST_MEDIA=1` for the media profile with
+FFmpeg and FFprobe on PATH and OpenTimelineIO installed. POSIX shell-specific setup
+tests execute in the Linux lane. Windows executes the PowerShell installer.
 
-```bash
-export KUBRICK_COVERAGE_ROOT="$PWD"
-export COVERAGE_PROCESS_START="$PWD/.coveragerc"
-site="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
-echo "import coverage; coverage.process_startup()" > "$site/kubrick-coverage.pth"
-mkdir -p out/coverage
-python -m coverage run -m pytest -q scripts tests tests_audit
-python -m coverage run scripts/run_hermes_evals.py
-python -m coverage combine -q
-python -m coverage report --fail-under=75
+```sh
+python tools/verify.py fast
+python tools/verify.py full
 ```
 
 ## What belongs where
@@ -79,7 +77,7 @@ scripts or notes. See the rule in [`AGENTS.md`](AGENTS.md#learnings-to-repo).
 
 ## Design invariants
 
-- Fail closed: weak or contradictory evidence → `NOT_COMPUTABLE`
+- Fail closed: weak or contradictory evidence â†’ `NOT_COMPUTABLE`
 - Local outputs stay **PROPOSED** until explicitly promoted
 - Pattern evolution is proposal-only (never auto-apply corpus mutations)
 - Audience-facing packets must not dump named esoterica by default

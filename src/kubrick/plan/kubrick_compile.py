@@ -53,6 +53,7 @@ from kubrick.plan.shot_plan import dedupe_warnings, warnings_in  # noqa: E402
 from kubrick.runtime.io_safety import (  # noqa: E402
     PathSafetyError,
     load_structured,
+    project_root,
     resolve_bounded_path,
     write_structured,
     write_text_bounded,
@@ -426,7 +427,9 @@ def main() -> None:
         previous = read(args.previous_review) if args.previous_review else None
         locked_brief = {**brief, "shot_contract": contract}
         review = compile_review(locked_brief, read(storyboard_path),
-                                read(out / packet_file) if packet_file else None, previous)
+                                read(out / packet_file) if packet_file else None, previous,
+                                plan=plan, asset_base=Path(args.storyboard_plan).resolve().parent,
+                                asset_root=project_root())
         write_text_bounded(out / "shot-review.json", json.dumps(review, indent=2))
         if review["errors"]:
             fail(out, "shot-intent", ["SHOT_LOCK_MISMATCH"], "\n".join(review["errors"]))

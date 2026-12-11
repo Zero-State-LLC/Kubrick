@@ -14,6 +14,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from kubrick.runtime.io_safety import resolve_bounded_path
+
 # Values of these flags are filesystem paths on every routed script.
 PATH_FLAGS = frozenset(
     {
@@ -22,6 +24,7 @@ PATH_FLAGS = frozenset(
         "--artifact",
         "--artifact-root",
         "--board-judge-answers",
+        "--bundle",
         "--cache",
         "--predictions",
         "--previous-review",
@@ -31,12 +34,14 @@ PATH_FLAGS = frozenset(
         "--expected",
         "--expected-state",
         "--fidelity-report",
+        "--fit-verdicts",
         "--final",
         "--forge-bundle",
         "--forge-export",
         "--graph",
         "--grok-packet",
         "--input",
+        "--script",
         "--jev-verdicts",
         "--ledger",
         "--observation",
@@ -47,6 +52,7 @@ PATH_FLAGS = frozenset(
         "--plan",
         "--previous",
         "--previous-report",
+        "--project",
         "--receipt",
         "--receipt-output",
         "--report",
@@ -54,15 +60,21 @@ PATH_FLAGS = frozenset(
         "--root",
         "--run-ledger",
         "--schema",
+        "--source",
         "--storyboard",
         "--storyboard-plan",
         "--takes",
         "--write-ledger",
+        "--write_ledger",
     }
 )
 
 # Same spelling is a path, inline prose, or a non-path label depending on surface.
 AMBIGUOUS_PATH_FLAGS = frozenset({"--brief", "--evidence"})
+WRITE_PATH_FLAGS = frozenset({
+    "--artifact-root", "--cache", "--out", "--output", "--receipt-output",
+    "--write-ledger", "--write_ledger",
+})
 
 _PATH_SUFFIXES = frozenset(
     {
@@ -110,23 +122,38 @@ def _looks_like_path(value: str, root: Path) -> bool:
     return Path(value).suffix.lower() in _PATH_SUFFIXES
 
 
-def _should_rewrite(flag: str, value: str, root: Path) -> bool:
+def _is_path(flag: str, value: str, root: Path) -> bool:
     if value in {"", "-"} or "\n" in value or "\x00" in value:
-        return False
-    if Path(value).expanduser().is_absolute():
         return False
     if flag in PATH_FLAGS:
         return True
     if flag not in AMBIGUOUS_PATH_FLAGS or _inline_prose(value):
         return False
-    return _looks_like_path(value, root)
+    return Path(value).expanduser().is_absolute() or _looks_like_path(value, root)
 
 
-def _absolute(value: str, root: Path) -> str:
-    return str((root / Path(value).expanduser()).resolve())
+def _path_value(flag: str, value: str, root: Path, project: Path | None) -> str:
+    if not _is_path(flag, value, root):
+        return value
+    expanded = Path(value).expanduser()
+    absolute = expanded if expanded.is_absolute() else root / expanded
+    if project is not None:
+        return str(resolve_bounded_path(
+            absolute, for_write=flag in WRITE_PATH_FLAGS, root=project,
+        ))
+    return value if expanded.is_absolute() else str(absolute.resolve())
 
 
-def rewrite(argv: list[str], cwd: str) -> list[str]:
+def project_path_value(flag: str, value: str, root: Path, *, force_path: bool) -> str:
+    """Apply project containment to a value recognized by the route's parser."""
+    if not force_path and flag not in PATH_FLAGS | AMBIGUOUS_PATH_FLAGS:
+        return value
+    if force_path:
+        return str(resolve_bounded_path(value, for_write=flag in WRITE_PATH_FLAGS, root=root))
+    return _path_value(flag, value, root, root)
+
+
+def rewrite(argv: list[str], cwd: str, *, project: Path | None = None) -> list[str]:
     """Return ``argv`` with relative path-flag values made absolute under ``cwd``."""
     root = _root(cwd)
     out: list[str] = []
@@ -140,19 +167,12 @@ def rewrite(argv: list[str], cwd: str) -> list[str]:
         name, equals, inline = token.partition("=")
         tracked = name in PATH_FLAGS or name in AMBIGUOUS_PATH_FLAGS
         if tracked and equals:
-            if _should_rewrite(name, inline, root):
-                out.append(f"{name}={_absolute(inline, root)}")
-            else:
-                out.append(token)
+            out.append(f"{name}={_path_value(name, inline, root, project)}")
             index += 1
             continue
-        if tracked and index + 1 < limit:
+        if tracked and index + 1 < limit and not argv[index + 1].startswith("--"):
             value = argv[index + 1]
-            out.append(token)
-            if _should_rewrite(name, value, root):
-                out.append(_absolute(value, root))
-            else:
-                out.append(value)
+            out.extend((token, _path_value(name, value, root, project)))
             index += 2
             continue
         out.append(token)

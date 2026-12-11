@@ -1,0 +1,8 @@
+# Acceptance examples
+
+1. Compile the authority-transfer storyboard with three four-second Keyframe shots. Change the middle shot to six seconds. Recompile against the previous review and identify the affected take and edit checks. Preserve evidence for unrelated shots. Compare final results with a clean compile.
+2. Remove the opening board from a copy of the supplied observations. The review identifies its missing evidence. An editor can compare board revisions, inspect the timed repair, record a proposal and discover stale decisions after an edit. The moved bundle retains media and rational OTIO timing.
+3. Install from a checkout to a project containing spaces and Unicode. Start the CLI and both MCP launchers from an unrelated directory with the project explicit. All three read the same project and place results there. A useful error leaves the next valid invocation functional.
+4. Exercise installation preview, install, repeat/update, rollback and removal. Preserve unrelated existing files, show interpreter and missing optional capabilities, and distinguish discovery, attachment, and successful host execution in the qualification record.
+5. A contributor runs one fast check and one full check on a fresh checkout. The full verifier uses all three test roots, subprocess coverage, Hermes evals and repository policy gates. Installed tests use a disposable project. Keep infrastructure failures and unavailable platforms visible.
+6. Benchmark one local edit in 100 independent shots and a dependency chain. Record what was scheduled and what was executed. A claim about measured cost, time or quality requires direct measurements of that quantity.

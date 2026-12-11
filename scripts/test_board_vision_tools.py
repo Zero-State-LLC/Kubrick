@@ -173,6 +173,7 @@ def test_no_provider_is_hardcoded_in_code() -> None:
             assert word not in text, (path.name, word)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell profile contract, executed on Linux")
 def test_example_profiles_parse_and_hold_no_secret() -> None:
     profiles = sorted((TOOLS / "profiles").glob("*.env.example"))
     assert {p.name for p in profiles} >= {"openai-compatible.env.example",
@@ -191,6 +192,7 @@ def test_example_profiles_parse_and_hold_no_secret() -> None:
         assert not any(v.startswith(("sk-", "Bearer")) for v in env.values())
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX Bash launcher contract, executed on Linux")
 def test_setup_and_launchers_are_valid_bash() -> None:
     for name in ("setup.sh", "kubrick-vlm", "kubrick-vlm-proxy"):
         subprocess.run(["bash", "-n", str(TOOLS / name)], check=True)
@@ -202,6 +204,7 @@ def test_setup_and_launchers_are_valid_bash() -> None:
     assert missing.returncode == 2 and "--profile" in missing.stderr
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX service setup, executed on Linux")
 def test_setup_persists_the_selected_judge(tmp_path: Path) -> None:
     """setup.sh proxy writes the profile's address into board-vision.env and passes."""
     import socket
@@ -220,13 +223,23 @@ def test_setup_persists_the_selected_judge(tmp_path: Path) -> None:
                    KUBRICK_PYTHON=sys.executable, KUBRICK_SETUP_SKIP_PIP="1",
                    KUBRICK_SETUP_SKIP_DOWNLOAD="1")
         try:
-            done = subprocess.run(["bash", str(TOOLS / "setup.sh"), "proxy", "--profile",
-                                   str(profile)], env=env, capture_output=True, text=True,
-                                  timeout=120, check=False)
+            command = ["bash", str(TOOLS / "setup.sh"), "proxy", "--profile", str(profile)]
+            done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=120)
+            assert done.returncode == 0, done.stdout + done.stderr
+            pidfile = state / "proxy-fake.pid"
+            pid = int(pidfile.read_text())
+            assert hasattr(os, "getsid")
+            assert os.getsid(pid) == pid
+            settings_file = conf / "board-vision.env"
+            saved = settings_file.stat().st_ino
+            again = subprocess.run(command, env=env, capture_output=True, text=True, timeout=120)
+            assert again.returncode == 0, again.stdout + again.stderr
+            assert settings_file.stat().st_ino == saved
+            assert int(pidfile.read_text()) == pid
         finally:
             subprocess.run([str(tmp_path / "bin" / "kubrick-vlm-fake"), "stop"], env=env,
                            capture_output=True, timeout=30, check=False)
-    assert done.returncode == 0, done.stdout + done.stderr
+    assert not pidfile.exists()
     assert "board vision setup: PASS" in done.stdout
     settings = (conf / "board-vision.env").read_text(encoding="utf-8")
     assert f"export KUBRICK_BOARD_VLM_URL=http://127.0.0.1:{port}" in settings

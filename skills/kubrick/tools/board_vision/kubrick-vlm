@@ -23,9 +23,11 @@ case "${1:-status}" in
     [ -n "$MODEL" ] || { echo "set KUBRICK_OLLAMA_MODEL (see profiles/ollama-local.env.example)" >&2; exit 1; }
     command -v ollama >/dev/null || { echo "ollama is not installed (https://ollama.com/download)" >&2; exit 1; }
     if up; then echo "already running on $HOST"; else
-      OLLAMA_NO_CLOUD=1 OLLAMA_HOST=$HOST OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-10m} \
-        nohup setsid ollama serve >>"$LOG" 2>&1 &
-      echo $! >"$PIDF"
+      PY=${KUBRICK_PYTHON:-python3}
+      HERE=$("$PY" -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().parent)' "${BASH_SOURCE[0]}")
+      pid=$(OLLAMA_NO_CLOUD=1 OLLAMA_HOST=$HOST OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-10m} \
+        "$PY" "$HERE/start_service.py" "$LOG" ollama serve)
+      printf '%s\n' "$pid" >"$PIDF"
       for _ in $(seq 1 30); do up && break; sleep 1; done
       up || { echo "ollama did not come up; see $LOG" >&2; exit 1; }
       echo "started on $HOST (pid $(cat "$PIDF"))"

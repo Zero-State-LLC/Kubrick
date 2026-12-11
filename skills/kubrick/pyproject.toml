@@ -23,7 +23,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["scripts"]
+testpaths = ["scripts", "tests", "tests_audit"]
 python_files = ["test_*.py"]
 
 [tool.ruff]

@@ -132,7 +132,7 @@ class ArtifactPathsUnitTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
-            with mock.patch.dict(os.environ, {"KUBRICK_PROJECT_DIR": str(tmp)}):
+            with mock.patch.object(os, "environ", dict(os.environ, KUBRICK_PROJECT_DIR=str(tmp))):
                 path = artifact_paths.kubrick_out_dir("a", "b")
             expected = (tmp / "out" / "kubrick" / "a" / "b").resolve()
             self.assertEqual(path.resolve(), expected)
@@ -147,7 +147,7 @@ class DispatcherProjectRootTests(unittest.TestCase):
             old = os.getcwd()
             try:
                 os.chdir(tmp)
-                with mock.patch.dict(os.environ, {"KUBRICK_CALLER_CWD": ""}):
+                with mock.patch.object(os, "environ", dict(os.environ, KUBRICK_CALLER_CWD="")):
                     env = _child_env()
             finally:
                 os.chdir(old)
@@ -159,7 +159,7 @@ class DispatcherProjectRootTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             env = {"KUBRICK_PROJECT_DIR": "", "KUBRICK_CALLER_CWD": tmp}
-            with mock.patch.dict(os.environ, env):
+            with mock.patch.object(os, "environ", {**os.environ, **env}):
                 path = artifact_paths.kubrick_out_dir("retrieval")
             self.assertEqual(path, (Path(tmp) / "out" / "kubrick" / "retrieval").resolve())
 
@@ -168,7 +168,7 @@ class DispatcherProjectRootTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as proj, tempfile.TemporaryDirectory() as caller:
             env = {"KUBRICK_PROJECT_DIR": proj, "KUBRICK_CALLER_CWD": caller}
-            with mock.patch.dict(os.environ, env):
+            with mock.patch.object(os, "environ", {**os.environ, **env}):
                 path = artifact_paths.kubrick_out_dir()
             self.assertEqual(path, (Path(proj) / "out" / "kubrick").resolve())
 

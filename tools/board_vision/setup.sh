@@ -90,18 +90,32 @@ copy_once "$HERE/board-vision.env.example" "$CONF/board-vision.env"
 step "5/5 start, persist the judge, health check, fail-closed test"
 # Write the selected judge into board-vision.env, so a later
 # `source ~/.config/kubrick/board-vision.env` picks the same one (backup first).
-persist() {
-  local file=$CONF/board-vision.env tmp key value
-  tmp=$(mktemp)
-  cp "$file" "$tmp"
-  while [ $# -gt 1 ]; do
-    key=$1 value=$2; shift 2
-    if grep -q "^export $key=" "$tmp"; then sed -i "s|^export $key=.*|export $key=$value|" "$tmp"
-    else echo "export $key=$value" >>"$tmp"; fi
-  done
-  if cmp -s "$tmp" "$file"; then rm -f "$tmp"; echo "kept $file"
+persist() (
+  local file=$CONF/board-vision.env tmp
+  tmp=$(mktemp "$CONF/.board-vision.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  "$PY" - "$file" "$@" >"$tmp" <<'PYTHON'
+import shlex
+import sys
+
+settings = {f"export {key}": shlex.quote(value)
+            for key, value in zip(sys.argv[2::2], sys.argv[3::2])}
+seen = set()
+with open(sys.argv[1], encoding="utf-8") as source:
+    for line in source:
+        prefix, separator, _ = line.partition("=")
+        if separator and prefix in settings:
+            print(f"{prefix}={settings[prefix]}")
+            seen.add(prefix)
+        else:
+            print(line.rstrip("\n"))
+for prefix, value in settings.items():
+    if prefix not in seen:
+        print(f"{prefix}={value}")
+PYTHON
+  if cmp -s "$tmp" "$file"; then echo "kept $file"
   else cp -p "$file" "$file.bak-$(date +%Y%m%d-%H%M%S)"; mv "$tmp" "$file"; echo "updated $file"; fi
-}
+)
 case "$BACKEND" in
   proxy)
     "$BIN/kubrick-vlm-$NAME" start

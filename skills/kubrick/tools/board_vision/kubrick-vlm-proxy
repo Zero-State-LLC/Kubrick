@@ -11,12 +11,12 @@
 # Each profile may set its own KUBRICK_VLM_PROXY_ADDR so several can run at once.
 # If the upstream is down the proxy answers 502 and the gate reports UNVERIFIED.
 set -euo pipefail
-HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+PY=${KUBRICK_PYTHON:-python3}
+HERE=$("$PY" -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().parent)' "${BASH_SOURCE[0]}")
 NAME=$(basename "${BASH_SOURCE[0]}"); NAME=${NAME#kubrick-vlm-}
 CONF=${KUBRICK_CONFIG_DIR:-$HOME/.config/kubrick}
 PROFILE=${KUBRICK_VLM_PROFILE:-$CONF/vlm-$NAME.env}
 PROXY=${KUBRICK_VLM_PROXY_SCRIPT:-$HERE/vlm_proxy.py}
-PY=${KUBRICK_PYTHON:-python3}
 if [ -f "$PROFILE" ]; then
   # shellcheck disable=SC1090
   set -a; . "$PROFILE"; set +a
@@ -32,8 +32,8 @@ up() { curl -sf --max-time 2 "http://$ADDR/api/version" >/dev/null; }
 case "${1:-status}" in
   start)
     if up; then echo "already running on $ADDR"; else
-      KUBRICK_VLM_PROXY_ADDR=$ADDR nohup setsid "$PY" "$PROXY" >>"$LOG" 2>&1 &
-      echo $! >"$PIDF"
+      pid=$(KUBRICK_VLM_PROXY_ADDR=$ADDR "$PY" "$HERE/start_service.py" "$LOG" "$PY" "$PROXY")
+      printf '%s\n' "$pid" >"$PIDF"
       for _ in $(seq 1 20); do up && break; sleep 0.5; done
       up || { echo "proxy did not come up; see $LOG" >&2; tail -n 3 "$LOG" >&2; exit 1; }
       echo "started on $ADDR (pid $(cat "$PIDF"), profile $PROFILE)"

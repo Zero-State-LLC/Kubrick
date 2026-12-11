@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -20,8 +21,15 @@ def run(
     expect: int = 0,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ, HERMES_HOME=str(hermes_home))
+    if os.name == "nt":
+        options = {"--version": "-Version", "--dry-run": "-DryRun", "--rollback": "-Rollback"}
+        command = [shutil.which("pwsh") or "powershell", "-NoProfile", "-NonInteractive",
+                   "-File", str(installer),
+                   *(options[arg] for arg in args)]
+    else:
+        command = ["bash", str(installer), *args]
     result = subprocess.run(
-        ["bash", str(installer), *args],
+        command,
         cwd=installer.parent,
         env=env,
         text=True,
@@ -58,9 +66,9 @@ def test_installer_lifecycle() -> None:
     with tempfile.TemporaryDirectory() as directory:
         base = Path(directory)
         source = base / "source"
-        hermes = base / "hermes"
+        hermes = base / "Hermes [local] ü"
         copy_source(source)
-        installer = source / "install.sh"
+        installer = source / ("install.ps1" if os.name == "nt" else "install.sh")
         destination = hermes / "skills/kubrick"
 
         version = run(installer, hermes, "--version").stdout.strip()
@@ -71,13 +79,16 @@ def test_installer_lifecycle() -> None:
         assert not hermes.exists(), "dry-run wrote to HERMES_HOME"
 
         fresh = run(installer, hermes)
-        assert "Validated before activation" in fresh.stdout
+        if os.name == "nt":
+            assert "Validating staged Kubrick skill" in fresh.stdout
+        else:
+            assert "Validated before activation" in fresh.stdout
         assert destination.is_dir()
         assert not any(destination.rglob("*.pyc"))
         assert not any(path.name == "__pycache__" for path in destination.rglob("*"))
-        run(destination / "install.sh", hermes, "--version")
+        run(destination / installer.name, hermes, "--version")
         validation = subprocess.run(
-            ["python3", str(destination / "scripts/validate_hermes_skill.py")],
+            [sys.executable, str(destination / "scripts/validate_hermes_skill.py")],
             cwd=base,
             text=True,
             capture_output=True,
@@ -88,10 +99,11 @@ def test_installer_lifecycle() -> None:
         (source / "upgrade-marker.txt").write_text("upgrade\n", encoding="utf-8")
         run(installer, hermes)
         assert (destination / "upgrade-marker.txt").is_file()
-        backup = Path((hermes / "receipts/kubrick-last-backup").read_text(encoding="utf-8").strip())
+        pointer = hermes / "receipts/kubrick-last-backup"
+        backup = Path(pointer.read_text(encoding="utf-8-sig").strip())
         assert backup.is_dir() and not (backup / "upgrade-marker.txt").exists()
         receipts = sorted((hermes / "receipts").glob("kubrick-install-*.json"))
-        install_receipt = json.loads(receipts[-1].read_text(encoding="utf-8"))
+        install_receipt = json.loads(receipts[-1].read_text(encoding="utf-8-sig"))
         assert install_receipt["status"] == "INSTALLED"
         assert install_receipt["validated_before_activation"] is True
 
