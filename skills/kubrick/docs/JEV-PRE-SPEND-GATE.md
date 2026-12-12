@@ -35,6 +35,17 @@ Keyframe prompts are the compiled shot text. That text is what Keyframe would
 copy into both the image prompt and the video prompt. Cue prompts are the
 spoken lines that would be sent to ElevenLabs.
 
+## Audio render routing
+
+A cue sheet without `audio_spend` stays a prep quote. It still does not call
+ElevenLabs. When the plan sets `audio_spend`, `video cues` asks
+`src/kubrick/gates/audio_pre_spend.py` before it returns a successful credit
+figure. Paid approval needs boolean `consent`, `credit_check: pass`, and a
+finite estimate. A refusal is `NOT_COMPUTABLE` and drops the credit figure.
+`local_placeholder` and `procedural` record 0 credits. Approval sets
+`executes: false`. Nothing in this gate submits a render. See
+[`specs/2026-12-12-audio-take-qc.md`](specs/2026-12-12-audio-take-qc.md).
+
 ## Jev
 
 Resolution order:
