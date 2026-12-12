@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
+from kubrick.runtime.value_coerce import as_text
+
 _VERBS = frozenset({
     "blinks", "crosses", "drops", "grabs", "holds", "hops", "leans", "lifts",
     "looks", "opens", "press", "presses", "reaches", "runs", "sits", "skids",
@@ -13,24 +15,20 @@ _PLACEHOLDER_SUBJECT = "evidenced subject"
 _PLACEHOLDER_VERB = "changes"
 
 
-def _text(value: object) -> str:
-    return value.strip() if isinstance(value, str) else ""
-
-
 def authored_sentence(value: object) -> str:
     """The action words that must reach the compiled prompt."""
     if isinstance(value, str):
         return value.strip()
     if not isinstance(value, Mapping):
         return ""
-    subject = _text(value.get("subject"))
-    verb = _text(value.get("verb"))
-    path = _text(value.get("path_or_change") or value.get("path") or value.get("magnitude"))
+    subject = as_text(value.get("subject"))
+    verb = as_text(value.get("verb"))
+    path = as_text(value.get("path_or_change") or value.get("path") or value.get("magnitude"))
     if subject == _PLACEHOLDER_SUBJECT and verb == _PLACEHOLDER_VERB and not path:
         return ""
     if path and path not in {subject, verb}:
         return path
-    parts = [part for part in (subject, verb, _text(value.get("object"))) if part]
+    parts = [part for part in (subject, verb, as_text(value.get("object"))) if part]
     if subject == _PLACEHOLDER_SUBJECT and verb == _PLACEHOLDER_VERB:
         return ""
     return " ".join(parts)
@@ -42,9 +40,9 @@ def structured_action(value: object) -> dict[str, str]:
     if not sentence:
         return {"subject": "", "verb": "", "object": "", "path_or_change": ""}
     if isinstance(value, Mapping):
-        subject = _text(value.get("subject"))
-        verb = _text(value.get("verb"))
-        obj = _text(value.get("object"))
+        subject = as_text(value.get("subject"))
+        verb = as_text(value.get("verb"))
+        obj = as_text(value.get("object"))
         if subject == _PLACEHOLDER_SUBJECT:
             subject = ""
         if verb == _PLACEHOLDER_VERB and not obj:

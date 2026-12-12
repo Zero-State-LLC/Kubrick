@@ -16,6 +16,8 @@ from kubrick.plan.storyboard import frame_id
 from kubrick.qc.vision_observe import score_take
 from kubrick.runtime.io_safety import write_text_bounded
 from kubrick.runtime.structured_io import load_mapping
+from kubrick.runtime.value_coerce import as_number as _float
+from kubrick.runtime.value_coerce import string_keyed_dict
 
 _SAFE = (0.13, 0.87, 0.115, 0.748)
 _WARNINGS = {
@@ -30,7 +32,7 @@ def score_board(document: Mapping[str, object]) -> dict[str, object]:
     """Score one board. Shared checks reuse the take-QC fixture scorer."""
     frame = _one(document.get("frames"))
     measured = _measured(frame)
-    ask = _mapping(document.get("ask")) or _mapping(frame.get("ask")) or {}
+    ask = string_keyed_dict(document.get("ask")) or string_keyed_dict(frame.get("ask")) or {}
     take = score_take({
         "id": document.get("id") or frame.get("frame_id") or "board",
         "duration_seconds": 1,
@@ -350,20 +352,8 @@ def _rows(value: object) -> list[dict[str, object]]:
     return [dict(item) for item in value if isinstance(item, dict)]
 
 
-def _mapping(value: object) -> dict[str, object] | None:
-    if not isinstance(value, dict):
-        return None
-    return {str(key): item for key, item in value.items()}
-
-
 def _locks(document: Mapping[str, object]) -> list[dict[str, object]]:
     return _rows(document.get("locks"))
-
-
-def _float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
 
 
 def _find(document: Mapping[str, object], case_id: str) -> dict[str, object] | None:

@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 
 from kubrick.plan.continuity_locks import warning
 from kubrick.plan.storyboard import characters_of, frame_field, frame_id, screen_mode
+from kubrick.runtime.value_coerce import text_items
 
 _RATE = 2.5
 _SIDES = {"left", "right"}
@@ -116,7 +117,7 @@ def _clone_lock(
     voice: Mapping[str, object],
     frames: Sequence[Mapping[str, object]],
 ) -> list[str]:
-    banned = {item.casefold() for item in _string_list(voice.get("never_clone_of"))}
+    banned = {item.casefold() for item in text_items(voice.get("never_clone_of"))}
     matched = [item for item in _voice_idents(voice) if item.casefold() in banned]
     if not matched:
         return []
@@ -144,14 +145,6 @@ def _home_frame(name: str, frames: Sequence[Mapping[str, object]]) -> str | None
     if frames:
         return frame_id(frames[0], 1)
     return None
-
-
-def _string_list(value: object) -> list[str]:
-    if isinstance(value, str) and value.strip():
-        return [value.strip()]
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return []
-    return [str(item).strip() for item in value if str(item).strip()]
 
 
 def _dialogue_warnings(

@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from kubrick.plan.continuity_locks import warning
 from kubrick.plan.storyboard import chain_source, frame_field, frame_id
+from kubrick.runtime.value_coerce import text_items
 
 _CLOSE_TEXT = re.compile(
     r"\b(?:ecu|xcu|extreme\s+close[\s-]?up|close[\s-]?up|closeup)\b",
@@ -55,14 +56,6 @@ _OFFSCREEN = re.compile(r"\boff[\s-]?screen\b", re.IGNORECASE)
 _HEARD = re.compile(r"\b(?:heard|sounding)\b", re.IGNORECASE)
 _PEAK_TOKENS = {"sound peak", "bass peak", "audio peak", "peak"}
 Hit = tuple[int, str | None]
-
-
-def _strings(value: object) -> list[str]:
-    if isinstance(value, str) and value.strip():
-        return [value.strip()]
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return []
-    return [str(item).strip() for item in value if str(item).strip()]
 
 
 def _blob(frame: Mapping[str, object]) -> str:
@@ -187,7 +180,7 @@ def _chained_snap(frame: Mapping[str, object]) -> bool:
 def _explicit_flicker(frame: Mapping[str, object]) -> bool:
     if _FLICKER_WORD.search(_blob(frame)):
         return True
-    applied = _strings(frame_field(frame, "apply_techniques"))
+    applied = text_items(frame_field(frame, "apply_techniques"))
     for item in applied:
         folded = item.casefold()
         if "flicker" in folded or "blackout" in folded or "black-out" in folded:
@@ -199,9 +192,9 @@ def _keep_names(
     frame: Mapping[str, object], document: Mapping[str, object] | None,
 ) -> list[str]:
     found: list[str] = []
-    found.extend(_strings(frame_field(frame, "keep")))
+    found.extend(text_items(frame_field(frame, "keep")))
     if isinstance(document, Mapping):
-        found.extend(_strings(document.get("keep")))
+        found.extend(text_items(document.get("keep")))
     ordered: list[str] = []
     for name in found:
         if name not in ordered:

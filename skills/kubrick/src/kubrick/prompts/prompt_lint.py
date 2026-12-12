@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 
 from kubrick.plan.storyboard import chain_source
 from kubrick.prompts.prompt_guardrails import GUARDRAIL_BLOCKING, guardrail_findings
+from kubrick.runtime.value_coerce import as_text
 
 _DEFAULT_ALIASES = {
     "black-and-red high-tops": "unbranded canvas high-tops",
@@ -240,7 +241,7 @@ def _motion(
     chained: bool,
 ) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
-    blob = " ".join(part for part in (text, _resolution_blob(frame), _as_text(resolution)) if part)
+    blob = " ".join(part for part in (text, _resolution_blob(frame), as_text(resolution)) if part)
     if _SMALL.search(text) and _low_res(blob, frame, resolution):
         findings.append(_finding(
             "SMALL_FG_MOTION_LOW_RES",
@@ -310,7 +311,7 @@ def _sources(frame: Mapping[str, object]) -> list[Mapping[str, object]]:
 
 
 def _low_res(blob: str, frame: Mapping[str, object] | None, resolution: object) -> bool:
-    if _LOW_RES.search(blob) or _LOW_RES.search(_as_text(resolution)):
+    if _LOW_RES.search(blob) or _LOW_RES.search(as_text(resolution)):
         return True
     if not isinstance(frame, Mapping):
         return False
@@ -344,7 +345,3 @@ def _frame_chained(frame: Mapping[str, object] | None) -> bool:
         return False
 
     return chain_source(frame) is not None
-
-
-def _as_text(value: object) -> str:
-    return value.strip() if isinstance(value, str) else ""

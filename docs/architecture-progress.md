@@ -47,3 +47,11 @@ two reference selectors, join, screen, frame, shot and label readers now
 share plan.storyboard. Old public imports resolve to the same objects.
 JEV keeps top-level shot IDs. Contract and focused runs passed (39 and 35,
 overlapping), plus 847 old/new evaluations across mixed and missing fields.
+
+### ADR 2. Share coercion by accepted input and return type
+
+Reuse runtime.value_coerce across adapters, planning, providers, gates,
+prompts and QC. Keep text_items separate from placeholder-aware brief
+parsing, strict numbers separate from string parsing, and a borrowed
+Mapping separate from a copied dictionary with string keys. The provider
+number export remains available. Seventeen scalar and ratchet tests passed.

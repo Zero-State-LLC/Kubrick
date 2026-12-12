@@ -10,6 +10,8 @@ from pathlib import Path
 
 from kubrick.gates.board_lock_checks import atomic_checks, explicit_checks, invalid_check
 from kubrick.plan.storyboard import characters_of as characters_of
+from kubrick.runtime.value_coerce import as_number as _number
+from kubrick.runtime.value_coerce import as_text
 
 # Max cosine similarity over the approved views, DINOv2-small CLS features on
 # the character crop. Calibrated on MYSLEF EP-01 (docs/BOARD-IMAGE-CALIBRATION.md):
@@ -23,10 +25,6 @@ _HIDDEN_VIEWS = frozenset({"back", "rear", "back_view", "occluded", "head_occlud
 _IDENTITY_GROUPS = ("views", "head_lock")
 
 
-def _text(value: object) -> str:
-    return value.strip() if isinstance(value, str) else ""
-
-
 def _map(value: object) -> Mapping[str, object]:
     return value if isinstance(value, Mapping) else {}
 
@@ -35,12 +33,6 @@ def as_list(value: object) -> list[object]:
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
         return list(value)
     return []
-
-
-def _number(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
 
 
 def frame_labels(frame: Mapping[str, object], index: int) -> set[str]:
@@ -74,10 +66,10 @@ def board_source(
     file. A provider asset id has no pixels here and is reported, not checked.
     """
     start = _map(frame.get("start_frame"))
-    explicit = _text(frame.get("board_image")) or _text(start.get("board_image"))
+    explicit = as_text(frame.get("board_image")) or as_text(start.get("board_image"))
     if explicit:
         return _resolve(explicit, base_dir), True, explicit
-    asset = _text(start.get("asset"))
+    asset = as_text(start.get("asset"))
     if not asset:
         return None, False, ""
     resolved = _resolve(asset, base_dir)
@@ -102,7 +94,7 @@ def is_hard_cut(frame: Mapping[str, object]) -> bool:
 
 def _board_view(frame: Mapping[str, object]) -> str:
     start = _map(frame.get("start_frame"))
-    view = _text(frame.get("board_view")) or _text(start.get("view"))
+    view = as_text(frame.get("board_view")) or as_text(start.get("view"))
     return view.casefold().replace("-", "_").replace(" ", "_")
 
 
@@ -134,8 +126,8 @@ def identity_views(spec: Mapping[str, object], base_dir: Path) -> list[Path]:
         rows = [raw] if isinstance(raw, Mapping) else as_list(raw)
         for row in rows:
             entry = _map(row)
-            role = _text(entry.get("ref_role")) or "identity"
-            path = _text(entry.get("path"))
+            role = as_text(entry.get("ref_role")) or "identity"
+            path = as_text(entry.get("path"))
             if path and role == "identity":
                 found.append(_resolve(path, base_dir))
     return found
@@ -161,14 +153,14 @@ def lock_questions(
             row = _map(item)
             text = _lock_text(row)
             if text or row.get("checks"):
-                rows.append((_text(row.get("id")) or text, text, row))
+                rows.append((as_text(row.get("id")) or text, text, row))
     for item in as_list(document.get("locks")):
         row = _map(item)
-        if _text(row.get("character")) != name:
+        if as_text(row.get("character")) != name:
             continue
         text = _lock_text(row)
         if text or row.get("checks"):
-            rows.append((_text(row.get("id")) or text, text, row))
+            rows.append((as_text(row.get("id")) or text, text, row))
     candidates: list[dict[str, str]] = []
     for lock_id, text, row in rows:
         explicit = as_list(row.get("checks"))
@@ -178,8 +170,8 @@ def lock_questions(
             candidates.extend(atomic_checks(name, lock_id, text, row.get("severity")))
     for item in as_list(spec.get("board_checks")):
         row = _map(item)
-        question = _text(row.get("question"))
-        candidates.extend(explicit_checks(_text(row.get("id")) or question, [row]))
+        question = as_text(row.get("question"))
+        candidates.extend(explicit_checks(as_text(row.get("id")) or question, [row]))
     return _merge_duplicates(candidates)
 
 
@@ -229,7 +221,7 @@ def identity_threshold_for(
 
 
 def _lock_text(row: Mapping[str, object]) -> str:
-    return _text(row.get("negative")) or _text(row.get("positive")) or _text(row.get("text"))
+    return as_text(row.get("negative")) or as_text(row.get("positive")) or as_text(row.get("text"))
 
 
 def crop_hint(method: str) -> str | None:

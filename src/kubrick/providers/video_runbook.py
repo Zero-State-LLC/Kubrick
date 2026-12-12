@@ -11,7 +11,8 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from kubrick.providers.video_prep_common import build_parser, closed, emit, number, prepare, rows_of
+from kubrick.providers.video_prep_common import build_parser, closed, emit, prepare, rows_of
+from kubrick.runtime.value_coerce import as_number as number
 
 ACTION = "runbook"
 

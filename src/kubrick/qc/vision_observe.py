@@ -14,6 +14,8 @@ from collections.abc import Mapping, Sequence
 
 from kubrick.runtime.io_safety import write_text_bounded
 from kubrick.runtime.structured_io import load_mapping
+from kubrick.runtime.value_coerce import as_number as _float
+from kubrick.runtime.value_coerce import string_keyed_dict
 
 HOLD_SECONDS = 1.6
 _PUSH = frozenset({"push-in", "pull-out"})
@@ -60,7 +62,7 @@ def score_take(document: Mapping[str, object]) -> dict[str, object]:
     frames = _frames(document.get("frames"))
     if not frames:
         return _closed(str(document.get("id") or ""), "frames are missing")
-    ask = _mapping(document.get("ask")) or {}
+    ask = string_keyed_dict(document.get("ask")) or {}
     subject = str(document.get("subject") or "non_human")
     checks = [
         *_head(ask, frames, subject),
@@ -143,22 +145,10 @@ def _closed(shot_id: str, message: str) -> dict[str, object]:
     }
 
 
-def _float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
-def _mapping(value: object) -> dict[str, object] | None:
-    if not isinstance(value, dict):
-        return None
-    return {str(key): item for key, item in value.items()}
-
-
 def _frames(value: object) -> list[dict[str, object]]:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
         return []
-    return [row for item in value if (row := _mapping(item)) is not None]
+    return [row for item in value if (row := string_keyed_dict(item)) is not None]
 
 
 def _cuts(document: Mapping[str, object]) -> list[float]:
@@ -318,7 +308,7 @@ def _centroids(frames: Sequence[Mapping[str, object]]) -> list[dict[str, object]
 def _light_rows(value: object) -> list[dict[str, object]] | None:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
         return None
-    return [row for item in value if (row := _mapping(item)) is not None]
+    return [row for item in value if (row := string_keyed_dict(item)) is not None]
 
 
 def _lights(

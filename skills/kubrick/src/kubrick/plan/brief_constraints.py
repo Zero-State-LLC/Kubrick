@@ -13,6 +13,7 @@ import re
 from collections.abc import Mapping, Sequence
 
 from kubrick.runtime.value_coerce import is_blank as _blank
+from kubrick.runtime.value_coerce import unique_casefolded
 
 _CONSTRAINT_LOCK = re.compile(
     r"^(?:character-lock|identity-lock)\s*:\s*(.+)$",
@@ -48,18 +49,6 @@ def string_list(value: object) -> list[str]:
     return items
 
 
-def _unique(items: Sequence[str]) -> list[str]:
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for item in items:
-        key = item.casefold()
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        ordered.append(item)
-    return ordered
-
-
 def _strip_lock(text: str) -> str:
     return _LOCK_PREFIX.sub("", text.strip(), count=1).strip()
 
@@ -82,7 +71,7 @@ def collect_character_locks(source: Mapping[str, object]) -> list[str]:
         if match is None:
             continue
         found.append(_strip_lock(match.group(1)))
-    return _unique(found)
+    return unique_casefolded(found)
 
 
 def ratio_token(text: str) -> str | None:
@@ -143,10 +132,10 @@ def constraints_from_texts(*texts: str | None) -> dict[str, object]:
         if aspect is None:
             aspect = aspect_ratio_from(mapping)
     payload: dict[str, object] = {}
-    unique_locks = _unique(locks)
+    unique_locks = unique_casefolded(locks)
     if unique_locks:
         payload["character_locks"] = unique_locks
-    unique_constraints = _unique(constraints)
+    unique_constraints = unique_casefolded(constraints)
     if unique_constraints:
         payload["production_constraints"] = unique_constraints
     if aspect:
@@ -182,7 +171,7 @@ def carried_shared(
     """Shared-constraint additions: locks, ratio, and negative forms."""
     locks = collect_character_locks(source)
     forms = [form for form in (negative_form(lock) for lock in locks) if form is not None]
-    extra: dict[str, object] = {"negative_constraints": _unique([*base, *forms])}
+    extra: dict[str, object] = {"negative_constraints": unique_casefolded([*base, *forms])}
     if locks:
         extra["character_locks"] = locks
     ratio = aspect_ratio_from(source)
@@ -203,7 +192,7 @@ def attach_shot_locks(shot: dict[str, object], *texts: str | None) -> None:
         existing = shot.get("negative_constraints")
         base = [str(item) for item in existing] if isinstance(existing, list) else []
         forms = [form for form in (negative_form(lock) for lock in locks) if form is not None]
-        shot["negative_constraints"] = _unique([*base, *forms])
+        shot["negative_constraints"] = unique_casefolded([*base, *forms])
     ratio = payload.get("aspect_ratio")
     if isinstance(ratio, str) and ratio:
         shot["aspect_ratio"] = ratio

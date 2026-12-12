@@ -25,6 +25,7 @@ from kubrick.providers.provider_capabilities import (
     reference_date,
     require_calendar_date,
 )
+from kubrick.runtime.value_coerce import as_text, text_items
 
 _ROOT = SKILL_ROOT
 _PATH = _ROOT / "assets" / "drift" / "known_drift.yaml"
@@ -87,7 +88,7 @@ def _require_entries(loaded: Mapping[str, object]) -> None:
         trigger = item.get("trigger")
         if not isinstance(trigger, Mapping):
             raise ValueError(f"drift entry {item.get('id')} trigger must be an object")
-        if trigger.get("kind") == "missing_reference" and not _text(trigger.get("feature")):
+        if trigger.get("kind") == "missing_reference" and not as_text(trigger.get("feature")):
             raise ValueError(f"drift entry {item.get('id')} missing_reference requires feature")
 
 
@@ -96,18 +97,6 @@ def _entries(path: Path | None) -> list[Mapping[str, object]]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return []
     return [item for item in raw if isinstance(item, Mapping)]
-
-
-def _text(value: object) -> str:
-    return value.strip() if isinstance(value, str) else ""
-
-
-def _strings(value: object) -> list[str]:
-    if isinstance(value, str) and value.strip():
-        return [value.strip()]
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return []
-    return [str(item).strip() for item in value if str(item).strip()]
 
 
 def _present(frame: Mapping[str, object]) -> list[str]:
@@ -125,7 +114,7 @@ def _resolved_model(
 ) -> str:
     if isinstance(model, str) and model.strip():
         return model.strip()
-    named = _text(document.get("model"))
+    named = as_text(document.get("model"))
     if named:
         return named
     return default_model(provider) or ""
@@ -147,7 +136,7 @@ def _warn(
         shot,
         message,
         join_mitigations(
-            _strings(entry.get("mitigations")), _strings(entry.get("failed_mitigations")),
+            text_items(entry.get("mitigations")), text_items(entry.get("failed_mitigations")),
         ),
         character=character,
     )
@@ -180,7 +169,7 @@ def _owns_feature(document: Mapping[str, object], character: str, feature: str) 
     folded = feature.casefold()
     spec = characters_of(document).get(character)
     if spec is not None:
-        for lock in _strings(spec.get("character_locks")):
+        for lock in text_items(spec.get("character_locks")):
             if folded in lock.casefold():
                 return True
     raw = document.get("locks")
@@ -212,7 +201,7 @@ def _declared_paths(spec: Mapping[str, object]) -> set[str]:
 
 
 def _frame_refs(frame: Mapping[str, object]) -> set[str]:
-    return set(_strings(frame_field(frame, "reference_images")))
+    return set(text_items(frame_field(frame, "reference_images")))
 
 
 def _missing_reference(
@@ -221,7 +210,7 @@ def _missing_reference(
     frames: Sequence[Mapping[str, object]],
 ) -> list[dict[str, str | None]]:
     trigger = entry.get("trigger")
-    feature = _text(trigger.get("feature") if isinstance(trigger, Mapping) else None)
+    feature = as_text(trigger.get("feature") if isinstance(trigger, Mapping) else None)
     found: list[dict[str, str | None]] = []
     for index, frame in enumerate(frames, start=1):
         shot = frame_id(frame, index)
