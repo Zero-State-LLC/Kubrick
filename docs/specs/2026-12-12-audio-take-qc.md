@@ -226,7 +226,10 @@ do not spend credits and do not require a network.
   Probe tests feed recorded ffprobe JSON, loudnorm JSON, and silencedetect
   text through a fake runner and assert the source path is one argument, not
   a shell string. One test runs local ffmpeg on a generated tone when the
-  binary is present, and skips when it is not.
+  binary is present, and skips when it is not. The `measured-media` job
+  installs ffmpeg and runs `scripts/test_audio_take_qc.py`. That job fails
+  if the tone test is skipped. The `build` job does not install ffmpeg, so
+  the skip stays there.
 - Continuity tests assert `VALID`, `INVALID`, or `NOT_COMPUTABLE` and the
   error code on small beat lists, including inheritance, one-shot foley, and
   the -12 dB duck floor.

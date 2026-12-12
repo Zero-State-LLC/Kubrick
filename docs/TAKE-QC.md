@@ -39,5 +39,7 @@ clipping, silence, sample rate, and audio versus picture duration. Measurements
 are `OBSERVED`. A missing ffmpeg, ffprobe,
 file, or required measurement is `NOT_COMPUTABLE`. The lifecycle in
 `src/kubrick/qc/audio_take_lifecycle.py` is the only table of legal moves.
-A passing or failing report stays `PROPOSED`. See
+A passing or failing report stays `PROPOSED`. The `measured-media` job
+installs ffmpeg and runs `scripts/test_audio_take_qc.py`, including the
+generated-tone probe. See
 [`specs/2026-12-12-audio-take-qc.md`](specs/2026-12-12-audio-take-qc.md).
