@@ -55,3 +55,11 @@ prompts and QC. Keep text_items separate from placeholder-aware brief
 parsing, strict numbers separate from string parsing, and a borrowed
 Mapping separate from a copied dictionary with string keys. The provider
 number export remains available. Seventeen scalar and ratchet tests passed.
+
+### ADR 3. Check out skill frontmatter with LF
+
+The initial Windows run reported 679 passes, ten skips and two failures.
+Git converted the skill header to CRLF. Pin SKILL.md to LF for both
+distributions. All eight Hermes tests passed without changing the skill blob.
+The host lifecycle test overlapped payload edits. It passed on an untouched
+archive and all seven host tests passed on rerun. Use frozen inputs for signoff.
