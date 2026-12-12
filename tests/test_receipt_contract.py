@@ -1,11 +1,7 @@
 """Retrieval shares selection and storage while preserving both wire formats."""
 
 import json
-import sys
 from datetime import date
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from kubrick.corpus import retrieve_symbolic_patterns as base
 from kubrick.corpus import retrieve_symbolic_patterns_registry as registry

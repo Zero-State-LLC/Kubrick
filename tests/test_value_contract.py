@@ -1,9 +1,6 @@
 """Do not collapse permissive, strict and placeholder-aware parsing."""
-import sys
-from pathlib import Path
-from types import MappingProxyType
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from types import MappingProxyType
 
 from kubrick.plan.brief_constraints import string_list
 from kubrick.providers.video_prep_common import number

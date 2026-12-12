@@ -1,15 +1,12 @@
 """Document revision linkage and the two distinct serialization policies."""
 
 import hashlib
-import sys
 from datetime import date
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-from kubrick.plan import cinematic_project_state as state, production_engine
+from kubrick.plan import cinematic_project_state as state
+from kubrick.plan import production_engine
 from kubrick.runtime.runtime_identity import value_digest
 from kubrick.surfaces import surface_common as surface
 

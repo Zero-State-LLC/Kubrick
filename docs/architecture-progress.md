@@ -24,10 +24,10 @@ outside this graph. Count the root once. The Hermes mirror is generated.
 
 ## Optimization pool and decisions
 
-- First migrate character, reference, frame, cast and join reads. Then
-  consolidate scalar conversion, then break remaining orchestration cycles.
-- Inspect identical load/save, timestamps, hashes, prompt findings and
-  mappings individually. Matching syntax alone cannot establish ownership.
+- Completed character, reference, frame, cast, join and scalar migrations.
+  Removed runtime import cycles detected in the baseline.
+- Reviewed matching timestamps, hashes, findings, mapping and output helpers.
+  See the decision records below for the boundaries retained.
 - Keep CLI shims for import and script callers. Keep generated copies for
   independent installs. Neither is an alternate source of truth.
 - Owner decisions pending for unifying JEV and provider ID fallback,
@@ -146,3 +146,50 @@ The command boundary preserves dynamic fields and the stricter loader
 continues to expose object values. The unchanged mypy ratchet passed. The registry re-exports receipt_dir.
 Twenty checks passed for command output, adapters and bounded writes.
 The public definition scan covered all 158 original modules.
+## Change guide and remaining work
+
+| Change | Start here | Keep separate |
+|---|---|---|
+| A new storyboard field | plan.storyboard for reading, planning_fields for transport, matching schema for validation | JEV scope reads authored labels only. An empty cast explicitly clears people. |
+| New CLI operation | Manifest, intent_router, CLI and mcp_operations | MCP validates its allowed calls and tokens. Keep process timeouts distinct from judge retry policy. |
+| A lock warning | lock_evidence and reference_scope | lock_carriers checks rendered text. Never render again from a warning. |
+| Filmmaker review | filmmaker_review for evidence and filmmaker_review_html for escaped presentation | The HTML is a portable report. It has no separate state store or component framework. |
+| Runtime outputs | project_context, caller_paths, artifact_paths and io_safety | Caller cwd and a pinned project have different write permissions. Preserve protected skill locations. |
+| Telemetry | telemetry_events for fields, telemetry_store for consent and the bounded SQLite queue, telemetry for HTTPS delivery | Consent scopes and credentials stay outside diagnostics. Do not merge telemetry retries with JevUnreachable. |
+| Cache and receipt changes | Retrieval policy and registry scoring in corpus, runtime_identity for compilation | Registry route bonuses, recorded fit and lexical-only ranking have different cache contracts. Board embeddings live on a backend instance. |
+| Distribution | sync_hub for Hermes, host_install_payload for the portable allowlist and revision inventory | The two packages deliberately ship different contents. Do not edit the generated mirror. |
+
+### Deferred decisions and residuals
+
+- Preserve the separate meaning of duration overrides in retiming and
+  drift warnings. Owner confirmation and versioned fixtures are needed
+  before broadening accepted values or changing default clocks.
+- Keep load_mapping aliases with script-facing signatures. Bounded
+  structured reads enforce a different path and error contract. Changing
+  missing-file and falsey-document handling requires a migration decision.
+- Retain local YAML output functions where commands differ on printing,
+  file creation and error reporting. Matching stdout and timestamp calls
+  alone do not justify a new infrastructure layer.
+- Telemetry destination, new permissions, external judge calibration,
+  changing acceptance thresholds, host publishing and breaking receipt
+  changes remain outside this migration.
+- Static analysis does not prove absence of dynamically loaded cycles or
+  identify every duplicate business rule. Re-run the graph and inspect
+  call sites when moving dynamic dispatch. Compare fixture output before
+  approving changes to receipt hashes, scoring or evidence.
+
+### ADR 12. Keep executable architecture checks with the tests
+
+A single test setup selects the checkout. The production graph started
+with 400 runtime edges and four cyclic groups involving 24 modules. It
+now has 441 edges and no runtime cycles. More direct edges are expected
+because consumers import the rule owner instead of an orchestration module.
+Matching top-level function bodies fell from 26 groups to two. Adapter
+load and compiler read preserve separate typed APIs around load_structured.
+Compiler and visual QA run commands each use their own module ROOT. A
+shared subprocess abstraction would add a dependency for one standard
+library call without removing a decision from either caller.
+
+The 56-output planning comparison and 96-receipt comparison supplement
+the tests. Independent checks compare the original tree with the candidate.
+No third-party review or remote approval is implied.

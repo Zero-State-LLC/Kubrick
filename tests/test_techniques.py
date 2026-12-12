@@ -1,8 +1,4 @@
 """A match operation sees one consistent technique library."""
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from kubrick.plan import shot_plan
 

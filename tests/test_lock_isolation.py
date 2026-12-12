@@ -1,10 +1,7 @@
 """Lock evaluation must not suppress evidence for another request."""
-import sys
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
-from threading import Event
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 from kubrick.plan.lock_carriers import negative_only_warnings
 from kubrick.plan.lock_prompt_text import compiled_prompt_text
