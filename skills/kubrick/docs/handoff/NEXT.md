@@ -1,18 +1,38 @@
 # Kubrick handoff for Codex on Mac
 
-## Mac pickup after PR #158
+## Current checkpoint after PR #159
 
-At `0f73e0f`, native arm64 Python 3.12.13 on macOS 26.3.1 passed smoke,
-52 fast tests and judge persistence with loopback access. FFmpeg and FFprobe
-8.1.2 were available. The Codex first-film demo with OTIO 0.18.1 produced
-three boards and the 2.00 to 3.75 second marker. Chrome played the embedded
-clip past two seconds. Outputs remain proposed.
+[PR #159](https://github.com/Zero-State-LLC/Kubrick/pull/159) merged at
+`e90092b859dc82b45f6ad31eb0f82bbeadc427d8`. Main passed
+[security](https://github.com/Zero-State-LLC/Kubrick/actions/runs/48884795445),
+[CI](https://github.com/Zero-State-LLC/Kubrick/actions/runs/48884795340)
+and [Hermes](https://github.com/Zero-State-LLC/Kubrick/actions/runs/48884795321).
+The six additional [fingerprints](../ci/secret-scanner-fingerprints.md) are
+already in main. The historical failures below need no further exceptions.
 
-Main CI and Hermes passed. Security reported six findings matching the fresh
-compile. The owner approved [six exact exceptions](../ci/secret-scanner-fingerprints.md)
-for this revision. Verify hosted checks before merge. Release remains on hold.
+The next independent task is blind review. Use the [collection sheets](../pilot/README.md)
+with owner-supplied, rights-cleared media. Keep completed records private.
+The separate GPU task remains at seed 2715. See the
+[Linux report](../ci/linux-filmmaker-verification-2026-12-11.md).
+Release, promotion and telemetry decisions remain with the owner.
 
-## Original resume prompt
+### Native Mac results on e90092b
+
+A clean checkout on macOS 26.3.1 with native arm64 Python 3.12.13 passed the
+52 fast tests, smoke, judge persistence with loopback access, and strict
+version audit for 0.27.15. The Codex first-film command below used OTIO 0.18.1.
+Headless Chrome decoded three boards and played the four-second clip to
+completion in both the original and relocated review. All three OTIO clips
+retained 95 frames at 24000/1001 fps. The frame-003 marker spanned 2.00 to
+3.75 seconds. OTIO serialization round-tripped. Live Codex skill discovery
+and import into an editing application were not tested.
+
+The [operator guide](../LOCAL-FILMMAKER-WORKFLOW.md) sample command with
+FFmpeg and FFprobe 8.1.2 returned frames at 0, 1.50, 2.00 and 3.75 seconds.
+All four image hashes matched. Benchmark freeze and score reported six
+synthetic cases, two blocked abstentions and an unvalidated pilot result.
+
+## Historical Mac reproduction prompt
 
 Open the Kubrick checkout in Codex on your Mac and send this prompt.
 
