@@ -1,0 +1,40 @@
+# Architecture progress
+
+## Baseline at a6d2a5f
+
+Run python tests/test_architecture.py for the complete static production
+adjacency list. The initial 158 modules have 402 edges including lazy
+and typing imports. Dynamic plugins, subprocesses and host calls are
+outside this graph. Count the root once. The Hermes mirror is generated.
+
+## Ownership map
+
+| Boundary | Authority and state | Constraints |
+|---|---|---|
+| Discovery and installation | Host profiles and host_install own project-local revisions and payload inventory | Preserve separate OpenClaw distribution and launcher paths |
+| CLI and MCP | scripts route to cli, intent_router and mcp_operations. project_context and caller_paths resolve files | Keep legacy commands, envelopes and caller working directories |
+| Surfaces | surface_compilers dispatches design, image, script and video. production_surface binds strictness per context | No process-wide changes to strict mode |
+| Planning | compile_brief, shot_plan and retime_plan own proposed plans and clocks. take_ledger owns observed reuse. revision_evidence tracks invalidation | Never silently promote a take |
+| Prompts and adapters | Prompt modules render locks. Adapters translate packets. Provider tables and caps own supported capabilities | Keep provider defaults and duration rules separate |
+| Gates and QC | Board receipts bind evidence. JEV handles judge calls. QC owns measurements, drift and edit routes | Missing evidence stays unknown. Preserve retry limits and local-only checks |
+| Corpus | references and schemas define input. Symbolic ledger and proposal tools record outcomes | No automatic corpus edits |
+| Review UI | filmmaker_review assembles portable data. filmmaker_review_html owns presentation | Keep relative media paths and optional OTIO |
+| Runtime | io_safety and structured_io read artifacts. runtime_deps loads optional packages. diagnostics, provenance and telemetry_store own distinct records | Preserve opt-in telemetry, local files and error contracts |
+| Build | pyproject, pinned requirements, scripts, tests, tests_audit, evals and GitHub workflows | Preserve lint ratchet, coverage and sync checks |
+
+## Optimization pool and decisions
+
+- First migrate character, reference, frame, cast and join reads. Then
+  consolidate scalar conversion, then break remaining orchestration cycles.
+- Inspect identical load/save, timestamps, hashes, prompt findings and
+  mappings individually. Matching syntax alone cannot establish ownership.
+- Keep CLI shims for import and script callers. Keep generated copies for
+  independent installs. Neither is an alternate source of truth.
+- Owner decisions pending for unifying JEV and provider ID fallback,
+  numeric-string thresholds, blank-token handling and changing authentication,
+  retry, storage, cache lifetime or evidence policy. No new service required.
+
+## Verification log
+
+Initial hub check passed. Baseline suite started with pinned CI dependencies
+on Windows Python 3.13. See subsequent entries for results.
