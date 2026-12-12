@@ -18,6 +18,7 @@ except ImportError:
 
 PROVIDERS = {"grok-imagine", "flux", "sd3", "midjourney", "generic", "keyframe"}
 
+from kubrick.gates.provider_mutex import mutex_diagnostics  # noqa: E402
 from kubrick.plan.brief_constraints import packet_locks  # noqa: E402
 from kubrick.prompts.prompt_text import join_clauses  # noqa: E402
 from kubrick.prompts.reference_lint import bound_positive  # noqa: E402
@@ -316,12 +317,21 @@ def apply_preservation_policy(packet: dict[str, Any], result: dict[str, Any]) ->
     return result
 
 
+def _mutex_errors(packet: dict[str, Any], provider: str) -> list[str]:
+    frames = [frame for frame in packet.get("frames", []) if isinstance(frame, dict)]
+    return [
+        f"{row['code']}: {row['message']}"
+        for row in mutex_diagnostics(provider, frames)
+    ]
+
+
 def adapt(packet: dict[str, Any], provider: str) -> dict[str, Any]:
     if provider == "keyframe":
         from kubrick.adapters.adapt_keyframe import adapt_keyframe_packet
 
         return adapt_keyframe_packet(packet)
     errors: list[str] = list(packet.get("validation", {}).get("errors", []))
+    errors.extend(_mutex_errors(packet, provider))
     if packet.get("validation", {}).get("status") != "VALID":
         errors.append("neutral adapter packet is not VALID")
     packet_provider = packet.get("provider")

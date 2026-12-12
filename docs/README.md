@@ -22,7 +22,8 @@ id stays `0.16.0`.
 | [`BOARD-IMAGE-CALIBRATION.md`](BOARD-IMAGE-CALIBRATION.md) | Maintainers | EP-01 calibration and how to rerun it |
 | [`FRAMING.md`](FRAMING.md) | Operators | Numeric framing and the end-image limit |
 | [`REF-PACK.md`](REF-PACK.md) | Operators | Shared character reference packs |
-| [`RETAKE.md`](RETAKE.md) | Operators | Retake recommendations and fixture SFX |
+| [`RETAKE.md`](RETAKE.md) | Operators | Retake recommendations, the shot-take reducer, and fixture SFX |
+| [`specs/2026-12-12-video-craft-gates.md`](specs/2026-12-12-video-craft-gates.md) | Operators | Pre-render craft gates, cut seams, and the retake reducer |
 | [`FILM-GRAMMAR.md`](FILM-GRAMMAR.md) | Operators | Film-grammar registry 1.1.0 |
 | [`CORPUS.md`](CORPUS.md) | Operators | Symbolic corpus and retrieval floor |
 | [`../intent/README.md`](../intent/README.md) | Agents | Intent, then spec or plan |

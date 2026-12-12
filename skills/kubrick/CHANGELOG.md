@@ -4,6 +4,7 @@
 
 ### Added
 
+- Deterministic pre-render craft gates: camera-axis cross product with an 8 degree corridor, a spoken word budget of 12 words per 10 seconds, and fail-closed Veo 3.1 and MiniMax H3 input mutexes. Room and lighting locks, per-shot pins, prop identity, role-tagged reference slots, cut-boundary rules, a five-answer cut-seam contract, and a pure targeted retake reducer. Spec: `docs/specs/2026-12-12-video-craft-gates.md`.
 - Default-off usage and quality-feedback telemetry with separate consent scopes and a bounded local outbox. Best-effort HTTPS delivery occurs only with consent and configured endpoint/token; no collector or production endpoint is included.
 - `references/telemetry.md` documents current client behavior and the design-only collector proposal.
 

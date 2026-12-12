@@ -76,6 +76,25 @@ KNOWN_FRAME_KEYS = frozenset({
     "ask",
     "video_prompt",
     "videoPrompt",
+    "camera_axis",
+    "wardrobe_lock",
+    "prop_identity",
+    "prop_actions",
+    "focal_length_mm",
+    "camera_height_m",
+    "light_direction",
+    "room_id",
+    "lighting_state",
+    "transition",
+    "start_source",
+    "chain_from_last_frame",
+    "extend",
+    "extension",
+    "last_frame",
+    "mask",
+    "chain_mode",
+    "motion_settled",
+    "clip_id",
 })
 PREP_KEYS = (
     "audio_strategy",
@@ -97,6 +116,14 @@ ROOT_KEYS = (
     "delivery",
     *PREP_KEYS,
 )
+# Document contracts the craft gates read. They stay off ROOT_KEYS so symbolic
+# propagation does not copy them, and document_from_sources still carries them
+# into adapter prep.
+CRAFT_ROOT_KEYS = (
+    "contact_sheets",
+    "reference_slots",
+    "prop_invariants",
+)
 
 
 def planning_frame_fields(spec: Mapping[str, object]) -> dict[str, object]:
@@ -114,6 +141,16 @@ def planning_frame_fields(spec: Mapping[str, object]) -> dict[str, object]:
 
 def planning_root_fields(plan: Mapping[str, object]) -> dict[str, object]:
     return {key: plan[key] for key in ROOT_KEYS if key in plan and plan.get(key) is not None}
+
+
+def _copy_present(
+    source: Mapping[str, object],
+    doc: dict[str, object],
+    keys: Sequence[str],
+) -> None:
+    for key in keys:
+        if key not in doc and key in source and source.get(key) is not None:
+            doc[key] = source[key]
 
 
 def prep_fields(source: Mapping[str, object]) -> dict[str, object]:
@@ -159,12 +196,14 @@ def document_from_sources(
     locks = collect_character_locks(graph)
     if isinstance(storyboard, Mapping):
         doc.update(planning_root_fields(storyboard))
+        _copy_present(storyboard, doc, CRAFT_ROOT_KEYS)
         if storyboard.get("strict") is True:
             doc["strict"] = True
         locks.extend(collect_character_locks(storyboard))
     if locks:
         doc["character_locks"] = list(dict.fromkeys(locks))
     _copy_maps(graph, doc, ("characters", "props", "location", "counts"))
+    _copy_present(graph, doc, CRAFT_ROOT_KEYS)
     _copy_list(graph, doc, "locks")
     if graph.get("strict") is True:
         doc["strict"] = True
