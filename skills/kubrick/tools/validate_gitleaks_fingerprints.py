@@ -25,6 +25,12 @@ PATHS = (
     "examples/local-review/observations.json",
     "skills/kubrick/examples/local-review/observations.json",
 )
+CAUSAL_FINDINGS = {
+    "fd8f48ee8aed6a03d7b63505ddbd55792d526c4b:"
+    "scripts/test_causal_chain_gate.py:generic-api-key:356",
+    "fd8f48ee8aed6a03d7b63505ddbd55792d526c4b:"
+    "skills/kubrick/scripts/test_causal_chain_gate.py:generic-api-key:356",
+}
 
 
 def require(condition: bool, message: str) -> None:
@@ -71,7 +77,8 @@ def validate(binary: str) -> None:
                if line.strip() and not line.lstrip().startswith("#")]
     expected = {f"{sha}:{path}:generic-api-key:{line}"
                 for sha in COMMITS for path in PATHS for line in (9, 54, 106)}
-    require(len(entries) == 18 and set(entries) == expected, "exception set differs from approval")
+    expected |= CAUSAL_FINDINGS
+    require(len(entries) == 20 and set(entries) == expected, "exception set differs from approval")
 
     with tempfile.TemporaryDirectory(prefix="kubrick-scanner-") as directory:
         scratch = Path(directory)
@@ -83,11 +90,11 @@ def validate(binary: str) -> None:
         history = scratch / "history.git"
         git(scratch, "clone", "--mirror", "--no-hardlinks", str(ROOT), str(history))
         _, original = scan(binary, history, empty, scratch / "original.json")
-        require(len(original) == 18 and {f["Fingerprint"] for f in original} == expected,
-                "unfiltered history differs from the 18 reviewed findings")
+        require(len(original) == 20 and {f["Fingerprint"] for f in original} == expected,
+                "unfiltered history differs from the 20 reviewed findings")
         code, filtered = scan(binary, ROOT, ignore, scratch / "filtered.json")
         require(code == 0 and not filtered, "full history still has unreviewed findings")
-        print("PASS: exactly 18 reviewed historical findings; zero after exact exceptions")
+        print("PASS: exactly 20 reviewed historical findings; zero after exact exceptions")
 
         probe = scratch / "probe"
         probe.mkdir()

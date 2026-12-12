@@ -20,3 +20,7 @@ df12c0f208ba9ca876a86623dfe676cc01964e79:skills/kubrick/examples/local-review/ob
 2a13966b46d65c344152a7e8a3b570bd147b7405:skills/kubrick/examples/local-review/observations.json:generic-api-key:9
 2a13966b46d65c344152a7e8a3b570bd147b7405:skills/kubrick/examples/local-review/observations.json:generic-api-key:54
 2a13966b46d65c344152a7e8a3b570bd147b7405:skills/kubrick/examples/local-review/observations.json:generic-api-key:106
+# Causal-chain test token in fd8f48ee only. The next commit renames it latch_open.
+# generic-api-key matched key_found beside collides_with. Not a credential.
+fd8f48ee8aed6a03d7b63505ddbd55792d526c4b:scripts/test_causal_chain_gate.py:generic-api-key:356
+fd8f48ee8aed6a03d7b63505ddbd55792d526c4b:skills/kubrick/scripts/test_causal_chain_gate.py:generic-api-key:356
