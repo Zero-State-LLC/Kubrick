@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from kubrick.gates.craft_diag import diagnostic
+from kubrick.plan.brief_constraints import plain_speech_lines
 from kubrick.plan.storyboard import frame_field, frame_id, shot_labels
 
 DEFAULT_WORDS_PER_10S = 12.0
@@ -20,19 +21,14 @@ _SPOKEN_KEYS = ("dialogue", "speech", "speech_lines", "spoken")
 
 
 def _lines(value: object) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-        found: list[str] = []
-        for item in value:
-            if isinstance(item, str):
-                found.append(item)
-            elif isinstance(item, Mapping):
-                text = item.get("line") or item.get("text")
-                if isinstance(text, str):
-                    found.append(text)
-        return found
-    return []
+    """Spoken text in the shapes the provider adapter already sends.
+
+    A string, a ``{character, line}`` mapping, and a list of either all count.
+    ``speech: {lines: [...]}`` counts those lines.
+    """
+    if isinstance(value, Mapping) and "lines" in value:
+        return plain_speech_lines(value.get("lines"))
+    return plain_speech_lines(value)
 
 
 def _count(lines: Sequence[str]) -> int:

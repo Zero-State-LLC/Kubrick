@@ -107,16 +107,16 @@ Modules stay pure. Callers own I/O. A check that is not engaged returns no diagn
 |---|---|---|
 | Pre-render orchestrator | `src/kubrick/gates/pre_render.py` | Runs the engaged checks for the shots about to be paid. `video runbook` calls it after the Jev and board gates and before `spend_estimate`. A block returns `NOT_COMPUTABLE` and does not build a credit figure. |
 | Axis | `src/kubrick/gates/craft_geometry.py` | 2D cross product of the action axis and the camera vector. Side is zero inside the corridor. Default corridor is 8 degrees, override `camera_axis_corridor_degrees`. A later shot with `motivated`, `axis_bridge`, or `axis_change: true` may cross. |
-| Word budget | `src/kubrick/gates/craft_budget.py` | Spoken fields (`dialogue`, `speech`, `speech_lines`, `spoken`) always count when present. Action text counts when the `word_budget` contract is present. Default rate is 12 words per 10 seconds. Same `clip_id` shares one budget. |
+| Word budget | `src/kubrick/gates/craft_budget.py` | Spoken fields (`dialogue`, `speech`, `speech_lines`, `spoken`) always count when present, including a `{character, line}` mapping and `speech.lines`. Action text counts when the `word_budget` contract is present. Default rate is 12 words per 10 seconds. Same `clip_id` shares one budget. |
 | Provider mutex | `src/kubrick/gates/provider_mutex.py` | `adapt` and the pre-render orchestrator. Codes `PROVIDER_MUTEX_VEO_FIRST_FRAME_REFERENCES` and `PROVIDER_MUTEX_MINIMAX_REF_VIDEO_FRAMES`. Other providers are not engaged. |
 | Room, pins, props | `src/kubrick/plan/scene_lock.py` | Contact-sheet room and lighting. Per-shot pins. Prop identity. Storyboard `collect_prep` copies blocking rows into prep errors. The orchestrator blocks spend. |
 | Reference slots | `src/kubrick/plan/reference_slots.py` | Role tags and the four-angle sheet. Same prep and spend path as scene lock. |
-| Cut boundary | `src/kubrick/plan/cut_boundary.py` | Hard-cut tail chains and mid-motion extensions. |
+| Cut boundary | `src/kubrick/plan/cut_boundary.py` | An explicit tail chain is allowed only for a continuous move or a wipe or foreground mask. A missing or other transition does not allow it. Mid-motion extensions are refused. Existing `join: cut` rows stay quiet. |
 | Wardrobe prose | `src/kubrick/prompts/prompt_guardrails.py` | `WARDROBE_REDESCRIBED` is a warning. It is not in `GUARDRAIL_BLOCKING`. It runs only when the frame sets `wardrobe_lock`. |
 | Cut seam | `src/kubrick/qc/cut_seam.py` | Fixture yes/no answers. `video cut-qa` attaches the report when `cut_seams` is present and, on a failure, sets the cut-qa status to `NOT_COMPUTABLE`. It still does not run ffmpeg. |
 | Take reducer | `src/kubrick/qc/retake_machine.py` | `reduce_shot` and `reduce_board`. No I/O. |
 
-New frame keys are added to `KNOWN_FRAME_KEYS` so storyboard prep does not report them as unknown. They are not added to `FRAME_KEYS`, so they are not copied into symbolic state.
+New frame keys are added to `KNOWN_FRAME_KEYS` so storyboard prep does not report them as unknown. They are not added to `FRAME_KEYS`, so they are not copied into symbolic state. `document_from_sources` copies `contact_sheets`, `reference_slots`, and `prop_invariants` into the adapter prep document. Those keys stay off `ROOT_KEYS`, so symbolic propagation does not copy them.
 
 Diagnostic row: `code`, `message`, `shot`, `blocking`. The first blocking code is the payload `code`.
 
@@ -126,7 +126,7 @@ Provider aliases: `veo-3.1`, `veo_3.1`, `Veo 3.1`, `minimax-h3`, `minimax_h3`, `
 
 ## Testing Decisions
 
-Tests live in `scripts/test_craft_gates.py` and `scripts/test_retake_machine.py`. They import the library. They do not open a socket, a model, or an image.
+Tests live in `scripts/test_craft_gates.py`, `scripts/test_craft_seams.py`, and `scripts/test_retake_machine.py`. They import the library. They do not open a socket, a model, or an image.
 
 - Every allowed reducer transition, including the trim window edges 1.8 and 3.5.
 - Every other state/event pair rejected with `DISALLOWED_TRANSITION` and an unchanged shot.

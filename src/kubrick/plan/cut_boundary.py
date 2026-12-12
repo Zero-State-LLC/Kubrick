@@ -109,12 +109,12 @@ def cut_boundary_diagnostics(
         if not _engaged(frame) or not _selected(frame, index, selected):
             continue
         shot = frame_id(frame, index)
-        if _hard_cut(frame) and _tail_chain(frame) and not _exception(frame):
+        if _tail_chain(frame) and not _exception(frame):
             rows.append(diagnostic(
                 "BLIND_LAST_FRAME_CHAIN",
                 (
-                    f"shot {shot} is a hard cut chained from the previous last frame; "
-                    "restart from a locked scene keyframe"
+                    f"shot {shot} chains from the previous last frame without a continuous "
+                    "move or a wipe or foreground mask; restart from a locked scene keyframe"
                 ),
                 shot=shot,
             ))
