@@ -10,14 +10,13 @@ Composition over inheritance. Deterministic. Receipt-first. Fail closed.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
 from kubrick.plan.production_artifacts import write_artifact_tree as write_artifact_tree
 from kubrick.runtime.provenance import provenance_bucket
+from kubrick.runtime.runtime_identity import artifact_digest as _digest
 
 SCHEMA_VERSION = "0.16.0"
 SURFACES = frozenset({"design", "script", "image", "video"})
@@ -25,11 +24,6 @@ SURFACES = frozenset({"design", "script", "image", "video"})
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def _digest(payload: Any) -> str:
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)

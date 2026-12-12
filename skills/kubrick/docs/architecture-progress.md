@@ -109,3 +109,12 @@ fit, cache namespaces, log names, timestamps and wire order. Reformat
 the two affected modules to expose their scoring branches. Remove all
 151 Ruff allowances for these files. Seventy-two tests passed and 96
 serialized receipts matched after excluding only their live timestamp.
+
+### ADR 8. Keep artifact and evidence hashes distinct
+
+State snapshots and production surfaces now resolve revision headers and
+the 2,000-character fallback from runtime_identity. The production engine
+uses the full artifact hash for receipt prefixes. Keep the existing
+JSON-only evidence hash strict. Artifact hashes accept date-like inputs
+via string fallback. Twenty-eight tests passed, including Unicode, explicit
+headers, prefix lengths, golden surfaces and receipt identities.

@@ -17,6 +17,31 @@ from kubrick.paths import SKILL_ROOT, implementation_of
 ROOT = SKILL_ROOT
 
 
+REVISION_RE = re.compile(r"Revision:\s*`([^`]+)`")
+
+
+def artifact_digest(payload: Any) -> str:
+    """Artifact inputs allow string fallbacks. Evidence digests require JSON values."""
+    canonical = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def revision_digest(payload: Any) -> str:
+    """Short project and surface identifiers retain the original 16 hex digits."""
+    return artifact_digest(payload)[:16]
+
+
+def revision_from_text(text: str | None, prefix: str = "r") -> str | None:
+    if not text:
+        return None
+    match = REVISION_RE.search(text)
+    if match:
+        return match.group(1)
+    return f"{prefix}-{revision_digest(text[:2000])}"
+
+
 def canonical_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
