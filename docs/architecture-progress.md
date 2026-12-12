@@ -118,3 +118,11 @@ uses the full artifact hash for receipt prefixes. Keep the existing
 JSON-only evidence hash strict. Artifact hashes accept date-like inputs
 via string fallback. Twenty-eight tests passed, including Unicode, explicit
 headers, prefix lengths, golden surfaces and receipt identities.
+
+### ADR 9. One technique library per match operation
+
+Read and validate the library once for a nonempty set of frames. Do not
+cache between requests. Two three-frame calls previously loaded six
+times and now load twice. Import the existing matcher under its tested
+name instead of forwarding the same arguments. The combined technique,
+warning and board regression run passed 78 tests.

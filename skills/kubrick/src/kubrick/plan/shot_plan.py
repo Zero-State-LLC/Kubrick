@@ -11,6 +11,7 @@ from pathlib import Path
 from kubrick.paths import SKILL_ROOT
 from kubrick.plan.brief_constraints import frame_parameters
 from kubrick.plan.continuity_locks import prop_assignments, reference_warnings, render_with_locks
+from kubrick.plan.plan_cues import technique_matches as _technique_matches
 from kubrick.plan.planning_fields import planning_frame_fields
 from kubrick.plan.storyboard import chain_source as chain_source
 from kubrick.plan.storyboard import frame_field, frame_id, warning
@@ -206,24 +207,18 @@ def _library() -> list[Mapping[str, object]]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return []
     return [item for item in raw if isinstance(item, Mapping)]
-def _technique_matches(
-    technique: Mapping[str, object], frame: Mapping[str, object],
-    frames: Sequence[Mapping[str, object]], provider: str,
-    document: Mapping[str, object] | None = None, index: int | None = None,
-) -> bool:
-    from kubrick.plan.plan_cues import technique_matches
-    return technique_matches(
-        technique, frame, frames, provider, document=document, index=index,
-    )
 def match_techniques(
     frames: Sequence[Mapping[str, object]], provider: str,
     document: Mapping[str, object] | None = None,
 ) -> list[dict[str, object]]:
     found: list[dict[str, object]] = []
+    if not frames:
+        return found
+    library = _library()
     for index, frame in enumerate(frames, start=1):
         shot = frame_id(frame, index)
         opted = set(text_items(frame_field(frame, "apply_techniques")))
-        for technique in _library():
+        for technique in library:
             if not _technique_matches(
                 technique, frame, frames, provider, document, index - 1,
             ):
