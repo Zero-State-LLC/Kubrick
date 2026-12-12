@@ -12,6 +12,7 @@ import sys
 from collections.abc import Mapping, Sequence
 
 from kubrick.plan.lock_carriers import carrier_for
+from kubrick.plan.storyboard import frame_id
 from kubrick.qc.vision_observe import score_take
 from kubrick.runtime.io_safety import write_text_bounded
 from kubrick.runtime.structured_io import load_mapping
@@ -62,7 +63,7 @@ def prep_effects(
     frames: Sequence[Mapping[str, object]],
 ) -> tuple[list[dict[str, str | None]], list[str]]:
     """Warnings and blocking errors for frames that carry board measurements."""
-    from kubrick.plan.continuity_locks import frame_id, warning
+    from kubrick.plan.continuity_locks import warning
 
     warnings: list[dict[str, str | None]] = []
     errors: list[str] = []

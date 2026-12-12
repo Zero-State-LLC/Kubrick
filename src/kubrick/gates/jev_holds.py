@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from kubrick.gates.hold_scope import annotate_hold, frame_view
-from kubrick.plan.continuity_locks import frame_id
+from kubrick.plan.storyboard import frame_id, frames_of, screen_mode
 
 
 def plan_scope(document: Mapping[str, object]) -> str:
@@ -236,21 +236,13 @@ def hold_list(document: Mapping[str, object]) -> list[dict[str, object]] | str:
     return [*locks, *_location_holds(document, scope), *_prop_holds(document, scope)]
 
 
-def _frames(document: Mapping[str, object]) -> list[Mapping[str, object]]:
-    raw = document.get("frames")
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
-        return []
-    return [frame for frame in raw if isinstance(frame, Mapping)]
-
-
 def compiled_prompts(
     document: Mapping[str, object], channel: str,
 ) -> list[dict[str, object]] | str:
     """Compiled per-shot prompts. Keyframe copies this text into image and video prompts."""
-    frames = _frames(document)
+    frames = frames_of(document)
     if not frames:
         return []
-    from kubrick.prompts.reference_lint import screen_mode
     from kubrick.prompts.storyboard_prompts import shots_from_document
 
     rendered = shots_from_document(document)
@@ -309,7 +301,7 @@ def prompts_for_cues(
     document: Mapping[str, object], cues: Sequence[Mapping[str, object]],
 ) -> list[dict[str, object]] | str:
     """Spoken lines that would be sent to ElevenLabs."""
-    frames = _frames(document)
+    frames = frames_of(document)
     prompts: list[dict[str, object]] = []
     for index, cue in enumerate(cues, start=1):
         text = cue.get("text")

@@ -38,3 +38,12 @@ outside this graph. Count the root once. The Hermes mirror is generated.
 
 Initial hub check passed. Baseline suite started with pinned CI dependencies
 on Windows Python 3.13. See subsequent entries for results.
+
+### ADR 1. Storyboard reads belong below the compiler
+
+A dedicated pure reader avoids making gates import shot orchestration or
+adding prompt dependencies to continuity locks. Seven character selectors,
+two reference selectors, join, screen, frame, shot and label readers now
+share plan.storyboard. Old public imports resolve to the same objects.
+JEV keeps top-level shot IDs. Contract and focused runs passed (39 and 35,
+overlapping), plus 847 old/new evaluations across mixed and missing fields.

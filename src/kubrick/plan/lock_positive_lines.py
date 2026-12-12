@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from kubrick.gates.hold_scope import frame_view, scoped_out
-from kubrick.prompts.reference_lint import screen_mode
+from kubrick.plan.storyboard import screen_mode
 
 
 def _applies(frame: Mapping[str, object], character: str | None) -> bool:

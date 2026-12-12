@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from kubrick.gates.board_lock_checks import atomic_checks, explicit_checks, invalid_check
+from kubrick.plan.storyboard import characters_of as characters_of
 
 # Max cosine similarity over the approved views, DINOv2-small CLS features on
 # the character crop. Calibrated on MYSLEF EP-01 (docs/BOARD-IMAGE-CALIBRATION.md):
@@ -103,13 +104,6 @@ def _board_view(frame: Mapping[str, object]) -> str:
     start = _map(frame.get("start_frame"))
     view = _text(frame.get("board_view")) or _text(start.get("view"))
     return view.casefold().replace("-", "_").replace(" ", "_")
-
-
-def characters_of(document: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
-    raw = document.get("characters")
-    if not isinstance(raw, Mapping):
-        return {}
-    return {str(key): value for key, value in raw.items() if isinstance(value, Mapping)}
 
 
 def on_screen(frame: Mapping[str, object], names: Sequence[str]) -> list[str]:

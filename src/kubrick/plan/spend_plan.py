@@ -11,7 +11,8 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import frame_field, warning
+from kubrick.plan.continuity_locks import warning
+from kubrick.plan.storyboard import frame_field, frame_id
 from kubrick.prompts.prompt_text import character_lock_clauses
 from kubrick.providers.provider_capabilities import capabilities_for_document, pricing_for
 
@@ -206,7 +207,7 @@ def _continuity(
     frames: Sequence[Mapping[str, object]], document: Mapping[str, object],
 ) -> list[str]:
     """Wardrobe, prop, and identity lines once. Built from planner lines, not a semicolon split."""
-    from kubrick.plan.continuity_locks import frame_id, prop_assignments
+    from kubrick.plan.continuity_locks import prop_assignments
     from kubrick.prompts.reference_lint import prompt_lines
 
     known = {item.casefold() for item in _identity_pool(document)}

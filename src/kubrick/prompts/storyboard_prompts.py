@@ -12,6 +12,7 @@ from kubrick.plan.brief_constraints import (
 )
 from kubrick.plan.planning_fields import prep_fields
 from kubrick.plan.shot_plan import attach_plan, prompted_parameters
+from kubrick.plan.storyboard import frame_field
 from kubrick.prompts.prompt_action import structured_action
 from kubrick.prompts.prompt_text import (
     is_blank,
@@ -209,7 +210,6 @@ def shots_from_document(
 
 
 def _shot_action(frame: Mapping[str, object], summary: str) -> dict[str, str]:
-    from kubrick.plan.continuity_locks import frame_field
 
     parsed = structured_action(frame_field(frame, "action"))
     if not parsed["path_or_change"]:

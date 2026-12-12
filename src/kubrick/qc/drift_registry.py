@@ -15,7 +15,8 @@ from datetime import date
 from pathlib import Path
 
 from kubrick.paths import SKILL_ROOT
-from kubrick.plan.continuity_locks import frame_field, frame_id, warning
+from kubrick.plan.continuity_locks import warning
+from kubrick.plan.storyboard import chain_source, characters_of, frame_field, frame_id, screen_mode
 from kubrick.providers.provider_capabilities import (
     capabilities_for_document,
     configured_age,
@@ -109,15 +110,7 @@ def _strings(value: object) -> list[str]:
     return [str(item).strip() for item in value if str(item).strip()]
 
 
-def _table(document: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
-    raw = document.get("characters")
-    if not isinstance(raw, Mapping):
-        return {}
-    return {str(key): value for key, value in raw.items() if isinstance(value, Mapping)}
-
-
 def _present(frame: Mapping[str, object]) -> list[str]:
-    from kubrick.prompts.reference_lint import screen_mode
 
     mode, present = screen_mode(frame)
     if mode == "absent":
@@ -185,7 +178,7 @@ def _plain(
 
 def _owns_feature(document: Mapping[str, object], character: str, feature: str) -> bool:
     folded = feature.casefold()
-    spec = _table(document).get(character)
+    spec = characters_of(document).get(character)
     if spec is not None:
         for lock in _strings(spec.get("character_locks")):
             if folded in lock.casefold():
@@ -234,7 +227,7 @@ def _missing_reference(
         shot = frame_id(frame, index)
         listed = _frame_refs(frame)
         for character in _present(frame):
-            spec = _table(document).get(character)
+            spec = characters_of(document).get(character)
             if spec is None or not _owns_feature(document, character, feature):
                 continue
             if _declared_paths(spec) & listed:
@@ -246,7 +239,7 @@ def _missing_reference(
 def _attached_character_ref(document: Mapping[str, object], frame: Mapping[str, object]) -> bool:
     from kubrick.prompts.reference_lint import reference_attached
 
-    for owner, spec in _table(document).items():
+    for owner, spec in characters_of(document).items():
         raw = spec.get("references")
         if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
             continue
@@ -295,7 +288,6 @@ def _chained(
     entry: Mapping[str, object],
     frames: Sequence[Mapping[str, object]],
 ) -> list[dict[str, str | None]]:
-    from kubrick.plan.shot_plan import chain_source
 
     found: list[dict[str, str | None]] = []
     for index, frame in enumerate(frames, start=1):

@@ -40,7 +40,6 @@ from kubrick.gates.board_image_plan import (
     DEFAULT_IDENTITY_THRESHOLD,
     as_list,
     board_source,
-    characters_of,
     crop_hint,
     frame_label,
     frame_labels,
@@ -55,6 +54,7 @@ from kubrick.gates.board_image_plan import (
 from kubrick.gates.board_image_result import _result, _summarize
 from kubrick.gates.board_lock_checks import judge_lock_checks
 from kubrick.gates.board_receipt import binding, scoped_document
+from kubrick.plan.storyboard import characters_of
 from kubrick.qc.board_pixels import (
     Crop,
     ImageUnreadable,

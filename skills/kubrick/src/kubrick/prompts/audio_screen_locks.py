@@ -14,8 +14,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import frame_field, frame_id, warning
-from kubrick.prompts.reference_lint import screen_mode
+from kubrick.plan.continuity_locks import warning
+from kubrick.plan.storyboard import characters_of, frame_field, frame_id, screen_mode
 
 _RATE = 2.5
 _SIDES = {"left", "right"}
@@ -29,13 +29,6 @@ def guide_sound(sound: str, strategy: object) -> str:
     if note in sound:
         return sound
     return f"{sound}; {note}"
-
-
-def _table(document: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
-    raw = document.get("characters")
-    if not isinstance(raw, Mapping):
-        return {}
-    return {str(key): value for key, value in raw.items() if isinstance(value, Mapping)}
 
 
 def _voice(spec: Mapping[str, object]) -> Mapping[str, object]:
@@ -91,7 +84,7 @@ def _voice_errors(
     frames: Sequence[Mapping[str, object]],
 ) -> list[str]:
     errors: list[str] = []
-    for name, spec in _table(document).items():
+    for name, spec in characters_of(document).items():
         voice = _voice(spec)
         errors.extend(_speech_lock(name, voice, frames))
         errors.extend(_clone_lock(name, voice, frames))
@@ -166,7 +159,7 @@ def _dialogue_warnings(
     frames: Sequence[Mapping[str, object]],
 ) -> list[dict[str, str | None]]:
     found: list[dict[str, str | None]] = []
-    for name, spec in _table(document).items():
+    for name, spec in characters_of(document).items():
         voice = _voice(spec)
         limit = voice.get("max_words")
         cap = limit if isinstance(limit, int) and not isinstance(limit, bool) else None
@@ -227,7 +220,7 @@ def asymmetry_lines(document: Mapping[str, object], frame: Mapping[str, object])
         return []
     lines: list[str] = []
     for name in present:
-        spec = _table(document).get(name)
+        spec = characters_of(document).get(name)
         if spec is None:
             continue
         lines.extend(_feature_lines(spec.get("asymmetry")))
@@ -316,7 +309,7 @@ def _mirror_warnings(document: Mapping[str, object]) -> list[dict[str, str | Non
 
 def _mirrored_ids(document: Mapping[str, object]) -> list[str]:
     found: list[str] = []
-    for spec in _table(document).values():
+    for spec in characters_of(document).values():
         found.extend(_mirrored_list(spec.get("references")))
     location = document.get("location")
     if isinstance(location, Mapping):

@@ -6,12 +6,12 @@ from pathlib import Path
 
 from kubrick.gates.board_image_plan import (
     board_source,
-    characters_of,
     identity_threshold_for,
     identity_views,
     lock_questions,
     on_screen,
 )
+from kubrick.plan.storyboard import characters_of
 from kubrick.qc.board_pixels import ImageUnreadable, file_sha256
 from kubrick.runtime.runtime_identity import value_digest as fingerprint
 

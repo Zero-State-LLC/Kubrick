@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 
+from kubrick.plan.storyboard import chain_source
 from kubrick.prompts.prompt_guardrails import GUARDRAIL_BLOCKING, guardrail_findings
 
 _DEFAULT_ALIASES = {
@@ -341,7 +342,6 @@ def _duration_value(duration: object, frame: Mapping[str, object] | None) -> flo
 def _frame_chained(frame: Mapping[str, object] | None) -> bool:
     if not isinstance(frame, Mapping):
         return False
-    from kubrick.plan.shot_plan import chain_source
 
     return chain_source(frame) is not None
 

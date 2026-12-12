@@ -11,14 +11,14 @@ from pathlib import Path
 from kubrick.paths import SKILL_ROOT
 from kubrick.plan.brief_constraints import frame_parameters
 from kubrick.plan.continuity_locks import (
-    frame_field,
-    frame_id,
     prop_assignments,
     reference_warnings,
     render_with_locks,
     warning,
 )
 from kubrick.plan.planning_fields import planning_frame_fields
+from kubrick.plan.storyboard import chain_source as chain_source
+from kubrick.plan.storyboard import frame_field, frame_id
 from kubrick.prompts.reference_lint import extra_warnings, prompt_lines
 from kubrick.runtime.value_coerce import as_float as _as_float
 
@@ -108,13 +108,6 @@ def short_beat_warnings(
         ))
     return found
 
-def chain_source(frame: Mapping[str, object]) -> str | None:
-    raw = frame_field(frame, "join")
-    if isinstance(raw, Mapping):
-        source = raw.get("chain_from")
-        if isinstance(source, str) and source.strip():
-            return source.strip()
-    return None
 def _at_seconds(raw: Mapping[str, object]) -> tuple[float | None, str | None]:
     if "at_seconds" not in raw or raw.get("at_seconds") is None:
         return None, None

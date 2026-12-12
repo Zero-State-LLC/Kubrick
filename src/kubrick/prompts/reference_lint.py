@@ -13,7 +13,9 @@ from collections.abc import Mapping, Sequence
 
 from kubrick.gates.hold_scope import frame_view, view_clauses
 from kubrick.plan.brief_constraints import negative_form, string_list
-from kubrick.plan.continuity_locks import frame_field, frame_id, wardrobe_lines, warning
+from kubrick.plan.continuity_locks import wardrobe_lines, warning
+from kubrick.plan.storyboard import characters_of, frame_field, frame_id, reference_id
+from kubrick.plan.storyboard import screen_mode as screen_mode
 from kubrick.prompts.prompt_text import positive_prompt
 
 _COUNT_WORDS = (
@@ -37,27 +39,9 @@ def _norm(text: str) -> str:
     return " ".join(text.casefold().split())
 
 
-def _table(document: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
-    raw = document.get("characters")
-    if not isinstance(raw, Mapping):
-        return {}
-    return {str(key): value for key, value in raw.items() if isinstance(value, Mapping)}
-
-
-def screen_mode(frame: Mapping[str, object]) -> tuple[str, list[str]]:
-    """``cast`` when that key is present, else ``characters``, else ``absent``."""
-    cast = frame_field(frame, "cast")
-    if isinstance(cast, Sequence) and not isinstance(cast, (str, bytes)):
-        return "cast", [str(item).strip() for item in cast if str(item).strip()]
-    characters = frame_field(frame, "characters")
-    if isinstance(characters, Sequence) and not isinstance(characters, (str, bytes)):
-        return "characters", [str(item).strip() for item in characters if str(item).strip()]
-    return "absent", []
-
-
 def _owners(document: Mapping[str, object]) -> dict[str, set[str]]:
     owned: dict[str, set[str]] = {}
-    for name, spec in _table(document).items():
+    for name, spec in characters_of(document).items():
         for lock in string_list(spec.get("character_locks")):
             owned.setdefault(_norm(lock), set()).add(name)
     return owned
@@ -164,14 +148,6 @@ def _count_lines(document: Mapping[str, object], frame: Mapping[str, object]) ->
     return [count_phrase(name, count) for name, count in merged_counts(document, frame).items()]
 
 
-def _ref_id(ref: Mapping[str, object]) -> str:
-    for key in ("path", "mediaObjectId"):
-        value = ref.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return "reference"
-
-
 def _ref_ids(ref: Mapping[str, object]) -> set[str]:
     found: set[str] = set()
     for key in ("path", "mediaObjectId"):
@@ -226,7 +202,7 @@ def _other_text(others: Sequence[str]) -> str:
 def _binding_lines(document: Mapping[str, object], frame: Mapping[str, object]) -> list[str]:
     _mode, present = screen_mode(frame)
     lines: list[str] = []
-    for owner, spec in _table(document).items():
+    for owner, spec in characters_of(document).items():
         for ref in _character_refs(spec):
             if not reference_attached(frame, ref, owner):
                 continue
@@ -235,7 +211,7 @@ def _binding_lines(document: Mapping[str, object], frame: Mapping[str, object]) 
                 continue
             others = [name for name in present if name != target]
             lines.append(
-                f"reference {_ref_id(ref)} defines {target} only; ignore its background; "
+                f"reference {reference_id(ref)} defines {target} only; ignore its background; "
                 f"it does not apply to {_other_text(others)}"
             )
     return lines
@@ -256,7 +232,7 @@ def _bleed_one(
     return warning(
         "REFERENCE_BLEED_RISK",
         shot,
-        f"frame {shot} reference {_ref_id(ref)} can bleed onto {names}",
+        f"frame {shot} reference {reference_id(ref)} can bleed onto {names}",
         _BLEED,
     )
 
@@ -269,7 +245,7 @@ def bleed_warnings(
     for index, frame in enumerate(frames, start=1):
         _mode, present = screen_mode(frame)
         shot = frame_id(frame, index)
-        for owner, spec in _table(document).items():
+        for owner, spec in characters_of(document).items():
             for ref in _character_refs(spec):
                 item = _bleed_one(frame, shot, owner, ref, present)
                 if item is not None:
@@ -363,7 +339,7 @@ def location_warnings(document: Mapping[str, object]) -> list[dict[str, str | No
     counts = _int_map(document.get("counts"))
     found: list[dict[str, str | None]] = []
     for ref in _location_refs(location):
-        ident = _ref_id(ref)
+        ident = reference_id(ref)
         for declare in string_list(ref.get("declares")):
             item = _contradiction(ident, declare, locks, counts)
             if item is not None:

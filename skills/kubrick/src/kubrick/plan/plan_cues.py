@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 
-from kubrick.plan.continuity_locks import frame_field, frame_id, warning
+from kubrick.plan.continuity_locks import warning
+from kubrick.plan.storyboard import chain_source, frame_field, frame_id
 
 _CLOSE_TEXT = re.compile(
     r"\b(?:ecu|xcu|extreme\s+close[\s-]?up|close[\s-]?up|closeup)\b",
@@ -100,15 +101,6 @@ def _flatten(value: object) -> list[str]:
     return []
 
 
-def _chain_source(frame: Mapping[str, object]) -> str | None:
-    raw = frame_field(frame, "join")
-    if isinstance(raw, Mapping):
-        source = raw.get("chain_from")
-        if isinstance(source, str) and source.strip():
-            return source.strip()
-    return None
-
-
 def _names(frame: Mapping[str, object] | None) -> list[str] | None:
     if frame is None:
         return None
@@ -126,7 +118,7 @@ def _prior(source: str, frames: Sequence[Mapping[str, object]]) -> Mapping[str, 
 
 
 def _removes(frame: Mapping[str, object], frames: Sequence[Mapping[str, object]]) -> bool:
-    source = _chain_source(frame)
+    source = chain_source(frame)
     current = _names(frame)
     if source is None or current is None:
         return False
@@ -189,7 +181,7 @@ def _snap_whip(frame: Mapping[str, object]) -> bool:
 
 
 def _chained_snap(frame: Mapping[str, object]) -> bool:
-    return _chain_source(frame) is not None and _snap_whip(frame)
+    return chain_source(frame) is not None and _snap_whip(frame)
 
 
 def _explicit_flicker(frame: Mapping[str, object]) -> bool:
@@ -229,7 +221,7 @@ def cleared_keep_names(
     current = _names(frame)
     if current is None:
         return []
-    source = _chain_source(frame)
+    source = chain_source(frame)
     before = _names(_prior(source, frames)) if source is not None else None
     if before is not None:
         gone = set(before) - set(current)
@@ -351,7 +343,7 @@ def _after_cut(
 ) -> bool:
     if _resolved_index(frame, frames, index) <= 0:
         return False
-    if _chain_source(frame) is not None:
+    if chain_source(frame) is not None:
         return False
     return _join_is_cut(frame)
 
@@ -421,7 +413,7 @@ def _legacy_ok(
     frame: Mapping[str, object],
     frames: Sequence[Mapping[str, object]],
 ) -> bool:
-    chained = _chain_source(frame) is not None
+    chained = chain_source(frame) is not None
     if "chained" in triggers and bool(triggers.get("chained")) != chained:
         return False
     fewer = triggers.get("fewer_characters_than_start")

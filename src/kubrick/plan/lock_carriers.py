@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import frame_field, frame_id, prop_assignments, warning
+from kubrick.plan.continuity_locks import prop_assignments, warning
 from kubrick.plan.lock_positive_lines import lock_applies
 from kubrick.plan.lock_prompt_text import compiled_prompt_text, positive_omitted
-from kubrick.plan.shot_plan import chain_source
+from kubrick.plan.storyboard import chain_source, characters_of, frame_field, frame_id
 from kubrick.prompts.prompt_text import character_lock_feature, character_lock_positive
 from kubrick.prompts.reference_lint import (
     declares_feature,
@@ -22,13 +22,6 @@ from kubrick.prompts.reference_lint import (
     wardrobe_lines_for,
 )
 from kubrick.providers.provider_capabilities import capabilities_for_document
-
-
-def _character_table(document: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
-    raw = document.get("characters")
-    if not isinstance(raw, Mapping):
-        return {}
-    return {str(key): value for key, value in raw.items() if isinstance(value, Mapping)}
 
 
 def _join_is_cut(frame: Mapping[str, object]) -> bool:
@@ -170,7 +163,7 @@ def _scoped_identity(
     text: str,
 ) -> bool:
     feature = character_lock_feature(text, from_lock=True)
-    for ref in _refs_of(_character_table(document).get(character, {})):
+    for ref in _refs_of(characters_of(document).get(character, {})):
         applies = ref.get("applies_to")
         if not isinstance(applies, Sequence) or isinstance(applies, (str, bytes)):
             continue
@@ -191,7 +184,7 @@ def _scoped_identity(
 
 def _all_refs(document: Mapping[str, object]) -> list[tuple[str, Mapping[str, object]]]:
     found: list[tuple[str, Mapping[str, object]]] = []
-    for owner, spec in _character_table(document).items():
+    for owner, spec in characters_of(document).items():
         for ref in _refs_of(spec):
             found.append((owner, ref))
     location = document.get("location")
@@ -344,7 +337,7 @@ def _identity_rows(
 
 def _lock_character(document: Mapping[str, object], text: str) -> str | None:
     folded = " ".join(text.casefold().split())
-    for name, spec in _character_table(document).items():
+    for name, spec in characters_of(document).items():
         raw = spec.get("character_locks")
         if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
             continue

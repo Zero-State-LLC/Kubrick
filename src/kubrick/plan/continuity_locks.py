@@ -8,6 +8,9 @@ from contextvars import ContextVar, Token
 
 from kubrick.gates.hold_scope import frame_place, prop_in_place
 from kubrick.plan.brief_constraints import collect_character_locks, string_list
+from kubrick.plan.storyboard import characters_of, reference_id
+from kubrick.plan.storyboard import frame_field as frame_field
+from kubrick.plan.storyboard import frame_id as frame_id
 from kubrick.prompts.prompt_text import character_lock_feature, join_clauses
 
 _STRICT: ContextVar[bool] = ContextVar("kubrick_prep_strict", default=False)
@@ -68,22 +71,6 @@ def warning(
     return found
 
 
-def frame_id(frame: Mapping[str, object], index: int) -> str:
-    raw = frame.get("frame_id")
-    if isinstance(raw, str) and raw.strip():
-        return raw.strip()
-    return f"frame-{index:03d}"
-
-
-def frame_field(frame: Mapping[str, object], key: str) -> object:
-    if key in frame and frame.get(key) is not None:
-        return frame.get(key)
-    params = frame.get("provider_parameters")
-    if isinstance(params, Mapping) and params.get(key) is not None:
-        return params.get(key)
-    return None
-
-
 def resolve_state(states: Mapping[str, str], token: str) -> str | None:
     """Public alias for the #28 state resolver."""
     return _resolve_state(states, token)
@@ -116,13 +103,6 @@ def introduced_residue(
         else:
             still.append(text)
     return list(dict.fromkeys([*prior, *fresh, *kept])), still
-
-
-def _character_table(document: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
-    raw = document.get("characters")
-    if not isinstance(raw, Mapping):
-        return {}
-    return {str(key): value for key, value in raw.items() if isinstance(value, Mapping)}
 
 
 def _present(frame: Mapping[str, object]) -> list[str] | None:
@@ -158,7 +138,7 @@ def wardrobe_lines(document: Mapping[str, object], frame: Mapping[str, object]) 
     present = _present(frame)
     if not present:
         return []
-    table = _character_table(document)
+    table = characters_of(document)
     lines: list[str] = []
     for character in present:
         text = _wardrobe_text(table, frame, character, present)
@@ -398,7 +378,7 @@ def drift_warnings(
     entries: Sequence[Mapping[str, object]],
 ) -> list[dict[str, str | None]]:
     found: list[dict[str, str | None]] = []
-    table = _character_table(document)
+    table = characters_of(document)
     name = provider.strip().casefold()
     for index, frame in enumerate(frames, start=1):
         present = _present(frame) or []
@@ -418,14 +398,6 @@ def _declared(declares: Sequence[str], feature: str) -> bool:
         if feature == item.casefold().strip() or feature in words:
             return True
     return False
-
-
-def _reference_id(ref: Mapping[str, object]) -> str:
-    for key in ("path", "mediaObjectId"):
-        value = ref.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return "reference"
 
 
 def _locks_for(
@@ -449,7 +421,7 @@ def _reference_hits(
     declares = string_list(ref.get("declares"))
     if not declares:
         return []
-    ident = _reference_id(ref)
+    ident = reference_id(ref)
     found: list[dict[str, str | None]] = []
     for lock in locks:
         feature = character_lock_feature(lock, from_lock=True)
@@ -472,7 +444,7 @@ def reference_warnings(
     extra_locks: Sequence[str] = (),
 ) -> list[dict[str, str | None]]:
     found: list[dict[str, str | None]] = []
-    for name, spec in _character_table(document).items():
+    for name, spec in characters_of(document).items():
         raw_refs = spec.get("references")
         if not isinstance(raw_refs, Sequence) or isinstance(raw_refs, (str, bytes)):
             continue

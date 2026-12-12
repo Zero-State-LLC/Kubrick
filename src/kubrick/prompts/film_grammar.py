@@ -9,8 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kubrick.paths import SKILL_ROOT
-from kubrick.plan.continuity_locks import frame_field, frame_id, warning
+from kubrick.plan.continuity_locks import warning
 from kubrick.plan.planning_fields import KNOWN_FRAME_KEYS
+from kubrick.plan.storyboard import frame_field, frame_id
 from kubrick.runtime.value_coerce import as_float
 
 _ROOT = SKILL_ROOT

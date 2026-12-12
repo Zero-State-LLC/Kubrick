@@ -28,6 +28,7 @@ from kubrick.gates.jev_client import (
 from kubrick.gates.jev_holds import hold_list
 from kubrick.gates.lint_warnings import lint_warnings
 from kubrick.gates.lock_phrases import missing_lock_phrases as _missing_lock_phrases
+from kubrick.plan.storyboard import frames_of
 
 _OVERRIDE_VALUES = frozenset({"1", "true", "yes"})
 
@@ -348,10 +349,7 @@ def _frame_for(document: Mapping[str, object], shot: object) -> Mapping[str, obj
     from kubrick.gates.jev_holds import _labels
 
     label = shot.strip() if isinstance(shot, str) else ""
-    raw = document.get("frames")
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
-        return {}
-    frames = [frame for frame in raw if isinstance(frame, Mapping)]
+    frames = frames_of(document)
     for index, frame in enumerate(frames, start=1):
         if label and label in _labels(frame, index):
             return frame

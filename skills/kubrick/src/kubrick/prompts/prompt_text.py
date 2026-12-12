@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 
+from kubrick.plan.storyboard import frame_field
 from kubrick.runtime.value_coerce import is_blank
 
 _OBSERVED_ID = re.compile(r"^observed_\d+$")
@@ -209,7 +210,6 @@ def _direction_clauses(frame: Mapping[str, object]) -> list[str]:
 
 
 def _authored_action(frame: Mapping[str, object]) -> str:
-    from kubrick.plan.continuity_locks import frame_field
     from kubrick.prompts.prompt_action import authored_sentence
 
     return authored_sentence(frame_field(frame, "action"))

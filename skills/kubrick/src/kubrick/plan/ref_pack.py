@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import frame_id, warning
-from kubrick.prompts.reference_lint import screen_mode
+from kubrick.plan.continuity_locks import warning
+from kubrick.plan.storyboard import characters_of, frame_id, screen_mode
 
 WarningRow = dict[str, str | None]
 ROLES = ("identity", "material", "costume_prop", "location", "layout")
@@ -44,13 +44,6 @@ def _rows(value: object) -> list[Mapping[str, object]]:
     return [item for item in value if isinstance(item, Mapping)]
 
 
-def _characters(document: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
-    raw = document.get("characters")
-    if not isinstance(raw, Mapping):
-        return {}
-    return {str(key): value for key, value in raw.items() if isinstance(value, Mapping)}
-
-
 def _pack(spec: Mapping[str, object]) -> Mapping[str, object] | None:
     return _map(spec.get("ref_pack"))
 
@@ -58,7 +51,7 @@ def _pack(spec: Mapping[str, object]) -> Mapping[str, object] | None:
 def pack_hashes(document: Mapping[str, object]) -> dict[str, str]:
     """Character id to the pack ``asset_hash``. Characters without a pack are omitted."""
     found: dict[str, str] = {}
-    for name, spec in _characters(document).items():
+    for name, spec in characters_of(document).items():
         pack = _pack(spec)
         if pack is None:
             continue
@@ -194,11 +187,11 @@ def resolve_shot(
     """Choose a carrier mode and the refs that survive Seedance's exclusive inputs."""
     shot = frame_id(frame, index)
     mode = shot_mode(frame, document)
-    names = list(_characters(document))
+    names = list(characters_of(document))
     entries: list[dict[str, str]] = []
     errors: list[str] = []
     for name in _on_screen(frame, names):
-        pack = _pack(_characters(document)[name])
+        pack = _pack(characters_of(document)[name])
         if pack is None:
             continue
         if not _text(pack.get("asset_hash")):
@@ -288,7 +281,7 @@ def pack_warnings(
     frames: Sequence[Mapping[str, object]],
 ) -> list[WarningRow]:
     """Prep warnings. Plans with no ``ref_pack`` stay quiet."""
-    specs = _characters(document).values()
+    specs = characters_of(document).values()
     if not pack_hashes(document) and not any(_pack(spec) for spec in specs):
         return []
     report = resolve(document, frames)

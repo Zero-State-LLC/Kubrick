@@ -18,31 +18,15 @@ import sys
 from collections.abc import Mapping, Sequence
 
 from kubrick.plan.continuity_locks import (
-    frame_field,
-    frame_id,
     prop_assignments,
     resolve_state,
     warning,
 )
+from kubrick.plan.storyboard import frame_field, frames_of, shot_labels, shot_name
 from kubrick.plan.take_select import parse_take_overrides, select_take, unknown_override
 from kubrick.runtime.io_safety import load_structured, write_structured
 
 _ARROW = "->"
-
-
-def _labels(frame: Mapping[str, object], index: int) -> set[str]:
-    labels = {frame_id(frame, index)}
-    raw = frame_field(frame, "shot_id")
-    if isinstance(raw, str) and raw.strip():
-        labels.add(raw.strip())
-    return labels
-
-
-def _shot_name(frame: Mapping[str, object], index: int) -> str:
-    raw = frame_field(frame, "shot_id")
-    if isinstance(raw, str) and raw.strip():
-        return raw.strip()
-    return frame_id(frame, index)
 
 
 def _states(document: Mapping[str, object], prop_id: str) -> dict[str, str]:
@@ -106,7 +90,7 @@ def _find(
 ) -> int | None:
     token = retake.strip()
     for index, frame in enumerate(frames):
-        if token in _labels(frame, index + 1):
+        if token in shot_labels(frame, index + 1):
             return index
     return None
 
@@ -116,7 +100,7 @@ def _matches(
     frame: Mapping[str, object],
     index: int,
 ) -> list[Mapping[str, object]]:
-    labels = _labels(frame, index)
+    labels = shot_labels(frame, index)
     found: list[Mapping[str, object]] = []
     for take in takes:
         shot = take.get("shot")
@@ -169,13 +153,6 @@ def _refused(
     }
 
 
-def _frames(document: Mapping[str, object]) -> list[Mapping[str, object]]:
-    raw = document.get("frames")
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
-        return []
-    return [frame for frame in raw if isinstance(frame, Mapping)]
-
-
 def _stale(
     shot: str,
     kind: str,
@@ -203,7 +180,7 @@ def _compare_props(
     expected: Mapping[str, str],
     retake: str,
 ) -> list[dict[str, str | None]]:
-    shot = _shot_name(frame, index)
+    shot = shot_name(frame, index)
     observed = _bucket(take, "observed_start_state", "props")
     found: list[dict[str, str | None]] = []
     for prop_id, end_state in expected.items():
@@ -223,7 +200,7 @@ def _compare_wardrobe(
     expected: Mapping[str, str],
     retake: str,
 ) -> list[dict[str, str | None]]:
-    shot = _shot_name(frame, index)
+    shot = shot_name(frame, index)
     observed = _bucket(take, "observed_start_state", "wardrobe")
     found: list[dict[str, str | None]] = []
     for name, end_state in expected.items():
@@ -260,9 +237,9 @@ def _downstream(
     found: list[dict[str, str | None]] = []
     later = frames[index + 1:]
     for later_index, frame in enumerate(later, start=index + 2):
-        shot = _shot_name(frame, later_index)
+        shot = shot_name(frame, later_index)
         take, ambiguous = select_take(
-            _matches(takes, frame, later_index), _labels(frame, later_index), shot, overrides
+            _matches(takes, frame, later_index), shot_labels(frame, later_index), shot, overrides
         )
         if ambiguous is not None:
             found.append(ambiguous)
@@ -283,20 +260,20 @@ def impact(
 ) -> dict[str, object]:
     """Impact report. Does not mutate ``storyboard``."""
     chosen = dict(overrides or {})
-    frames = _frames(storyboard)
+    frames = frames_of(storyboard)
     _lines, errors = prop_assignments(storyboard, frames)
     if errors:
         return _closed(errors[0], retake)
     index = _find(frames, retake)
     if index is None:
         return _closed(f"retake {retake} is not on the storyboard", retake)
-    known = set().union(*(_labels(frame, i + 1) for i, frame in enumerate(frames)))
+    known = set().union(*(shot_labels(frame, i + 1) for i, frame in enumerate(frames)))
     stray = unknown_override(chosen, known)
     if stray is not None:
         return _refused(retake, [stray], stray)
-    label = _shot_name(frames[index], index + 1)
+    label = shot_name(frames[index], index + 1)
     source, ambiguous = select_take(
-        _matches(takes, frames[index], index + 1), _labels(frames[index], index + 1), label, chosen
+        _matches(takes, frames[index], index + 1), shot_labels(frames[index], index + 1), label, chosen
     )
     if ambiguous is not None:
         return _refused(label, [ambiguous], ambiguous)

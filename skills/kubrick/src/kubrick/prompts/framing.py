@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import frame_id, warning
+from kubrick.plan.continuity_locks import warning
+from kubrick.plan.storyboard import frame_id
 
 WarningRow = dict[str, str | None]
 _REF_W = 1080
