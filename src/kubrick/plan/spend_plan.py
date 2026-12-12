@@ -117,6 +117,53 @@ def spend_estimate(
     }
 
 
+def retry_scenarios(
+    provider: str, rows: Sequence[Mapping[str, object]], expected: int, upper: int,
+) -> dict[str, object]:
+    """Video credits per generation, accounting for reused takes and shared clips."""
+    if type(expected) is not int or type(upper) is not int or not 0 <= expected <= upper:
+        raise ValueError("retry counts must be whole numbers with 0 <= expected <= upper")
+    attempts = {"low": 1, "expected": 1 + expected, "upper": 1 + upper}
+    result: dict[str, object] = {
+        "status": "NOT_COMPUTABLE", "authority": "PROPOSED", "spend_authority": "none",
+        "scope": "generated video only", "excluded": ["image", "audio", "other fees"],
+        "attempts_per_generated_clip": attempts, "video_credits": None,
+    }
+    if not rows:
+        return result
+    pending = [row for row in rows if row.get("mode") != "reuse_take"]
+    estimate = spend_estimate(provider, pending)
+    total = estimate.get("total_credits") if pending else 0
+    if not isinstance(total, (int, float)) or total < 0:
+        return result
+    clips: dict[str, tuple[object, list[object]]] = {}
+    for index, row in enumerate(pending):
+        key = str(row.get("clip_id") or f"single-{index}")
+        seconds = row.get("generated_seconds")
+        if not isinstance(seconds, (int, float)) or seconds <= 0:
+            return result
+        duration, members = clips.setdefault(key, (seconds, []))
+        if duration != seconds:
+            return result
+        members.append(row.get("shot"))
+    prices = estimate.get("shots") if pending else []
+    if not isinstance(prices, list) or len(prices) != len(clips):
+        return result
+    try:
+        totals = {label: whole_number(total * count) for label, count in attempts.items()}
+    except OverflowError:
+        return result
+    if not all(_is_finite_number(value) for value in totals.values()):
+        return result
+    result.update(
+        status="INFERRED", video_credits=totals,
+        clips=[{"clip": key, "shots": members, "credits_per_attempt": price["credits"]}
+               for (key, (_, members)), price in zip(clips.items(), prices)],
+        reused=[row.get("shot") for row in rows if row.get("mode") == "reuse_take"],
+    )
+    return result
+
+
 def budget_error(estimate: Mapping[str, object], cap: object) -> str | None:
     """Fail closed when a numeric cap is set and the estimate is missing or over it."""
     if isinstance(cap, bool) or not isinstance(cap, (int, float)):

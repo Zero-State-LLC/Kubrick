@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from kubrick.gates.board_image_plan import identity_views, on_screen
-from kubrick.plan.storyboard import characters_of
+from kubrick.plan.storyboard import DURATION_KEYS, characters_of
 from kubrick.qc.board_pixels import file_sha256
 from kubrick.runtime.io_safety import resolve_bounded_path
 from kubrick.runtime.runtime_identity import value_digest
@@ -13,7 +13,6 @@ VERSION = "shot-artifacts/3"
 # Board, provider packet, and take inputs retain their prior identities.
 MEDIA_KEY_VERSION = "shot-artifacts/2"
 ARTIFACTS = ("provider_packet", "board", "take", "editorial")
-_TIMING = ("duration_seconds", "durationSeconds", "duration")
 _TAKE = (
     "action", "videoPrompt",
     "video_prompt", "sound", "audio", "audio_sound", "speech_lines", "dialogue",
@@ -74,10 +73,10 @@ def artifact_keys(
     if cut_range is not None:
         editorial["source_range"] = cut_range
     duration = next((source[key] for source in (public, frame, authored)
-                     for key in _TIMING if key in source), None)
+                     for key in DURATION_KEYS if key in source), None)
     if isinstance(duration, (int, float)) and not isinstance(duration, bool):
         duration = float(duration)
-    for name in (*_TAKE, *_TIMING, *_EDITORIAL, "source_graph_id", "ordinal", "frame_id"):
+    for name in (*_TAKE, *DURATION_KEYS, *_EDITORIAL, "source_graph_id", "ordinal", "frame_id"):
         visual.pop(name, None)
     visual.update(
         _fields(inputs, (

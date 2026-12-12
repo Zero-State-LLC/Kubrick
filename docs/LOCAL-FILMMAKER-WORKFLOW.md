@@ -1,5 +1,13 @@
 # Local filmmaker workflow
 
+## Before compiling a storyboard
+
+Omitted durations still use the planning default. Supply finite positive
+durations when setting a shot clock. Give each frame a unique identifier.
+A chain must reference an earlier frame and its optional offset must be
+finite and nonnegative. Invalid shot input returns a failed compile receipt
+with the reason INVALID_SHOTS. Correct the named frame before retrying.
+
 ## Run the installed demo
 
 Install with `powershell -File install.ps1` on Windows or `bash install.sh` on macOS or Linux. For an isolated install, point `HERMES_HOME` at an empty directory first. From the installed `skills/kubrick` directory, run the following commands with the Python environment that has the base requirements. Each review needs a fresh output directory.
@@ -55,3 +63,27 @@ Use a fresh freeze path. Predictions carry its digest. The fixture includes six 
 ## Compatibility and verification
 
 The product stays at 0.27.15. Legacy entry points, the base installation, recorded scorers and reasoned opt-outs remain available. Board-carrier verification now requires a matching successful receipt. The replay and take scorers reject incomplete inputs that earlier versions accepted. Local measurement, face detection and OTIO are opt-in. Native installer, media and reader coverage lives in `.github/workflows/local-workflow.yml`. The full CI invocation is in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Resume a local production
+
+Use a dedicated project directory containing all inputs. Place the brief,
+storyboard, ledger and local references in `source/` and the observations
+and their media in `observations/`. Keep outputs separate. From this directory
+run the installed launcher, replacing `$KUBRICK` with the skill directory.
+
+```sh
+python "$KUBRICK/scripts/kubrick.py" do compile --mode storyboard --provider grok-imagine --brief source/brief.yaml --storyboard-plan source/storyboard-plan.yaml --ledger source/symbolic-ledger.yaml --out compiled --resume --root source
+python "$KUBRICK/scripts/kubrick.py" do bundle --action review --receipt compiled/compile-receipt.json --input observations/observations.json --out ../review --resume --root .
+```
+
+Repeat these commands after an interruption. Each stage builds in a private
+temporary directory. Its checkpoint records the input tree, options, runtime
+and output hashes before the stage becomes visible. The directory lock
+releases when the process exits. A leftover lock file is harmless. A verified
+stage can move with its inputs. An interrupted stage starts again locally.
+
+Use self-contained input directories. Avoid links and external references.
+The entire input directory is read for hashing. Choose a fresh destination
+when inputs change, a checkpoint is missing or an artifact fails verification.
+Preserve prior work for comparison. This feature does not resume provider
+jobs or authorize generation. Reconcile unknown external attempts separately.

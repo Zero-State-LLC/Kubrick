@@ -478,16 +478,31 @@ def main(argv=None):
         metavar=("SHOT", "ACTION", "NOTE"),
         help="append an editor proposal with action proceed, repair or review",
     )
+    parser.add_argument("--resume", action="store_true", help="verify a local stage before reuse")
+    parser.add_argument("--root", type=Path, help="self-contained input tree for --resume")
     args = parser.parse_args(argv)
-    try:
+
+    def produce(out):
         build(
             args.receipt,
             args.input,
-            args.out,
+            out,
             args.otio,
             previous_review=args.previous_review,
             decisions=args.decision,
         )
+    try:
+        if args.resume:
+            from kubrick.runtime.checkpoint import checkpoint
+
+            if not args.root:
+                parser.error("--resume requires a dedicated --root input directory")
+            checkpoint("review", args.root, args.out,
+                       {"receipt": args.receipt, "input": args.input,
+                        "previous_review": args.previous_review},
+                       {"otio": args.otio, "decisions": args.decision}, produce)
+        else:
+            produce(args.out)
     except (ImportError, KeyError, ValueError, OSError) as exc:
         parser.exit(1, f"review: {exc}\n")
     print(args.out / "index.html")

@@ -191,3 +191,34 @@ def test_editor_history_survives_move_and_marks_changed_evidence(compiled, tmp_p
     page = (output / "index.html").read_text(encoding="utf-8")
     assert "Prior board" in page and "Revised board" in page
     assert "<img onerror=alert(1)>" not in page and "&lt;img onerror=alert(1)&gt;" in page
+
+
+def test_runner_timing_survives_review(compiled, tmp_path, project, monkeypatch):
+    from kubrick.qc.local_media import LocalRunner
+
+    def measured(self, commands):
+        return {"status": "fail", "defects": [
+            {"defect_code": "start_frame_mae", "t_start": 0.25, "t_end": 0.5,
+             "failed_samples": [0.375]}]}
+
+    monkeypatch.setattr(LocalRunner, "__call__", measured)
+    observation, evidence = project
+    shot = evidence["shots"]["frame-003"]
+    shot.update(rate="24", trim=8, duration_frames=80, take_mode="local measurement")
+    shot["take"].pop("vlm")
+    shot["take"]["ffmpeg"] = True
+    observation.write_text(json.dumps(evidence), encoding="utf-8")
+    out = tmp_path / "timed-review"
+    build(compiled / "compile-receipt.json", observation, out)
+    report = json.loads((out / "review.json").read_text(encoding="utf-8"))
+    issue, = report["shots"][2]["issues"]
+    assert (issue["t_start"], issue["t_end"], issue["failed_samples"]) == (0.25, 0.5, [0.375])
+    assert 'data-seek="0.25"' in (out / "index.html").read_text(encoding="utf-8")
+    otio = pytest.importorskip("opentimelineio")
+    editorial = tmp_path / "timed-edit"
+    build(compiled / "compile-receipt.json", observation, editorial, otio=True)
+    timeline = otio.adapters.read_from_file(str(editorial / "picture.otio"))
+    marker, = timeline.tracks[0][2].markers
+    assert marker.marked_range.start_time.value == 8
+    assert marker.marked_range.duration.value == 4
+    assert marker.metadata["kubrick"]["t_start"] == 0.25

@@ -13,6 +13,7 @@ except ImportError:
 from kubrick.plan.brief_constraints import optional_frame_fields
 from kubrick.plan.continuity_locks import introduced_residue
 from kubrick.plan.planning_fields import planning_frame_fields, planning_root_fields
+from kubrick.plan.storyboard import frame_errors
 from kubrick.runtime.io_safety import write_text_bounded
 from kubrick.runtime.structured_io import load_mapping as load
 
@@ -86,7 +87,12 @@ def propagate(graph: dict, plan: dict) -> dict:
     prior_owners: dict[str, object] = {node_id: None for node_id in nodes}
     pending = [str(item).strip() for item in graph.get("residue", []) if str(item).strip()]
     prior_residue: list[str] = []
-    for ordinal, spec in enumerate(plan.get("frames", []), start=1):
+    authored = plan.get("frames", [])
+    if not isinstance(authored, list) or not all(isinstance(row, dict) for row in authored):
+        errors.append("frames must be a list of objects")
+        authored = []
+    errors.extend(frame_errors(authored))
+    for ordinal, spec in enumerate(authored, start=1):
         states = dict(prior_states)
         states.update(spec.get("node_states", {}))
         owners = dict(prior_owners)

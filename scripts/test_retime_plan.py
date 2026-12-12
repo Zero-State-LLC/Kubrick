@@ -296,3 +296,10 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def test_retime_rejects_ambiguous_clock_and_invalid_joins() -> None:
+    for frame in [{"duration": 0}, {"durationSeconds": -1}, {"duration_seconds": "nan"},
+                  {"join": {"chain_from": "missing"}}, {"frame_id": "frame-001"}, None]:
+        result = retime({"frames": [{}, frame]}, "generic")
+        assert result["status"] == "NOT_COMPUTABLE" and result["code"] == "INVALID_SHOTS"

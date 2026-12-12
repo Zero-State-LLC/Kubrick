@@ -20,8 +20,16 @@ from kubrick.plan.shot_plan import (
     duration_warnings,
     generation_seconds,
     opens_with_exit,
+    validate_joins,
 )
-from kubrick.plan.storyboard import chain_source, frame_id, planned_duration, shot_labels, shot_name
+from kubrick.plan.storyboard import (
+    chain_source,
+    frame_errors,
+    frame_id,
+    planned_duration,
+    shot_labels,
+    shot_name,
+)
 from kubrick.plan.take_select import parse_take_overrides, select_take, unknown_override
 from kubrick.providers.provider_capabilities import capabilities_for
 from kubrick.runtime.io_safety import load_structured, write_structured
@@ -292,6 +300,11 @@ def retime(
     ] if isinstance(raw_frames, Sequence) and not isinstance(raw_frames, (str, bytes)) else []
     if not frames:
         return _closed(name, "NO_FEASIBLE_PLAN", "retime needs at least one frame")
+    if not isinstance(raw_frames, Sequence) or len(frames) != len(raw_frames):
+        return _closed(name, "INVALID_SHOTS", "frames must be a list of objects")
+    errors = frame_errors(frames)
+    if errors:
+        return _closed(name, "INVALID_SHOTS", "; ".join(errors))
     known = set().union(*(shot_labels(frame, i) for i, frame in enumerate(frames, start=1)))
     stray = unknown_override(dict(overrides or {}), known)
     if stray is not None:
@@ -306,7 +319,7 @@ def retime(
         )
     except _Refuse as refused:
         code = "NO_FEASIBLE_PLAN"
-        if refused.message.startswith("TAKE_"):
+        if refused.message.startswith(("TAKE_", "INVALID_SHOTS: ")):
             code = refused.message.split(":", 1)[0]
         return _note(
             missing,
@@ -355,7 +368,14 @@ def _assemble(
     edits: list[dict[str, object]] = []
     generated_clock = 0.0
     clip_index = 0
-    for group in _groups(frames, provider, takes, threshold, overrides):
+    groups = _groups(frames, provider, takes, threshold, overrides)
+    # Reused takes have an existing source clip and need no generation join.
+    active = [frame if take is None else {"frame_id": frame_id(frame, index)}
+              for group in groups for index, frame, take in group]
+    errors = validate_joins(active)
+    if errors:
+        raise _Refuse("INVALID_SHOTS: " + "; ".join(errors))
+    for group in groups:
         if len(group) == 1:
             row, edit, generated = _one_shot(provider, *group[0])
             generation.append(row)
@@ -391,6 +411,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--takes")
     parser.add_argument("--take", action="append", default=None, metavar="SHOT=TAKE_ID")
     parser.add_argument("--output")
+    parser.add_argument("--retry-counts", type=int, nargs=2, metavar=("EXPECTED", "UPPER"),
+                        help="forecast extra attempts per generated clip, without spending")
     parser.add_argument("--accept-clock-delta", action="store_true")
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
@@ -409,6 +431,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         accept_clock_delta=args.accept_clock_delta,
         overrides=overrides,
     )
+    if args.retry_counts and result.get("status") == "PROPOSED":
+        from kubrick.plan.spend_plan import retry_scenarios
+
+        rows = result["generation_plan"]
+        assert isinstance(rows, list)
+        try:
+            result["retry_scenarios"] = retry_scenarios(args.provider, rows, *args.retry_counts)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.output:
         write_structured(args.output, result)
     else:
