@@ -161,6 +161,11 @@ def test_holdout_mechanics():
     assert (s["clean"], s["critical"], s["confirmed"], s["missed"]) == (3, 3, 1, 2)
     assert s["blocked_abstentions"] == 2 and s["clean_blocks"] == 1
     assert result["pilot_result"] == "unvalidated"
+    assert result["by"]["view"]["visible"]["cases"] >= 1
+    with pytest.raises(ValueError, match="unverified prediction"):
+        contradictory = copy.deepcopy(preds)
+        next(r for r in contradictory["results"] if r["status"] == "unverified")["blocks"] = False
+        score(frozen, contradictory)
     with pytest.raises(ValueError, match="project crosses split"):
         bad = copy.deepcopy(data)
         bad["cases"][0]["split"] = "tuning"
@@ -187,6 +192,12 @@ def test_decode_known_pixels_and_runner(tmp_path):
         runner=runner,
     )
     assert full["ffmpeg"]["state"] == "computed" and runner.observation["frames"]
+    # The red to blue cut is at two seconds. The expected cut at one is absent.
+    result = runner([{"kind": "scene_detect", "cuts": [1.0, 2.0],
+                      "threshold": 0.3, "tolerance": 0.1}])
+    assert result["defects"] == [
+        {"defect_code": "missing_scene_cut", "t_start": 1.0, "t_end": 1.0}
+    ]
 
 
 @MEDIA
@@ -316,3 +327,22 @@ def test_bound_receipt_invalidates_when_inputs_change(tmp_path, change):
     else:
         frame["shot_id"] = "later"
     assert not matches(plan, frame, lock)
+
+
+@pytest.mark.parametrize("invalid", [
+    {"duration_seconds": 0}, {"duration": -1}, {"durationSeconds": float("inf")},
+    {"frame_id": "frame-001"}, {"join": {"chain_from": "frame-003"}},
+    {"join": {"chain_from": "frame-001", "at_seconds": -1}},
+])
+def test_invalid_shot_receipt(tmp_path, invalid):
+    plan = yaml.safe_load((AUTH / "storyboard-plan.yaml").read_text())
+    plan["frames"][1].update(invalid)
+    source = tmp_path / "plan.yaml"
+    source.write_text(yaml.safe_dump(plan), encoding="utf-8")
+    dest = tmp_path / "compile"
+    result = compile_scene(AUTH, source, dest)
+    assert result.returncode == 4 and "Traceback" not in result.stderr
+    receipt = json.loads((dest / "compile-receipt.json").read_text(encoding="utf-8"))
+    assert receipt["status"] == "NOT_COMPUTABLE"
+    assert receipt["reason_vector"] == ["INVALID_SHOTS"]
+    assert not (dest / "shot-review.json").exists()

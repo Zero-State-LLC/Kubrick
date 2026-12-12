@@ -12,7 +12,6 @@ falls back to the full frame and says so.
 """
 from __future__ import annotations
 
-import hashlib
 import importlib
 import struct
 import zlib
@@ -58,14 +57,12 @@ class Crop:
 
 
 def file_sha256(path: str | Path) -> str:
-    digest = hashlib.sha256()
+    from kubrick.runtime.runtime_identity import file_digest
+
     try:
-        with open(path, "rb") as handle:
-            for block in iter(lambda: handle.read(1 << 16), b""):
-                digest.update(block)
+        return file_digest(Path(path))
     except OSError as exc:
         raise ImageUnreadable(f"cannot read {path}: {exc}") from exc
-    return digest.hexdigest()
 
 
 def load_rgb(path: str | Path) -> RGBImage:

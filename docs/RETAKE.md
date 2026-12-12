@@ -37,3 +37,12 @@ frames:
 ```
 
 Fixtures: `evals/fixtures/ep01/retake_routes.yaml`.
+
+## Forecast a retry budget
+
+Add `--retry-counts 1 3` to the retime command to compare a first attempt,
+one expected retry and three retries per generated clip. The values are
+assumptions, not measured probabilities. A shared clip is charged once per
+attempt. Reused takes add no generation cost. Missing rates leave the
+forecast unknown. The estimate covers video credits only. Image generation,
+sound and other fees remain outside this subtotal. No call is authorized.

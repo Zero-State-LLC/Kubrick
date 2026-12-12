@@ -129,33 +129,37 @@ def score(frozen, predictions):
             raise ValueError("prediction needs a spend decision and detected lock")
         if p["status"] == "pass" and p["blocks"]:
             raise ValueError("contradictory passing prediction")
+        if p["status"] == "unverified" and not p["blocks"]:
+            raise ValueError("unverified prediction must block")
         answers[p["id"]] = p
     pairs = [(c, answers.get(c["id"], {"status": "unverified", "blocks": True})) for c in cases]
     overall = summary(pairs)
     groups = {}
-    for key in ("project", "lock"):
+    for key in ("project", "lock", "view"):
         buckets = defaultdict(list)
         for c, p in pairs:
-            buckets[c[key]].append((c, p))
+            for label in set(c["views"]) if key == "view" else [c[key]]:
+                buckets[label].append((c, p))
         groups[key] = {k: summary(v) for k, v in sorted(buckets.items())}
         if key == "lock":
             for label, stats in groups[key].items():
                 sufficient = (not manifest["synthetic"] and stats["clean"] >= PILOT["minimum_clean"]
                               and stats["critical"] >= PILOT["minimum_critical"]
-                              and len({c["project"] for c, _ in buckets[label]}) >= 2)
+                              and len({c["project"] for c, _ in buckets[label]})
+                              >= PILOT["minimum_projects"])
                 stats["sample_support"] = "pilot-sized" if sufficient else "unvalidated"
     clean, critical = overall.get("clean", 0), overall.get("critical", 0)
     eligible = (
         not manifest.get("synthetic", False)
         and clean >= PILOT["minimum_clean"]
         and critical >= PILOT["minimum_critical"]
-        and len(groups["project"]) >= 2
+        and len(groups["project"]) >= PILOT["minimum_projects"]
         and VIEWS <= {v for c in cases for v in c["views"]}
     )
     passed = (
         eligible
-        and overall["clean_blocks"] / clean <= 0.10
-        and overall["confirmed"] / critical >= 0.90
+        and overall["clean_blocks"] / clean <= PILOT["maximum_clean_block_rate"]
+        and overall["confirmed"] / critical >= PILOT["minimum_critical_detection_rate"]
     )
     # Resample whole projects. With two projects the range is descriptive only.
     import random

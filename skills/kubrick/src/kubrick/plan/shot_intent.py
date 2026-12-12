@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from kubrick.gates.board_image_plan import on_screen
+from kubrick.gates.hold_scope import frame_view, shot_location
 from kubrick.plan.revision_evidence import (
     ARTIFACTS,
     MEDIA_KEY_VERSION,
@@ -9,6 +11,7 @@ from kubrick.plan.revision_evidence import (
     CarrierIdentities,
     artifact_keys,
 )
+from kubrick.plan.storyboard import chain_source, characters_of
 from kubrick.runtime.runtime_identity import value_digest as fingerprint
 
 
@@ -54,6 +57,11 @@ def compile_review(
         **{name: latent[name] for name in ("continuity_rules", "prohibited_resets")
            if latent.get(name)},
     })
+    continuity = {}
+    costs = packet.get("spend_estimate") or {}
+    prices = {item["shot"]: item["credits"] for item in costs.get("shots", [])
+              if isinstance(item, dict) and isinstance(item.get("shot"), str)
+              and type(item.get("credits")) in (int, float) and item["credits"] >= 0}
     for frame in frames:
         shot = frame["frame_id"]
         provider_shot = public.get(shot, {})
@@ -111,6 +119,20 @@ def compile_review(
             document, [(name, keys.get(name, {})) for name in prior], source, carrier,
             cut_range=cut_ranges.get(shot),
         )
+        merged = {**authored.get(shot, {}), **frame}
+        parents = list(prior)
+        for linked in (source[0] if source else None, chain_source(merged)):
+            if linked and linked in keys and linked not in parents:
+                parents.append(linked)
+        continuity[shot] = {
+            "depends_on": parents,
+            "cast": on_screen(merged, list(characters_of(document))),
+            "location": shot_location(document, merged),
+            "view": frame_view(merged),
+            "wardrobe": merged.get("wardrobe"),
+            "props": list(frame.get("object_states", {})),
+            "regeneration_credits": prices.get(shot) if costs.get("status") == "INFERRED" else None,
+        }
         keys[shot] = current
         shots.append(dict(shot_id=shot, evidence_key=fingerprint(current),
                           artifact_keys=current, artifact_inputs=direct, **facts_for_review))
@@ -123,6 +145,7 @@ def compile_review(
         "graph_id": state["graph_id"],
         "evidence_key_version": VERSION,
         "shots": shots,
+        "continuity": continuity,
         "errors": errors,
         # Compile still produces the full plan. These are proposed follow-up checks.
         "recheck": recheck,

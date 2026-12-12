@@ -64,22 +64,10 @@ def _vlm(document: Mapping[str, object]) -> tuple[list[dict[str, object]], str |
     for item in rows:
         if not isinstance(item, Mapping) or not as_text(item.get("defect_code")):
             return [], "malformed VLM defect"
-        code = as_text(item.get("defect_code"))
-        if code:
-            defect = _defect(code, as_text(item.get("hold_id")) or "vlm")
-            start, end = _float(item.get("t_start")), _float(item.get("t_end"))
-            samples = _times(item.get("failed_samples", []))
-            if (item.get("t_start") is not None or item.get("t_end") is not None
-                    or item.get("failed_samples")):
-                duration = _float(document.get("duration_seconds"))
-                if (start is None or end is None or not 0 <= start <= end
-                        or duration is not None and end > duration or samples is None
-                        or any(t < start or t > end for t in samples)):
-                    return [], "inconsistent VLM defect timing"
-            if start == end == 0 and not samples:
-                start = end = None  # old placeholder with no measured sample
-            defect.update(t_start=start, t_end=end, failed_samples=samples or [])
-            defects.append(defect)
+        defect = _timed_defect(item, document, "vlm")
+        if defect is None:
+            return [], "inconsistent VLM defect timing"
+        defects.append(defect)
     if not defects:
         return [], "vlm fail verdict has no defects"
     return defects, "some VLM holds are unverified" if incomplete else None
@@ -122,6 +110,30 @@ def _times(value: object) -> list[float] | None:
             return None
         found.append(number)
     return found
+
+
+def _timed_defect(
+    item: Mapping[str, object], document: Mapping[str, object], source: str,
+) -> dict[str, object] | None:
+    """Source seconds, before editorial trims. Legacy VLM zero pairs were placeholders."""
+    defect = _defect(as_text(item["defect_code"]), as_text(item.get("hold_id")) or source)
+    samples = _times(item.get("failed_samples", []))
+    if samples is None:
+        return None
+    if item.get("t_start") is None and item.get("t_end") is None and not samples:
+        if source == "vlm":
+            defect["failed_samples"] = []
+        return defect
+    start, end = _float(item.get("t_start")), _float(item.get("t_end"))
+    duration = _float(document.get("duration_seconds"))
+    if (start is None or end is None or duration is None or duration <= 0
+            or not 0 <= start <= end <= duration
+            or any(t < start or t > end for t in samples)):
+        return None
+    if source == "vlm" and start == end == 0 and not samples:
+        start = end = None
+    defect.update(t_start=start, t_end=end, failed_samples=samples)
+    return defect
 
 
 def _timestamps(
@@ -179,7 +191,10 @@ def _ffmpeg(
     for item in raw:
         if not isinstance(item, Mapping) or not as_text(item.get("defect_code")):
             return [], "ffmpeg runner returned a malformed defect", issued
-        defects.append(_defect(as_text(item["defect_code"]), "ffmpeg"))
+        defect = _timed_defect(item, document, "ffmpeg")
+        if defect is None:
+            return [], "inconsistent ffmpeg defect timing", issued
+        defects.append(defect)
     return defects, None, issued
 
 
