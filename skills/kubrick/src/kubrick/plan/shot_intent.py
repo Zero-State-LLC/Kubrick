@@ -59,7 +59,9 @@ def compile_review(
     })
     continuity = {}
     costs = packet.get("spend_estimate") or {}
-    prices = {item["shot"]: item["credits"] for item in costs.get("shots", [])}
+    prices = {item["shot"]: item["credits"] for item in costs.get("shots", [])
+              if isinstance(item, dict) and isinstance(item.get("shot"), str)
+              and type(item.get("credits")) in (int, float) and item["credits"] >= 0}
     for frame in frames:
         shot = frame["frame_id"]
         provider_shot = public.get(shot, {})

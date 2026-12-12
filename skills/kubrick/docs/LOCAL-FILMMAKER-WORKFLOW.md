@@ -107,3 +107,6 @@ on a fresh review of the same evidence. A stale or duplicate decision
 rejects the import. To retain history, also pass the last review as
 `--previous-review`. Prior decisions become stale when upstream evidence
 changes. Nothing is promoted or sent to a provider.
+
+See [production qualification](PRODUCTION-QUALIFICATION.md) for recovery,
+compatibility, offline checks and the pending private pilot.

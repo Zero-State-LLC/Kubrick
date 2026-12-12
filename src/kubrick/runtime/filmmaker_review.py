@@ -285,6 +285,10 @@ def _editor_history(rows, bundle, previous_path, decisions):
     for row in rows:
         entries = row.get("editor_decisions", [])
         row["needs_recheck"] = bool(entries and entries[-1]["status"] == "stale")
+        if row["needs_recheck"]:
+            row["decision"] = "review"
+            if row["issues"]:
+                row["repair_state"] = "held"
     return history
 
 

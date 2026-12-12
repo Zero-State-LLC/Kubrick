@@ -161,6 +161,11 @@ def test_holdout_mechanics():
     assert (s["clean"], s["critical"], s["confirmed"], s["missed"]) == (3, 3, 1, 2)
     assert s["blocked_abstentions"] == 2 and s["clean_blocks"] == 1
     assert result["pilot_result"] == "unvalidated"
+    assert result["by"]["view"]["visible"]["cases"] >= 1
+    with pytest.raises(ValueError, match="unverified prediction"):
+        contradictory = copy.deepcopy(preds)
+        next(r for r in contradictory["results"] if r["status"] == "unverified")["blocks"] = False
+        score(frozen, contradictory)
     with pytest.raises(ValueError, match="project crosses split"):
         bad = copy.deepcopy(data)
         bad["cases"][0]["split"] = "tuning"

@@ -195,7 +195,7 @@ def test_stdio_uses_packaged_routes_and_native_argument_parsers(tmp_path: Path) 
         sys.executable, str(ROOT / "scripts" / "mcp_kubrick_server.py"),
         "--project", str(project),
     ]
-    listed, skill, benchmark, retrieval, out_of_scope, abbreviated = _send_mcp(
+    listed, skill, benchmark, retrieval, out_of_scope, abbreviated, editor = _send_mcp(
         command, tmp_path,
         {"intent": "check", "action": "skill"},
         {"intent": "bundle", "action": "benchmark", "args": [
@@ -204,6 +204,7 @@ def test_stdio_uses_packaged_routes_and_native_argument_parsers(tmp_path: Path) 
         {"intent": "retrieve", "args": ["--brief", "brief.yaml", "--show-routes"]},
         {"intent": "check", "action": "manifest", "args": ["--output=../escape.json"]},
         {"intent": "check", "action": "manifest", "args": ["--outp", "escape.json"]},
+        {"intent": "bundle", "action": "review", "args": ["--decision-file=../escape.json"]},
     )
     schema = listed["result"]["tools"][0]["inputSchema"]
     intent_options = {
@@ -217,5 +218,6 @@ def test_stdio_uses_packaged_routes_and_native_argument_parsers(tmp_path: Path) 
     assert json.loads((project / "frozen.json").read_text(encoding="utf-8"))["freeze_sha256"]
     assert out_of_scope["result"]["structuredContent"]["code"] == "MCP_ARG_POLICY"
     assert abbreviated["result"]["isError"] is True
+    assert editor["result"]["structuredContent"]["code"] == "MCP_ARG_POLICY"
     assert not (tmp_path / "escape.json").exists()
     assert not (project / "escape.json").exists()

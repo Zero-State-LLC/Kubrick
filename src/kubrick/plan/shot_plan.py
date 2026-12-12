@@ -121,7 +121,7 @@ def _join_errors(
         return [f"shot {shot} chain_from is missing"]
     if source not in position:
         return [f"shot {shot} chain_from {source} is an unknown frame"]
-    if source == shot:
+    if position[source] == index:
         return [f"shot {shot} chain_from names the same frame"]
     if position[source] > index:
         return [f"shot {shot} chain_from {source} names a later frame"]

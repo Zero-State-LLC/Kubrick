@@ -1,6 +1,7 @@
 """Fault injection for offline, proposal-only stage recovery."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -138,10 +139,28 @@ def test_portable_compile_review_checkpoint(tmp_path):
         "../review",
     ]
 
+    # Block outbound Python connections in the CLI and its Python child processes.
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    (probe / "sitecustomize.py").write_text(
+        "import sys, pathlib\n"
+        "base = pathlib.Path(__file__).parent\n"
+        "(base / 'loaded').touch()\n"
+        "def audit(event, args):\n"
+        "    if event in ('socket.connect', 'socket.getaddrinfo', 'socket.sendto'):\n"
+        "        (base / 'network-attempt').touch()\n"
+        "        raise RuntimeError('unexpected network operation')\n"
+        "sys.addaudithook(audit)\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(probe), env.get("PYTHONPATH"))))
+
     def invoke(*args):
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts/kubrick.py"), "do", *args],
             cwd=project,
+            env=env,
             text=True,
             capture_output=True,
             timeout=180,
@@ -160,3 +179,5 @@ def test_portable_compile_review_checkpoint(tmp_path):
     invoke(*review[:-1], "../ordinary")
     assert json.loads(before[1]) == json.loads((tmp_path / "ordinary/review.json").read_bytes())
     assert json.loads(before[1])["authority"] == "PROPOSED"
+    assert (probe / "loaded").exists()
+    assert not (probe / "network-attempt").exists()

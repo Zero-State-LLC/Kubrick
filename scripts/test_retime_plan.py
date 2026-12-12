@@ -303,3 +303,9 @@ def test_retime_rejects_ambiguous_clock_and_invalid_joins() -> None:
                   {"join": {"chain_from": "missing"}}, {"frame_id": "frame-001"}, None]:
         result = retime({"frames": [{}, frame]}, "generic")
         assert result["status"] == "NOT_COMPUTABLE" and result["code"] == "INVALID_SHOTS"
+
+
+def test_join_cannot_name_its_own_alias() -> None:
+    frame = {"frame_id": "f1", "shot_id": "01", "join": {"chain_from": "01"}}
+    result = retime({"frames": [frame]}, "generic")
+    assert result["status"] == "NOT_COMPUTABLE" and "same frame" in str(result["message"])
