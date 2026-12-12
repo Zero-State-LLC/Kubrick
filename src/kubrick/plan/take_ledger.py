@@ -269,7 +269,8 @@ def impact(
         return _refused(retake, [stray], stray)
     label = shot_name(frames[index], index + 1)
     source, ambiguous = select_take(
-        _matches(takes, frames[index], index + 1), shot_labels(frames[index], index + 1), label, chosen
+        _matches(takes, frames[index], index + 1),
+        shot_labels(frames[index], index + 1), label, chosen,
     )
     if ambiguous is not None:
         return _refused(label, [ambiguous], ambiguous)

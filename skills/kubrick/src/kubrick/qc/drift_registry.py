@@ -234,7 +234,7 @@ def _missing_reference(
 
 
 def _attached_character_ref(document: Mapping[str, object], frame: Mapping[str, object]) -> bool:
-    from kubrick.prompts.reference_lint import reference_attached
+    from kubrick.plan.reference_scope import reference_attached
 
     for owner, spec in characters_of(document).items():
         raw = spec.get("references")

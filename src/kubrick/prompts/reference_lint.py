@@ -13,7 +13,11 @@ from collections.abc import Mapping, Sequence
 
 from kubrick.gates.hold_scope import frame_view, view_clauses
 from kubrick.plan.brief_constraints import negative_form, string_list
-from kubrick.plan.continuity_locks import wardrobe_lines
+from kubrick.plan.reference_scope import declares_feature as declares_feature
+from kubrick.plan.reference_scope import frame_locks as frame_locks
+from kubrick.plan.reference_scope import normalized_lock
+from kubrick.plan.reference_scope import reference_attached as reference_attached
+from kubrick.plan.reference_scope import wardrobe_lines_for as wardrobe_lines_for
 from kubrick.plan.storyboard import characters_of, frame_field, frame_id, reference_id, warning
 from kubrick.plan.storyboard import screen_mode as screen_mode
 from kubrick.prompts.prompt_text import positive_prompt
@@ -35,56 +39,9 @@ _BLEED = (
 _LOCATION = "edit the location reference, drop the lock, or accept the drift"
 
 
-def _norm(text: str) -> str:
-    return " ".join(text.casefold().split())
-
-
-def _owners(document: Mapping[str, object]) -> dict[str, set[str]]:
-    owned: dict[str, set[str]] = {}
-    for name, spec in characters_of(document).items():
-        for lock in string_list(spec.get("character_locks")):
-            owned.setdefault(_norm(lock), set()).add(name)
-    return owned
-
-
-def _kept_locks(
-    document: Mapping[str, object],
-    cleaned: Sequence[str],
-    present: Sequence[str],
-) -> list[str]:
-    owned = _owners(document)
-    kept: list[str] = []
-    for lock in cleaned:
-        owners = owned.get(_norm(lock), set())
-        if not owners or owners & set(present):
-            kept.append(lock)
-    return kept
-
-
-def frame_locks(
-    document: Mapping[str, object],
-    frame: Mapping[str, object],
-    locks: Sequence[object],
-) -> list[str]:
-    """Identity locks for this frame.
-
-    ``cast: []`` drops them. ``characters: []`` does not, because an absent
-    cast list is the only explicit empty frame.
-    """
-    mode, present = screen_mode(frame)
-    cleaned = [str(item).strip() for item in locks if str(item).strip()]
-    if mode != "cast":
-        if mode == "characters" and present:
-            return _kept_locks(document, cleaned, present)
-        return cleaned
-    if not present:
-        return []
-    return _kept_locks(document, cleaned, present)
-
-
 def _form(text: str) -> str:
     formed = negative_form(text)
-    return _norm(formed if formed is not None else text)
+    return normalized_lock(formed if formed is not None else text)
 
 
 def identity_inputs(
@@ -146,30 +103,6 @@ def merged_counts(document: Mapping[str, object], frame: Mapping[str, object]) -
 
 def _count_lines(document: Mapping[str, object], frame: Mapping[str, object]) -> list[str]:
     return [count_phrase(name, count) for name, count in merged_counts(document, frame).items()]
-
-
-def _ref_ids(ref: Mapping[str, object]) -> set[str]:
-    found: set[str] = set()
-    for key in ("path", "mediaObjectId"):
-        value = ref.get(key)
-        if isinstance(value, str) and value.strip():
-            found.add(value.strip())
-    return found
-
-
-def reference_attached(
-    frame: Mapping[str, object],
-    ref: Mapping[str, object],
-    owner: str,
-) -> bool:
-    """Listed on the frame, or implicit when the frame names no references."""
-    images = frame_field(frame, "reference_images")
-    if isinstance(images, Sequence) and not isinstance(images, (str, bytes)):
-        names = {str(item).strip() for item in images if str(item).strip()}
-        if names:
-            return bool(_ref_ids(ref) & names)
-    _mode, present = screen_mode(frame)
-    return owner in present
 
 
 def _character_refs(spec: Mapping[str, object]) -> list[Mapping[str, object]]:
@@ -253,15 +186,6 @@ def bleed_warnings(
     return found
 
 
-def declares_feature(declares: Sequence[str], feature: str) -> bool:
-    folded = feature.casefold().strip()
-    for item in declares:
-        words = item.casefold().replace("-", " ").split()
-        if folded == item.casefold().strip() or folded in words:
-            return True
-    return False
-
-
 def _count_declare(text: str) -> tuple[str, int] | None:
     match = _COUNT_X.match(text.strip())
     if match is not None:
@@ -294,7 +218,7 @@ def _location_refs(location: Mapping[str, object]) -> list[Mapping[str, object]]
 def _feature_hit(declare: str, locks: Sequence[str]) -> str | None:
     for lock in locks:
         match = _NO_LOCK.match(lock.strip())
-        if match is not None and _norm(match.group(1)) == _norm(declare):
+        if match is not None and normalized_lock(match.group(1)) == normalized_lock(declare):
             return lock
     return None
 
@@ -347,17 +271,6 @@ def location_warnings(document: Mapping[str, object]) -> list[dict[str, str | No
     return found
 
 
-def wardrobe_lines_for(document: Mapping[str, object], frame: Mapping[str, object]) -> list[str]:
-    mode, present = screen_mode(frame)
-    if mode == "cast" and not present:
-        return []
-    if mode != "cast":
-        return wardrobe_lines(document, frame)
-    limited = dict(frame)
-    limited["characters"] = present
-    return wardrobe_lines(document, limited)
-
-
 def prompt_lines(
     document: Mapping[str, object],
     frame: Mapping[str, object],
@@ -396,7 +309,7 @@ def extra_warnings(
 ) -> list[dict[str, str | None]]:
     """Bleed, location, start-frame, and negative-only warnings."""
     from kubrick.gates.start_frame_gate import start_warnings
-    from kubrick.plan.lock_carriers import negative_only_warnings
+    from kubrick.plan.lock_evidence import negative_only_warnings
 
     return [
         *bleed_warnings(document, frames),

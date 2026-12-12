@@ -11,7 +11,7 @@ import json
 import sys
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.lock_carriers import carrier_for
+from kubrick.plan.lock_evidence import carrier_for
 from kubrick.plan.storyboard import frame_id
 from kubrick.qc.vision_observe import score_take
 from kubrick.runtime.io_safety import write_text_bounded

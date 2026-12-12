@@ -74,3 +74,15 @@ capabilities for short beats. Retiming still rejects string overrides.
 This removes dependencies on prompt compilation for these decisions.
 Focused verification passed 45 tests and 18 follow-up checks, including the
 500-line gate after moving threshold resolution out of the capability table.
+
+### ADR 5. Separate lock evaluation from prompt compilation
+
+Two tests reproduced a process-wide recursion guard suppressing a second
+request and a warning calling the renderer. A context-local guard would
+still compile prompts twice. Instead, only the public lock table compiles.
+Carrier rows use adapter text when supplied. A positive line can be missing
+or verified, but neither case is negative-only. Warnings therefore need
+no generated text. Both paths share reference scope and evidence ordering.
+The two regressions now pass, along with 50 focused lock and board tests.
+The static graph now has only two reciprocal type-only pairs. Two long
+lines from earlier migrations were wrapped after the lint ratchet flagged them.
