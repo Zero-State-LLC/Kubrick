@@ -179,7 +179,9 @@ reducer does not take it.
   equal to `true_peak_dbtp_max`. Clipping is true peak greater than or equal
   to 0, or `clipping_samples` greater than 0, and only when
   `clipping_forbidden` is true. Sample rate must match exactly. A silence span
-  longer than `max_silence_seconds` is `SILENCE_ANOMALY`. Duration drift uses
+  longer than `max_silence_seconds` is `SILENCE_ANOMALY`. An omitted
+  `silence_spans` key is `MEASUREMENT_MISSING`. An explicit empty list is an
+  observed stretch with no silence. Duration drift uses
   the video stream duration when the probe observed one, otherwise
   `shot_duration_seconds`.
 - Cue continuity reads `beats`, or `frames` when `beats` is absent. Both keys

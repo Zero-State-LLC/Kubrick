@@ -190,6 +190,22 @@ def test_shot_clock_is_the_fallback_without_a_video_stream() -> None:
     assert _codes(drifted) == ["AV_DURATION_DRIFT"]
 
 
+def test_omitted_silence_spans_are_not_an_empty_observation() -> None:
+    omitted = score_audio_take(
+        {"shot_id": "s", "max_silence_seconds": 0.5},
+        {},
+        lifecycle="QC_RUNNING",
+    )
+    assert omitted["code"] == "MEASUREMENT_MISSING"
+    assert "silence_spans" in str(omitted["message"])
+    quiet = score_audio_take(
+        contract(),
+        measurements(silence_spans=[]),
+        lifecycle="QC_RUNNING",
+    )
+    assert quiet["code"] == "PASSED"
+
+
 def test_missing_measurement_is_not_a_pass() -> None:
     report = score_audio_take(
         contract(),
@@ -335,10 +351,10 @@ def test_file_over_512_mib_fails_closed_before_a_probe(
     source.write_bytes(b"not-read")
     original = Path.stat
 
-    def oversized(self: Path, *args: object, **kwargs: object) -> object:
+    def oversized(self: Path, *, follow_symlinks: bool = True) -> object:
         if self == source:
             return type("Stat", (), {"st_mode": stat.S_IFREG, "st_size": (512 << 20) + 1})()
-        return original(self, *args, **kwargs)
+        return original(self, follow_symlinks=follow_symlinks)
 
     def refuse_probe(*_args: object, **_kwargs: object) -> object:
         raise AssertionError("probe ran")

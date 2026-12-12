@@ -229,6 +229,15 @@ def test_malformed_documents_fail_closed() -> None:
         beat("b1", [cue("theme", "music_bed", "ducked", clearance={"duck_db": "loud"})]),
     ]))
     assert bad_duck["status"] == "NOT_COMPUTABLE"
+    listed = validate_audio_cues(board([
+        beat("b1", [{"cue_id": "c", "kind": [], "state": "playing"}]),
+    ]))
+    assert listed["status"] == "NOT_COMPUTABLE"
+    assert listed["errors"][0]["code"] == "CONTRACT_INVALID"
+    changed = validate_audio_cues(board([
+        beat("b1", [cue("rain", "ambience", declared_change=["start"])]),
+    ]))
+    assert changed["status"] == "NOT_COMPUTABLE"
 
 
 def test_frames_alias_matches_the_storyboard_carrier() -> None:

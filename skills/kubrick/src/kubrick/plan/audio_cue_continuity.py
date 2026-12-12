@@ -85,12 +85,14 @@ def _parse_cue(raw: object, beat_id: str) -> tuple[_Cue | None, dict[str, object
     cue_id = _text(row.get("cue_id"))
     kind = row.get("kind")
     state = row.get("state")
-    if cue_id is None or kind not in _KINDS or state not in _CUE_STATES:
+    kind_ok = isinstance(kind, str) and kind in _KINDS
+    state_ok = isinstance(state, str) and state in _CUE_STATES
+    if cue_id is None or not kind_ok or not state_ok:
         return None, _error(
             "CONTRACT_INVALID", "audio cue id, kind, or state is not usable", beat_id, cue_id,
         )
     change = row.get("declared_change")
-    if change is not None and change not in _CHANGES:
+    if change is not None and (not isinstance(change, str) or change not in _CHANGES):
         return None, _error("CONTRACT_INVALID", "declared audio change is unknown", beat_id, cue_id)
     declared = change if isinstance(change, str) else None
     raw_persist = row.get("persist")

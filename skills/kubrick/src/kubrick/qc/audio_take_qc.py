@@ -138,7 +138,9 @@ def _judge(
             return None, "sample_rate_hz"
     spans = None
     if "silence" in checks:
-        spans = _spans(found.get("silence_spans", []))
+        if "silence_spans" not in found:
+            return None, "silence_spans"
+        spans = _spans(found.get("silence_spans"))
         if spans is None:
             return None, "silence_spans"
     audio_duration = reference = None
