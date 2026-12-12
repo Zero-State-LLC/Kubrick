@@ -21,7 +21,7 @@ from kubrick.prompts.prompt_text import (  # noqa: E402
     node_state_constraints,
     render_frame_prompt,
 )
-from kubrick.runtime.structured_io import write_yaml as save  # noqa: E402
+from kubrick.runtime.io_safety import write_text_bounded  # noqa: E402
 
 
 def load(path: str) -> dict:
@@ -38,6 +38,10 @@ def json_or_yaml(path: Path) -> dict:
     else:
         data = yaml.safe_load(text) or {}
     return data if isinstance(data, dict) else {}
+
+
+def save(path: str, data: dict) -> None:
+    write_text_bounded(path, yaml.safe_dump(data, sort_keys=False))
 
 
 def _copied_list(value: object) -> list[object]:

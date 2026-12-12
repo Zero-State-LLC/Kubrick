@@ -138,14 +138,14 @@ covered these caller migrations and the Ruff ratchet showed no increases.
 ### ADR 11. Centralize record timestamps and command serialization
 
 All identical ISO UTC record timestamps use runtime.provenance. Keep
-filename stamps and custom date formats local. Graph writers share
-bounded YAML output in structured_io, with separate file-only and
-echoing entry points. Five mapping wrappers now use one command loader. A direct alias to
+filename stamps and custom date formats local. Graph writers call write_text_bounded directly, preserving separate
+file-only and echoing entry points. Five mapping wrappers now use one command loader. A direct alias to
 load_mapping changed nested field types and failed mypy in all five callers.
 The command boundary preserves dynamic fields and the stricter loader
 continues to expose object values. The unchanged mypy ratchet passed. The registry re-exports receipt_dir.
 Twenty checks passed for command output, adapters and bounded writes.
 The public definition scan covered all 158 original modules.
+
 ## Change guide and remaining work
 
 | Change | Start here | Keep separate |
@@ -182,9 +182,9 @@ The public definition scan covered all 158 original modules.
 
 A single test setup selects the checkout. The production graph started
 with 400 runtime edges and four cyclic groups involving 24 modules. It
-now has 441 edges and no runtime cycles. More direct edges are expected
+now has no runtime cycles. More direct edges are expected
 because consumers import the rule owner instead of an orchestration module.
-Matching top-level function bodies fell from 26 groups to two. Adapter
+Matching top-level function bodies fell from 26 groups to four. Adapter
 load and compiler read preserve separate typed APIs around load_structured.
 Compiler and visual QA run commands each use their own module ROOT. A
 shared subprocess abstraction would add a dependency for one standard
@@ -193,3 +193,11 @@ library call without removing a decision from either caller.
 The 56-output planning comparison and 96-receipt comparison supplement
 the tests. Independent checks compare the original tree with the candidate.
 No third-party review or remote approval is implied.
+
+### ADR 13. Preserve the bounded writer audit at each command
+
+The full audit rejected indirect file writes and a dynamic YAML import.
+Restore direct write_text_bounded calls and the static dependency import.
+Leave the audit and manifest unchanged. The remaining two pairs of YAML
+writer bodies have direct call-site requirements. The two audit failures
+and both serialization tests passed after this correction.

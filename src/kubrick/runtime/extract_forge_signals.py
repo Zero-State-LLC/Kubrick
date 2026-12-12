@@ -17,7 +17,7 @@ try:
 except ImportError:
     raise SystemExit("pyyaml required")
 
-from kubrick.runtime.structured_io import emit_yaml as dump  # noqa: E402
+from kubrick.runtime.io_safety import write_text_bounded  # noqa: E402
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -27,6 +27,13 @@ def load(path: Path) -> dict[str, Any]:
     if path.suffix == ".json":
         return json.loads(text) or {}
     return yaml.safe_load(text) or {}
+
+
+def dump(data: dict[str, Any], path: Path | None) -> None:
+    text = yaml.safe_dump(data, sort_keys=False)
+    if path:
+        write_text_bounded(path, text)
+    print(text)
 
 
 def as_list(value: Any) -> list[Any]:
