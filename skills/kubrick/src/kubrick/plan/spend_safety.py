@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from kubrick.runtime.value_coerce import as_number as _number
+
 TIMEOUT_CODE = -32001
 POLL_SECONDS = 360
 BILLED_CREDITS: dict[int, int] = {4: 62, 5: 77, 6: 93}
@@ -60,12 +62,6 @@ def quote_unavailable(seconds: object) -> dict[str, object]:
         "source": "billed_rate_table",
         "estimate_available": False,
     }
-
-
-def _number(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
 
 
 def _whole(value: float) -> int | float:

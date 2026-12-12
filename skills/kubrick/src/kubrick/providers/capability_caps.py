@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from kubrick.plan.continuity_locks import warning
+from kubrick.plan.storyboard import warning
 from kubrick.providers.provider_capabilities import (
     _ordered,
     _resolved_model,

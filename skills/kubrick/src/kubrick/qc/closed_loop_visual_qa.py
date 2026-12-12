@@ -22,13 +22,7 @@ except ImportError:
     raise SystemExit("pyyaml required")
 
 from kubrick.runtime.io_safety import write_text_bounded
-from kubrick.runtime.structured_io import load_mapping
-
-
-def load(path: Path) -> dict[str, Any]:
-    """Shared loader; keeps the legacy Any-typed contract for this module."""
-    return load_mapping(path)
-
+from kubrick.runtime.structured_io import load_command_mapping as load
 
 ROOT = SKILL_ROOT
 PY = sys.executable

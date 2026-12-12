@@ -11,6 +11,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 
 from kubrick.qc.vision_observe import sample_times, score_take
+from kubrick.runtime.value_coerce import as_mapping, as_text
 
 Runner = Callable[[Sequence[Mapping[str, object]]], Mapping[str, object]]
 _IDENTITY = 0.85
@@ -26,12 +27,6 @@ def _float(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _mapping(value: object) -> Mapping[str, object] | None:
-    if isinstance(value, Mapping):
-        return value
-    return None
-
-
 def _defect(code: str, hold_id: str) -> dict[str, object]:
     return {"hold_id": hold_id, "score": 2, "defect_code": code, "t_start": None, "t_end": None}
 
@@ -39,7 +34,7 @@ def _defect(code: str, hold_id: str) -> dict[str, object]:
 def ffmpeg_opted_in(document: Mapping[str, object]) -> bool:
     if document.get("ffmpeg") is True:
         return True
-    opt = _mapping(document.get("opt_in"))
+    opt = as_mapping(document.get("opt_in"))
     return opt is not None and opt.get("ffmpeg") is True
 
 
@@ -47,14 +42,14 @@ def _vlm(document: Mapping[str, object]) -> tuple[list[dict[str, object]], str |
     raw = document.get("vlm")
     if raw is None:
         return [], None
-    verdict = _mapping(raw)
+    verdict = as_mapping(raw)
     if verdict is None:
         return [], "vlm verdict must be an object"
     live = verdict.get("live") is True
-    named = bool(_text(verdict.get("provider")) or _text(verdict.get("endpoint")))
+    named = bool(as_text(verdict.get("provider")) or as_text(verdict.get("endpoint")))
     if live or named:
         return [], "VLM calls are not run; supply a fixture verdict"
-    status = _text(verdict.get("status")).casefold()
+    status = as_text(verdict.get("status")).casefold()
     incomplete = status == "not_computable"
     if not status or (incomplete and not verdict.get("defects")):
         return [], "vlm fixture verdict is not computable"
@@ -67,11 +62,11 @@ def _vlm(document: Mapping[str, object]) -> tuple[list[dict[str, object]], str |
     if not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)):
         return [], "vlm fail verdict has no defects"
     for item in rows:
-        if not isinstance(item, Mapping) or not _text(item.get("defect_code")):
+        if not isinstance(item, Mapping) or not as_text(item.get("defect_code")):
             return [], "malformed VLM defect"
-        code = _text(item.get("defect_code"))
+        code = as_text(item.get("defect_code"))
         if code:
-            defect = _defect(code, _text(item.get("hold_id")) or "vlm")
+            defect = _defect(code, as_text(item.get("hold_id")) or "vlm")
             start, end = _float(item.get("t_start")), _float(item.get("t_end"))
             samples = _times(item.get("failed_samples", []))
             if (item.get("t_start") is not None or item.get("t_end") is not None
@@ -90,17 +85,11 @@ def _vlm(document: Mapping[str, object]) -> tuple[list[dict[str, object]], str |
     return defects, "some VLM holds are unverified" if incomplete else None
 
 
-def _text(value: object) -> str:
-    if isinstance(value, str):
-        return value.strip()
-    return ""
-
-
 def _identity(document: Mapping[str, object]) -> tuple[list[dict[str, object]], str | None]:
     raw = document.get("identity")
     if raw is None:
         return [], None
-    found = _mapping(raw)
+    found = as_mapping(raw)
     if found is None:
         return [], "identity similarity must be an object"
     similarity = _float(found.get("similarity"))
@@ -162,8 +151,8 @@ def _ffmpeg(
         return [], message, []
     from kubrick.qc.video_cut_qa import cut_qa
 
-    plan = _mapping(document.get("plan")) or {"final_clock": document.get("duration_seconds")}
-    final = _text(document.get("final")) or "final.mp4"
+    plan = as_mapping(document.get("plan")) or {"final_clock": document.get("duration_seconds")}
+    final = as_text(document.get("final")) or "final.mp4"
     commands = cut_qa(document, plan, final, 0.3, 0.1)
     rows = commands.get("commands")
     payload = rows if isinstance(rows, list) else []
@@ -178,7 +167,7 @@ def _ffmpeg(
         return [], "ffmpeg runner returned a non-object", issued
     status = result.get("status")
     if status == "NOT_COMPUTABLE":
-        return [], _text(result.get("message")) or "ffmpeg runner is not computable", issued
+        return [], as_text(result.get("message")) or "ffmpeg runner is not computable", issued
     if status not in ("PROPOSED", "pass", "fail") or set(result) - {"status", "defects", "message"}:
         return [], "ffmpeg runner returned an unknown result", issued
     raw = result.get("defects")
@@ -188,9 +177,9 @@ def _ffmpeg(
         return [], "ffmpeg runner status contradicts its defects", issued
     defects = []
     for item in raw:
-        if not isinstance(item, Mapping) or not _text(item.get("defect_code")):
+        if not isinstance(item, Mapping) or not as_text(item.get("defect_code")):
             return [], "ffmpeg runner returned a malformed defect", issued
-        defects.append(_defect(_text(item["defect_code"]), "ffmpeg"))
+        defects.append(_defect(as_text(item["defect_code"]), "ffmpeg"))
     return defects, None, issued
 
 

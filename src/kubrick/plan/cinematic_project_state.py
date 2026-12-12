@@ -7,30 +7,15 @@ replace Continuity Forge authority.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import re
-from datetime import datetime, timezone
 from typing import Any
 
-from kubrick.runtime.provenance import provenance_bucket
+from kubrick.runtime.provenance import provenance_bucket, utc_timestamp
+from kubrick.runtime.runtime_identity import REVISION_RE as REVISION_RE
+from kubrick.runtime.runtime_identity import revision_digest as _digest
+from kubrick.runtime.runtime_identity import revision_from_text
 
 SCHEMA_VERSION = "0.16.0"
-REVISION_RE = re.compile(r"Revision:\s*`([^`]+)`")
-
-
-def _digest(payload: Any) -> str:
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
-
-
-def _revision_from_text(text: str | None, prefix: str) -> str | None:
-    if not text:
-        return None
-    match = REVISION_RE.search(text)
-    if match:
-        return match.group(1)
-    return f"{prefix}-{_digest(text[:2000])}"
 
 
 def build_cinematic_project_state(
@@ -41,8 +26,8 @@ def build_cinematic_project_state(
     brief: str | None = None,
 ) -> dict[str, Any]:
     """Compile a cinematic-project-state artifact from available evidence."""
-    design_rev = _revision_from_text(design_text, "r")
-    script_rev = _revision_from_text(script_text, "s")
+    design_rev = revision_from_text(design_text, "r")
+    script_rev = revision_from_text(script_text, "s")
     blob = "\n".join(x for x in (brief, design_text, script_text) if x)
     dramatic = ""
     for line in blob.splitlines():
@@ -81,7 +66,7 @@ def build_cinematic_project_state(
         ],
         "not_computable": [] if dramatic else ["dramatic_pressure"],
         "authority": "PROPOSED",
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": utc_timestamp(),
         "provenance": provenance_bucket(
             observed=[k for k, v in {"brief": brief, "design": design_text, "script": script_text}.items() if v]
         ),

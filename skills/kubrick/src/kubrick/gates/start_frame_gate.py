@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import frame_field, frame_id, warning
+from kubrick.plan.storyboard import chain_source, frame_field, frame_id, shot_name, warning
 from kubrick.runtime.value_coerce import as_number as _number
 
 _MISSING = (
@@ -22,13 +22,6 @@ _UNVERIFIED = "confirm the still matches the saved timestamp before spend"
 
 def format_seconds(value: float) -> str:
     return f"{value:.3f}".rstrip("0").rstrip(".")
-
-
-def _label(frame: Mapping[str, object], index: int) -> str:
-    raw = frame_field(frame, "shot_id")
-    if isinstance(raw, str) and raw.strip():
-        return raw.strip()
-    return frame_id(frame, index)
 
 
 def grab(frame: Mapping[str, object]) -> tuple[float, str]:
@@ -67,14 +60,13 @@ def start_warnings(
     """Keyframe chained shots only. Other providers stay silent."""
     if provider.strip().casefold() != "keyframe":
         return []
-    from kubrick.plan.shot_plan import chain_source
 
     found: list[dict[str, str | None]] = []
     for index, frame in enumerate(frames, start=1):
         if chain_source(frame) is None:
             continue
         shot = frame_id(frame, index)
-        label = _label(frame, index)
+        label = shot_name(frame, index)
         asset = _asset(frame)
         if asset is None:
             at, source = grab(frame)

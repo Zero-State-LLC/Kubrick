@@ -10,12 +10,7 @@ try:
     import yaml
 except ImportError:
     raise SystemExit("pyyaml required")
-from kubrick.runtime.structured_io import load_mapping
-
-
-def load(path):
-    """Shared loader; untyped legacy callers keep their contract."""
-    return load_mapping(path)
+from kubrick.runtime.structured_io import load_command_mapping as load
 
 
 def main():

@@ -5,14 +5,15 @@ Split from surface_compilers.py (#72); public names are re-exported there.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import re
-from datetime import datetime, timezone
 from typing import Any
 
 from kubrick.paths import SKILL_ROOT
 from kubrick.runtime.provenance import provenance_bucket
+from kubrick.runtime.provenance import utc_timestamp as _now
+from kubrick.runtime.runtime_identity import REVISION_RE as REVISION_RE
+from kubrick.runtime.runtime_identity import revision_digest as _digest
+from kubrick.runtime.runtime_identity import revision_from_text as _design_revision
 
 DESIGN_SECTIONS: list[tuple[str, str]] = [
     ("document-status", "Document status and authority"),
@@ -47,23 +48,6 @@ SECTION_RE = re.compile(
     re.MULTILINE,
 )
 
-REVISION_RE = re.compile(r"Revision:\s*`([^`]+)`")
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-def _digest(payload: Any) -> str:
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
-
-def _design_revision(design_text: str | None) -> str | None:
-    if not design_text:
-        return None
-    match = REVISION_RE.search(design_text)
-    if match:
-        return match.group(1)
-    # Fallback stable digest of design body for linkage when header missing.
-    return f"r-{_digest(design_text[:2000])}"
 
 def _attach_design_revision(meta: dict[str, Any], design_text: str | None) -> dict[str, Any]:
     rev = _design_revision(design_text)

@@ -93,7 +93,7 @@ _QUOTED_TEXT_RE = re.compile(r'["\u201c\u201d][^"\u201c\u201d]{3,}["\u201c\u201d
 _JOINED_TOKEN_RE = re.compile(r"\b(?:[A-Za-z]+[-_]){2,}[A-Za-z]+\b")
 
 
-def _finding(code: str, message: str, suggestion: str = "") -> dict[str, str]:
+def finding(code: str, message: str, suggestion: str = "") -> dict[str, str]:
     """Build one finding dict in the shared prompt lint shape."""
     return {"code": code, "message": f"{code}: {message}", "suggestion": suggestion}
 
@@ -102,7 +102,7 @@ def _check_end_card_space(text: str) -> dict[str, str] | None:
     """Flag prompts that reserve empty space for an end card, title or text."""
     if not _END_CARD_SPACE_RE.search(text):
         return None
-    return _finding(
+    return finding(
         "END_CARD_SPACE",
         "generators draw a literal blank panel",
         "describe the real background (wall, sky, table) and add end cards, titles "
@@ -121,7 +121,7 @@ def _check_prop_lettering(text: str) -> dict[str, str] | None:
             props[-1] = (props[-1][0], True)
     for name, locked in props:
         if not locked:
-            return _finding(
+            return finding(
                 "PROP_LETTERING_UNLOCKED",
                 f"the prop '{name}' is named without an unbranded lock phrase, so the "
                 "generator may print lettering on it",
@@ -142,7 +142,7 @@ def _check_ui_outside_screen(text: str) -> dict[str, str] | None:
         if _UI_UNAMBIGUOUS_RE.search(sentence) or (
             _SCREEN_RE.search(sentence) and _SCREEN_CUE_RE.search(sentence)
         ):
-            return _finding(
+            return finding(
                 "UI_OUTSIDE_SCREEN",
                 "an on-screen UI element is named without a phrase that keeps it "
                 "inside the device screen",
@@ -181,7 +181,7 @@ def _check_action_not_completed(
 
     if source.strip() and _COMPLETION_RE.search(source):
         return None
-    return _finding(
+    return finding(
         "ACTION_NOT_COMPLETED",
         "the shot shows people or hands but names no action verb the hands complete",
         "name the action as a verb the hands complete inside the shot "
@@ -199,7 +199,7 @@ def _check_handwritten_text(text: str) -> dict[str, str] | None:
             or _CAPS_TOKEN_RE.search(window)
             or _WORD_SPEC_RE.search(window)
         ):
-            return _finding(
+            return finding(
                 "HANDWRITTEN_TEXT_IN_PROMPT",
                 "the prompt asks the generator to render specific legible written text",
                 "video models garble handwriting: render the exact text as a post overlay "

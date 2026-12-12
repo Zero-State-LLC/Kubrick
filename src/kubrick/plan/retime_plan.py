@@ -16,14 +16,12 @@ import argparse
 import sys
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import frame_field, frame_id
 from kubrick.plan.shot_plan import (
-    chain_source,
     duration_warnings,
     generation_seconds,
     opens_with_exit,
-    planned_duration,
 )
+from kubrick.plan.storyboard import chain_source, frame_id, planned_duration, shot_labels, shot_name
 from kubrick.plan.take_select import parse_take_overrides, select_take, unknown_override
 from kubrick.providers.provider_capabilities import capabilities_for
 from kubrick.runtime.io_safety import load_structured, write_structured
@@ -36,21 +34,6 @@ def _threshold(provider: str, document: Mapping[str, object]) -> float:
         return override
     parsed = _number(capabilities_for(provider).get("short_beat_threshold_seconds"))
     return 2.0 if parsed is None else parsed
-
-
-def _labels(frame: Mapping[str, object], index: int) -> set[str]:
-    labels = {frame_id(frame, index)}
-    raw = frame_field(frame, "shot_id")
-    if isinstance(raw, str) and raw.strip():
-        labels.add(raw.strip())
-    return labels
-
-
-def _shot_name(frame: Mapping[str, object], index: int) -> str:
-    raw = frame_field(frame, "shot_id")
-    if isinstance(raw, str) and raw.strip():
-        return raw.strip()
-    return frame_id(frame, index)
 
 
 def _usable(take: Mapping[str, object], planned: float) -> bool:
@@ -70,7 +53,7 @@ def _take_for(
     planned: float,
     overrides: Mapping[str, str],
 ) -> Mapping[str, object] | None:
-    labels = _labels(frame, index)
+    labels = shot_labels(frame, index)
     matches = [
         take for take in takes
         if isinstance(take.get("shot"), str) and str(take.get("shot")).strip() in labels
@@ -182,7 +165,7 @@ def _one_shot(
     take: Mapping[str, object] | None,
 ) -> tuple[dict[str, object], dict[str, object], float]:
     planned = planned_duration(frame)
-    shot = _shot_name(frame, index)
+    shot = shot_name(frame, index)
     frame_key = frame_id(frame, index)
     if take is not None:
         trim = take.get("trim")
@@ -237,7 +220,7 @@ def _shared(
     for index, frame, _take in members:
         planned = planned_duration(frame)
         end = round(cursor + planned, 4)
-        shot = _shot_name(frame, index)
+        shot = shot_name(frame, index)
         rows.append(_entry(
             shot,
             frame_id(frame, index),
@@ -309,7 +292,7 @@ def retime(
     ] if isinstance(raw_frames, Sequence) and not isinstance(raw_frames, (str, bytes)) else []
     if not frames:
         return _closed(name, "NO_FEASIBLE_PLAN", "retime needs at least one frame")
-    known = set().union(*(_labels(frame, i) for i, frame in enumerate(frames, start=1)))
+    known = set().union(*(shot_labels(frame, i) for i, frame in enumerate(frames, start=1)))
     stray = unknown_override(dict(overrides or {}), known)
     if stray is not None:
         return _closed(name, "TAKE_NOT_FOUND", str(stray.get("message")))

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from kubrick.plan.brief_constraints import collect_character_locks, packet_locks
+from kubrick.runtime.value_coerce import as_float
 
 FRAME_KEYS = (
     "join",
@@ -104,7 +105,6 @@ def planning_frame_fields(spec: Mapping[str, object]) -> dict[str, object]:
         for key in FRAME_KEYS
         if key != "camera" and key in spec and spec.get(key) is not None
     }
-    from kubrick.prompts.film_grammar import carried_camera
 
     camera = carried_camera(spec.get("camera"))
     if camera:
@@ -172,3 +172,39 @@ def document_from_sources(
     if "short_beat_threshold_seconds" not in doc and threshold is not None:
         doc["short_beat_threshold_seconds"] = threshold
     return doc
+
+
+def _text_value(value: object) -> str | list[str] | None:
+    if isinstance(value, str):
+        text = value.strip()
+        return text or None
+    if isinstance(value, list):
+        items = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+        if items and len(items) == len(value):
+            return items
+    return None
+
+
+def lens_number(value: object) -> int | float | None:
+    parsed = as_float(value)
+    if parsed is None or parsed <= 0:
+        return None
+    return int(parsed) if float(parsed).is_integer() else float(parsed)
+
+
+def carried_camera(value: object) -> dict[str, object] | None:
+    """Camera object safe for the storyboard schema. Unknown subkeys are omitted."""
+    if not isinstance(value, Mapping):
+        return None
+    kept: dict[str, object] = {}
+    for key in ("size", "angle", "move", "focus"):
+        if key not in value or value.get(key) is None:
+            continue
+        text = _text_value(value.get(key))
+        if text is not None:
+            kept[key] = text
+    if "lens_mm" in value and value.get("lens_mm") is not None:
+        millimetres = lens_number(value.get("lens_mm"))
+        if millimetres is not None:
+            kept["lens_mm"] = millimetres
+    return kept or None

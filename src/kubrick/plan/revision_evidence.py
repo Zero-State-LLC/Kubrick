@@ -3,7 +3,8 @@
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from kubrick.gates.board_image_plan import characters_of, identity_views, on_screen
+from kubrick.gates.board_image_plan import identity_views, on_screen
+from kubrick.plan.storyboard import characters_of
 from kubrick.qc.board_pixels import file_sha256
 from kubrick.runtime.io_safety import resolve_bounded_path
 from kubrick.runtime.runtime_identity import value_digest

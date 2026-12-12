@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.gates.hold_scope import prompt_hold_texts, scoped_lock_lines
+from kubrick.gates.hold_scope import frame_for_hold, prompt_hold_texts, scoped_lock_lines
 from kubrick.gates.jev_holds import hold_list
 
 
@@ -12,7 +12,6 @@ def lint_warnings(
     prompts: Sequence[Mapping[str, object]],
 ) -> list[dict[str, str]]:
     """Collect non-blocking guardrail findings for the compiled prompts."""
-    from kubrick.gates.jev_gate import _frame_for
     from kubrick.plan.lock_positive_lines import lock_negative_lines
     from kubrick.prompts.prompt_guardrails import GUARDRAIL_CODES
     from kubrick.prompts.prompt_lint import BLOCKING, lint_text
@@ -26,7 +25,7 @@ def lint_warnings(
         text = prompt.get("prompt")
         if not isinstance(text, str):
             continue
-        frame = _frame_for(document, prompt.get("shot"))
+        frame = frame_for_hold(document, prompt.get("shot"))
         declared = lock_negative_lines(document, frame) if frame else []
         locks: Sequence[str] = ()
         holds: Sequence[str] = ()

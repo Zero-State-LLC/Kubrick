@@ -9,9 +9,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from kubrick.runtime.provenance import utc_timestamp as now
 
 try:
     import yaml
@@ -36,10 +37,6 @@ def dump(data: dict[str, Any], path: Path | None = None) -> None:
         write_text_bounded(path, text)
     else:
         print(text)
-
-
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def init(project_id: str) -> dict[str, Any]:

@@ -10,17 +10,16 @@ from pathlib import Path
 
 from kubrick.paths import SKILL_ROOT
 from kubrick.plan.brief_constraints import frame_parameters
-from kubrick.plan.continuity_locks import (
-    frame_field,
-    frame_id,
-    prop_assignments,
-    reference_warnings,
-    render_with_locks,
-    warning,
-)
+from kubrick.plan.continuity_locks import prop_assignments, reference_warnings, render_with_locks
+from kubrick.plan.plan_cues import technique_matches as _technique_matches
 from kubrick.plan.planning_fields import planning_frame_fields
+from kubrick.plan.storyboard import chain_source as chain_source
+from kubrick.plan.storyboard import frame_field, frame_id, warning
+from kubrick.plan.storyboard import planned_duration as planned_duration
 from kubrick.prompts.reference_lint import extra_warnings, prompt_lines
+from kubrick.providers.provider_limits import short_beat_threshold
 from kubrick.runtime.value_coerce import as_float as _as_float
+from kubrick.runtime.value_coerce import text_items
 
 _ROOT = SKILL_ROOT
 _TECHNIQUE_PATH = _ROOT / "assets" / "techniques" / "techniques.yaml"
@@ -46,18 +45,6 @@ def _capabilities(
 def _seconds_text(value: float) -> str:
     rounded = round(float(value), 4)
     return str(int(rounded)) if float(rounded).is_integer() else str(rounded)
-def _string_list(value: object) -> list[str]:
-    if isinstance(value, str) and value.strip():
-        return [value.strip()]
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return []
-    return [str(item).strip() for item in value if str(item).strip()]
-def planned_duration(frame: Mapping[str, object], default: float = 8.0) -> float:
-    for key in ("duration_seconds", "durationSeconds", "duration"):
-        parsed = _as_float(frame_field(frame, key))
-        if parsed is not None:
-            return parsed
-    return default
 def duration_warnings(frames: Sequence[Mapping[str, object]]) -> list[dict[str, str | None]]:
     keys = ("duration_seconds", "durationSeconds", "duration")
     found: list[dict[str, str | None]] = []
@@ -68,14 +55,6 @@ def duration_warnings(frames: Sequence[Mapping[str, object]]) -> list[dict[str, 
         text = f"shot {shot} has no duration; using {planned_duration(frame)}s"
         found.append(warning("DURATION_MISSING", shot, text, "set duration_seconds on the frame"))
     return found
-def _threshold(provider: str, document: Mapping[str, object] | None) -> float:
-    if document is not None:
-        override = _as_float(document.get("short_beat_threshold_seconds"))
-        if override is not None:
-            return override
-    parsed = _as_float(_capabilities(provider, document).get("short_beat_threshold_seconds"))
-    return 2.0 if parsed is None else parsed
-
 def short_beat_warnings(
     frames: Sequence[Mapping[str, object]],
     provider: str,
@@ -86,7 +65,7 @@ def short_beat_warnings(
     caps = _capabilities(provider, document)
     if not caps.get("is_multi_shot_single_clip") or len(frames) < 2:
         return []
-    limit = _threshold(provider, document)
+    limit = short_beat_threshold(caps, document)
     minimum = _as_float(caps.get("min_duration_seconds"))
     floor = _seconds_text(minimum) if minimum is not None else "the provider minimum"
     found: list[dict[str, str | None]] = []
@@ -108,13 +87,6 @@ def short_beat_warnings(
         ))
     return found
 
-def chain_source(frame: Mapping[str, object]) -> str | None:
-    raw = frame_field(frame, "join")
-    if isinstance(raw, Mapping):
-        source = raw.get("chain_from")
-        if isinstance(source, str) and source.strip():
-            return source.strip()
-    return None
 def _at_seconds(raw: Mapping[str, object]) -> tuple[float | None, str | None]:
     if "at_seconds" not in raw or raw.get("at_seconds") is None:
         return None, None
@@ -214,7 +186,7 @@ def padding_errors(
     return errors
 def frame_references(frame: Mapping[str, object]) -> list[str]:
     for key in ("reference_images", "referenceImages"):
-        found = _string_list(frame_field(frame, key))
+        found = text_items(frame_field(frame, key))
         if found:
             return found
     return []
@@ -235,24 +207,18 @@ def _library() -> list[Mapping[str, object]]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return []
     return [item for item in raw if isinstance(item, Mapping)]
-def _technique_matches(
-    technique: Mapping[str, object], frame: Mapping[str, object],
-    frames: Sequence[Mapping[str, object]], provider: str,
-    document: Mapping[str, object] | None = None, index: int | None = None,
-) -> bool:
-    from kubrick.plan.plan_cues import technique_matches
-    return technique_matches(
-        technique, frame, frames, provider, document=document, index=index,
-    )
 def match_techniques(
     frames: Sequence[Mapping[str, object]], provider: str,
     document: Mapping[str, object] | None = None,
 ) -> list[dict[str, object]]:
     found: list[dict[str, object]] = []
+    if not frames:
+        return found
+    library = _library()
     for index, frame in enumerate(frames, start=1):
         shot = frame_id(frame, index)
-        opted = set(_string_list(frame_field(frame, "apply_techniques")))
-        for technique in _library():
+        opted = set(text_items(frame_field(frame, "apply_techniques")))
+        for technique in library:
             if not _technique_matches(
                 technique, frame, frames, provider, document, index - 1,
             ):
@@ -281,7 +247,7 @@ def collect_prep(
     *, extra_locks: Sequence[str] = (), default_duration: float = 8.0,
 ) -> Prep:
     merged = dict(document)
-    locks = _string_list(document.get("character_locks"))
+    locks = text_items(document.get("character_locks"))
     locks.extend(str(item) for item in extra_locks if str(item).strip())
     if locks:
         merged["character_locks"] = list(dict.fromkeys(locks))
@@ -292,7 +258,7 @@ def collect_prep(
     for index, frame in enumerate(frames, start=1):
         shot = frame_id(frame, index)
         lock_map[shot] = prompt_lines(merged, frame, prop_lines.get(shot, []))
-        wanted = _string_list(frame_field(frame, "apply_techniques"))
+        wanted = text_items(frame_field(frame, "apply_techniques"))
         opted[shot] = opted_clauses(techniques, shot, wanted)
     from kubrick.gates.board_qc import prep_effects
     from kubrick.plan.plan_cues import keep_clear_warnings
@@ -419,7 +385,7 @@ def dropped_references(directives: Sequence[Mapping[str, object]]) -> list[dict[
             continue
         dropped.append({
             "shot": item.get("shot"),
-            "references": _string_list(item.get("dropped_references")),
+            "references": text_items(item.get("dropped_references")),
             "reason": str(item.get("reason") or ""),
         })
     return dropped

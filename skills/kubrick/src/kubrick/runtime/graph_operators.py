@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +14,7 @@ except ImportError:
     raise SystemExit("pyyaml required")
 
 from kubrick.runtime.io_safety import write_text_bounded
+from kubrick.runtime.provenance import utc_timestamp
 from kubrick.runtime.structured_io import load_mapping as load
 
 ESOTERICA = {
@@ -52,7 +52,7 @@ def base_receipt(operator: str, status: str, errors: list[str], data: dict[str, 
         "schema_version": "1.0.0",
         "operator": operator,
         "status": status,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": utc_timestamp(),
         "errors": errors,
         "result": data,
         "authority": {

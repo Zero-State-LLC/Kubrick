@@ -14,6 +14,8 @@ from collections.abc import Mapping, Sequence
 
 from kubrick.runtime.io_safety import write_text_bounded
 from kubrick.runtime.structured_io import load_mapping
+from kubrick.runtime.value_coerce import as_number as _float
+from kubrick.runtime.value_coerce import string_keyed_dict
 
 HOLD_SECONDS = 1.6
 _PUSH = frozenset({"push-in", "pull-out"})
@@ -60,7 +62,7 @@ def score_take(document: Mapping[str, object]) -> dict[str, object]:
     frames = _frames(document.get("frames"))
     if not frames:
         return _closed(str(document.get("id") or ""), "frames are missing")
-    ask = _mapping(document.get("ask")) or {}
+    ask = string_keyed_dict(document.get("ask")) or {}
     subject = str(document.get("subject") or "non_human")
     checks = [
         *_head(ask, frames, subject),
@@ -143,22 +145,10 @@ def _closed(shot_id: str, message: str) -> dict[str, object]:
     }
 
 
-def _float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
-def _mapping(value: object) -> dict[str, object] | None:
-    if not isinstance(value, dict):
-        return None
-    return {str(key): item for key, item in value.items()}
-
-
 def _frames(value: object) -> list[dict[str, object]]:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
         return []
-    return [row for item in value if (row := _mapping(item)) is not None]
+    return [row for item in value if (row := string_keyed_dict(item)) is not None]
 
 
 def _cuts(document: Mapping[str, object]) -> list[float]:
@@ -203,7 +193,7 @@ def _row(
     return found
 
 
-def _gap(hold_id: str, message: str) -> dict[str, object]:
+def evidence_gap(hold_id: str, message: str) -> dict[str, object]:
     return {"hold_id": hold_id, "status": "NOT_COMPUTABLE", "message": message}
 
 
@@ -250,12 +240,12 @@ def _head(
     if band is None and not push:
         return []
     if band is None:
-        return [_gap("head_size", "push or pull has no head_ratio band")]
+        return [evidence_gap("head_size", "push or pull has no head_ratio band")]
     measured: list[tuple[float | None, float, str]] = []
     for frame in frames:
         ratio, source = resolve_head_ratio(frame, subject)
         if ratio is None:
-            return [_gap("head_size", "head ratio is not computable from pose or the dome")]
+            return [evidence_gap("head_size", "head ratio is not computable from pose or the dome")]
         measured.append((_float(frame.get("t")), ratio, source))
     _start, end = measured[0][0], measured[-1][0]
     score = _ratio_score(measured[-1][1], band[0], band[1])
@@ -276,7 +266,7 @@ def _crop(
     for frame in frames:
         flag = frame.get("ankles_visible")
         if not isinstance(flag, bool):
-            return [_gap("crop", "ankles_visible is missing")]
+            return [evidence_gap("crop", "ankles_visible is missing")]
         visible.append(flag)
     if any(visible):
         return [_row("crop", 2, start, end, "crop_line")]
@@ -290,7 +280,7 @@ def _edges(frames: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
     for frame in frames:
         flag = frame.get("edge_cut")
         if not isinstance(flag, bool):
-            return [_gap("edge", "edge_cut is missing")]
+            return [evidence_gap("edge", "edge_cut is missing")]
         if flag:
             return [_row("edge", 2, start, end, "edge_cut")]
     return [_row("edge", 0, start, end)]
@@ -304,10 +294,10 @@ def _centroids(frames: Sequence[Mapping[str, object]]) -> list[dict[str, object]
     for frame in frames:
         raw = frame.get("subject_centroid")
         if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)) or len(raw) != 2:
-            return [_gap("centroid", "subject_centroid is missing")]
+            return [evidence_gap("centroid", "subject_centroid is missing")]
         x, y = _float(raw[0]), _float(raw[1])
         if x is None or y is None:
-            return [_gap("centroid", "subject_centroid is missing")]
+            return [evidence_gap("centroid", "subject_centroid is missing")]
         if x < 0.18 or x > 0.82 or y < 0.12 or y > 0.88:
             off = True
     if off:
@@ -318,7 +308,7 @@ def _centroids(frames: Sequence[Mapping[str, object]]) -> list[dict[str, object]
 def _light_rows(value: object) -> list[dict[str, object]] | None:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
         return None
-    return [row for item in value if (row := _mapping(item)) is not None]
+    return [row for item in value if (row := string_keyed_dict(item)) is not None]
 
 
 def _lights(
@@ -333,21 +323,21 @@ def _lights(
         region = spec.get("region")
         want = spec.get(_LIGHT_ASK)
         if not isinstance(region, str) or not isinstance(want, bool):
-            return [_gap("light", "light ask is incomplete")]
+            return [evidence_gap("light", "light ask is incomplete")]
         seen: bool | None = None
         for frame in frames:
             rows = _light_rows(frame.get("lights"))
             if rows is None:
-                return [_gap(region, "light measurement is missing")]
+                return [evidence_gap(region, "light measurement is missing")]
             for row in rows:
                 if row.get("region") != region:
                     continue
                 emitting = row.get(_LIGHT_ASK)
                 if not isinstance(emitting, bool):
-                    return [_gap(region, "light measurement is missing")]
+                    return [evidence_gap(region, "light measurement is missing")]
                 seen = emitting
         if seen is None:
-            return [_gap(region, "light measurement is missing")]
+            return [evidence_gap(region, "light measurement is missing")]
         score = 2 if seen != want else 0
         checks.append(_row(region, score, start, end, "light_emitter" if score == 2 else None))
     return checks
@@ -363,7 +353,7 @@ def _hands(
     for frame in frames:
         got = frame.get("hands")
         if not isinstance(got, str) or not got.strip():
-            return [_gap("hands", "hands measurement is missing")]
+            return [evidence_gap("hands", "hands measurement is missing")]
         if got.strip() != want.strip():
             return [_row("hands", 2, start, end, "material")]
     return [_row("hands", 0, start, end)]
@@ -379,7 +369,7 @@ def _aspect(
     for frame in frames:
         got = frame.get("aspect")
         if not isinstance(got, str) or not got.strip():
-            return [_gap("aspect", "aspect is missing")]
+            return [evidence_gap("aspect", "aspect is missing")]
         if got.strip() != want.strip():
             return [_row("aspect", 2, start, end, "aspect")]
     return [_row("aspect", 0, start, end)]
@@ -394,7 +384,7 @@ def _lens(
     for frame in frames:
         got = frame.get("lens_side")
         if not isinstance(got, str) or not got.strip():
-            return [_gap("lens", "lens_side is missing")]
+            return [evidence_gap("lens", "lens_side is missing")]
         if got.strip() == "flipped":
             return [_row("lens", 2, start, end, "lens_side")]
     return [_row("lens", 0, start, end)]
@@ -413,7 +403,7 @@ def _flag(
     frames = _frames(document.get("frames"))
     start, end = _span(frames)
     if not isinstance(value, bool):
-        return [_gap(hold_id, f"{key} is not a boolean")]
+        return [evidence_gap(hold_id, f"{key} is not a boolean")]
     if value:
         return [_row(hold_id, 2, start, end, code, warning)]
     return [_row(hold_id, 0, start, end)]

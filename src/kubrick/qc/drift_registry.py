@@ -15,7 +15,15 @@ from datetime import date
 from pathlib import Path
 
 from kubrick.paths import SKILL_ROOT
-from kubrick.plan.continuity_locks import frame_field, frame_id, warning
+from kubrick.plan.storyboard import (
+    chain_source,
+    characters_of,
+    frame_field,
+    frame_id,
+    planned_duration,
+    screen_mode,
+    warning,
+)
 from kubrick.providers.provider_capabilities import (
     capabilities_for_document,
     configured_age,
@@ -24,6 +32,8 @@ from kubrick.providers.provider_capabilities import (
     reference_date,
     require_calendar_date,
 )
+from kubrick.providers.provider_limits import short_beat_threshold
+from kubrick.runtime.value_coerce import as_text, text_items
 
 _ROOT = SKILL_ROOT
 _PATH = _ROOT / "assets" / "drift" / "known_drift.yaml"
@@ -86,7 +96,7 @@ def _require_entries(loaded: Mapping[str, object]) -> None:
         trigger = item.get("trigger")
         if not isinstance(trigger, Mapping):
             raise ValueError(f"drift entry {item.get('id')} trigger must be an object")
-        if trigger.get("kind") == "missing_reference" and not _text(trigger.get("feature")):
+        if trigger.get("kind") == "missing_reference" and not as_text(trigger.get("feature")):
             raise ValueError(f"drift entry {item.get('id')} missing_reference requires feature")
 
 
@@ -97,27 +107,7 @@ def _entries(path: Path | None) -> list[Mapping[str, object]]:
     return [item for item in raw if isinstance(item, Mapping)]
 
 
-def _text(value: object) -> str:
-    return value.strip() if isinstance(value, str) else ""
-
-
-def _strings(value: object) -> list[str]:
-    if isinstance(value, str) and value.strip():
-        return [value.strip()]
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return []
-    return [str(item).strip() for item in value if str(item).strip()]
-
-
-def _table(document: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
-    raw = document.get("characters")
-    if not isinstance(raw, Mapping):
-        return {}
-    return {str(key): value for key, value in raw.items() if isinstance(value, Mapping)}
-
-
 def _present(frame: Mapping[str, object]) -> list[str]:
-    from kubrick.prompts.reference_lint import screen_mode
 
     mode, present = screen_mode(frame)
     if mode == "absent":
@@ -132,7 +122,7 @@ def _resolved_model(
 ) -> str:
     if isinstance(model, str) and model.strip():
         return model.strip()
-    named = _text(document.get("model"))
+    named = as_text(document.get("model"))
     if named:
         return named
     return default_model(provider) or ""
@@ -154,7 +144,7 @@ def _warn(
         shot,
         message,
         join_mitigations(
-            _strings(entry.get("mitigations")), _strings(entry.get("failed_mitigations")),
+            text_items(entry.get("mitigations")), text_items(entry.get("failed_mitigations")),
         ),
         character=character,
     )
@@ -185,9 +175,9 @@ def _plain(
 
 def _owns_feature(document: Mapping[str, object], character: str, feature: str) -> bool:
     folded = feature.casefold()
-    spec = _table(document).get(character)
+    spec = characters_of(document).get(character)
     if spec is not None:
-        for lock in _strings(spec.get("character_locks")):
+        for lock in text_items(spec.get("character_locks")):
             if folded in lock.casefold():
                 return True
     raw = document.get("locks")
@@ -219,7 +209,7 @@ def _declared_paths(spec: Mapping[str, object]) -> set[str]:
 
 
 def _frame_refs(frame: Mapping[str, object]) -> set[str]:
-    return set(_strings(frame_field(frame, "reference_images")))
+    return set(text_items(frame_field(frame, "reference_images")))
 
 
 def _missing_reference(
@@ -228,13 +218,13 @@ def _missing_reference(
     frames: Sequence[Mapping[str, object]],
 ) -> list[dict[str, str | None]]:
     trigger = entry.get("trigger")
-    feature = _text(trigger.get("feature") if isinstance(trigger, Mapping) else None)
+    feature = as_text(trigger.get("feature") if isinstance(trigger, Mapping) else None)
     found: list[dict[str, str | None]] = []
     for index, frame in enumerate(frames, start=1):
         shot = frame_id(frame, index)
         listed = _frame_refs(frame)
         for character in _present(frame):
-            spec = _table(document).get(character)
+            spec = characters_of(document).get(character)
             if spec is None or not _owns_feature(document, character, feature):
                 continue
             if _declared_paths(spec) & listed:
@@ -244,9 +234,9 @@ def _missing_reference(
 
 
 def _attached_character_ref(document: Mapping[str, object], frame: Mapping[str, object]) -> bool:
-    from kubrick.prompts.reference_lint import reference_attached
+    from kubrick.plan.reference_scope import reference_attached
 
-    for owner, spec in _table(document).items():
+    for owner, spec in characters_of(document).items():
         raw = spec.get("references")
         if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
             continue
@@ -295,7 +285,6 @@ def _chained(
     entry: Mapping[str, object],
     frames: Sequence[Mapping[str, object]],
 ) -> list[dict[str, str | None]]:
-    from kubrick.plan.shot_plan import chain_source
 
     found: list[dict[str, str | None]] = []
     for index, frame in enumerate(frames, start=1):
@@ -311,12 +300,11 @@ def _short(
     frames: Sequence[Mapping[str, object]],
     provider: str,
 ) -> list[dict[str, str | None]]:
-    from kubrick.plan.shot_plan import _threshold, planned_duration
 
     caps = capabilities_for_document(provider, document)
     if not caps.get("is_multi_shot_single_clip") or len(frames) < 2:
         return []
-    limit = _threshold(provider, document)
+    limit = short_beat_threshold(caps, document)
     found: list[dict[str, str | None]] = []
     for index, frame in enumerate(frames, start=1):
         if planned_duration(frame) > limit:

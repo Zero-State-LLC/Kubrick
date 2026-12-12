@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import frame_id, warning
+from kubrick.plan.storyboard import frame_id, warning
+from kubrick.runtime.value_coerce import as_mapping, as_text
 
 WarningRow = dict[str, str | None]
 _REF_W = 1080
@@ -26,20 +27,8 @@ _REFRAME = re.compile(
 _END_REASON = "Keyframe create_movie schema has startImage and no end-image field"
 
 
-def _map(value: object) -> Mapping[str, object] | None:
-    if isinstance(value, Mapping):
-        return value
-    return None
-
-
-def _text(value: object) -> str:
-    if isinstance(value, str):
-        return value.strip()
-    return ""
-
-
 def _norm(value: object) -> str:
-    return _text(value).casefold().replace("-", "_").replace(" ", "_")
+    return as_text(value).casefold().replace("-", "_").replace(" ", "_")
 
 
 def _view(frame: Mapping[str, object]) -> dict[str, object]:
@@ -63,19 +52,19 @@ def _band(value: object) -> tuple[float, float] | None:
 
 
 def _start_used(frame: Mapping[str, object]) -> bool:
-    start = _map(frame.get("start_frame"))
+    start = as_mapping(frame.get("start_frame"))
     if start is not None:
         for key in ("asset", "sourceFrame", "source_shot"):
-            if _text(start.get(key)):
+            if as_text(start.get(key)):
                 return True
     join = frame.get("join")
     if isinstance(join, Mapping):
-        return bool(_text(join.get("chain_from")))
+        return bool(as_text(join.get("chain_from")))
     return False
 
 
 def _move_parts(frame: Mapping[str, object]) -> tuple[list[str], bool]:
-    camera = _map(frame.get("camera"))
+    camera = as_mapping(frame.get("camera"))
     if camera is None:
         return [], False
     raw = camera.get("move")
@@ -91,7 +80,7 @@ def motion_line(frame: Mapping[str, object]) -> str | None:
     view = _view(frame)
     if not _start_used(view):
         return None
-    action = _text(view.get("action"))
+    action = as_text(view.get("action"))
     moves, _listed = _move_parts(view)
     if not action or len(moves) != 1:
         return None
@@ -105,7 +94,7 @@ def _slot(*parts: str) -> str:
 def _lens(framing: Mapping[str, object]) -> str:
     raw = framing.get("lens_mm")
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        return _text(framing.get("lens"))
+        return as_text(framing.get("lens"))
     number = int(raw) if float(raw).is_integer() else raw
     return f"{number}mm"
 
@@ -133,14 +122,14 @@ def board_prompt(
 ) -> str:
     """Start-board sentence. Size, angle, placement, crop, ratios, facing, dark emitters, key."""
     parts: list[str] = []
-    lead = _slot(_text(framing.get("size")), _lens(framing))
+    lead = _slot(as_text(framing.get("size")), _lens(framing))
     if lead:
         parts.append(lead)
-    angle = _slot(_text(framing.get("angle")), _text(framing.get("height")))
+    angle = _slot(as_text(framing.get("angle")), as_text(framing.get("height")))
     if angle:
         parts.append(angle)
     for key in ("placement", "crop"):
-        text = _text(framing.get(key))
+        text = as_text(framing.get(key))
         if text:
             parts.append(text)
     start = _band(framing.get("head_ratio"))
@@ -150,11 +139,11 @@ def board_prompt(
         end = _band(end_framing.get("head_ratio"))
         if end is not None:
             parts.append(_ratio_sentence(end))
-    facing = _text(framing.get("facing"))
+    facing = as_text(framing.get("facing"))
     if facing:
         parts.append(facing)
     parts.extend(_emitters(framing))
-    key_side = _text(framing.get("key_side"))
+    key_side = as_text(framing.get("key_side"))
     if key_side:
         parts.append(key_side)
     return "; ".join(parts)
@@ -180,8 +169,8 @@ def needs_end_anchor(start: Mapping[str, object], end: Mapping[str, object] | No
 def end_anchor(frame: Mapping[str, object]) -> dict[str, object]:
     """Record the end framing. Keyframe has ``startImage`` and no end-image field."""
     view = _view(frame)
-    framing = _map(view.get("framing")) or {}
-    end = _map(view.get("end_framing"))
+    framing = as_mapping(view.get("framing")) or {}
+    end = as_mapping(view.get("end_framing"))
     limit: dict[str, object] = {
         "field": "last_frame",
         "supported": False,
@@ -213,14 +202,14 @@ def safe_box(width: int, height: int) -> dict[str, int]:
 
 def _crop(frame: Mapping[str, object]) -> str:
     for key in ("framing", "ask"):
-        source = _map(frame.get(key))
-        if source is not None and _text(source.get("crop")):
-            return _text(source.get("crop"))
+        source = as_mapping(frame.get(key))
+        if source is not None and as_text(source.get("crop")):
+            return as_text(source.get("crop"))
     return ""
 
 
 def _wide_plate(frame: Mapping[str, object]) -> bool:
-    location = _map(frame.get("location_ref"))
+    location = as_mapping(frame.get("location_ref"))
     if location is None:
         return False
     plate = _norm(location.get("plate") or location.get("size"))
@@ -236,7 +225,7 @@ def _row(code: str, shot: str, message: str, recommendation: str) -> WarningRow:
 
 
 def _explicit_video(frame: Mapping[str, object]) -> str:
-    return _text(frame.get("video_prompt")) or _text(frame.get("videoPrompt"))
+    return as_text(frame.get("video_prompt")) or as_text(frame.get("videoPrompt"))
 
 
 def _framing_rows(frame: Mapping[str, object], shot: str) -> list[WarningRow]:
@@ -249,8 +238,8 @@ def _framing_rows(frame: Mapping[str, object], shot: str) -> list[WarningRow]:
             "keep the video line to one action and one camera move",
         ))
     crop = _crop(frame)
-    location = _map(frame.get("location_ref")) or {}
-    precrop = _text(location.get("precrop_to"))
+    location = as_mapping(frame.get("location_ref")) or {}
+    precrop = as_text(location.get("precrop_to"))
     if crop and _norm(crop) in _TIGHT and _wide_plate(frame) and _norm(precrop) != _norm(crop):
         found.append(_row(
             "WIDE_PLATE_OVERRIDES_CROP",
@@ -264,16 +253,16 @@ def _framing_rows(frame: Mapping[str, object], shot: str) -> list[WarningRow]:
             f"crop {crop} is unreachable from the wide plate without precrop_to",
             "pre-crop the plate, or ask for a crop the plate can reach",
         ))
-    framing = _map(frame.get("framing")) or {}
-    if _text(framing.get("proportion")) and _band(framing.get("head_ratio")) is None:
+    framing = as_mapping(frame.get("framing")) or {}
+    if as_text(framing.get("proportion")) and _band(framing.get("head_ratio")) is None:
         found.append(_row(
             "ADJECTIVE_PROPORTION",
             shot,
-            f"proportion {_text(framing.get('proportion'))!r} has no numeric head_ratio",
+            f"proportion {as_text(framing.get('proportion'))!r} has no numeric head_ratio",
             "set framing.head_ratio to a low and high number",
         ))
     moves, _listed = _move_parts(frame)
-    end = _map(frame.get("end_framing"))
+    end = as_mapping(frame.get("end_framing"))
     pushing = any(_norm(move) in _PUSH for move in moves)
     if pushing and end is None:
         found.append(_row(
@@ -282,7 +271,7 @@ def _framing_rows(frame: Mapping[str, object], shot: str) -> list[WarningRow]:
             f"{', '.join(moves)} has no end_framing anchor",
             "add end_framing with a head_ratio band or a crop",
         ))
-    if end is not None and _band(end.get("head_ratio")) is None and not _text(end.get("crop")):
+    if end is not None and _band(end.get("head_ratio")) is None and not as_text(end.get("crop")):
         found.append(_row(
             "MOVE_TARGET_MISSING",
             shot,
@@ -304,14 +293,14 @@ def _framing_rows(frame: Mapping[str, object], shot: str) -> list[WarningRow]:
 
 
 def _axis(frame: Mapping[str, object]) -> str:
-    continuity = _map(frame.get("continuity"))
+    continuity = as_mapping(frame.get("continuity"))
     if continuity is None:
         return ""
-    return _text(continuity.get("axis_side"))
+    return as_text(continuity.get("axis_side"))
 
 
 def _bridged(frame: Mapping[str, object]) -> bool:
-    continuity = _map(frame.get("continuity"))
+    continuity = as_mapping(frame.get("continuity"))
     return continuity is not None and continuity.get("axis_bridge") is True
 
 

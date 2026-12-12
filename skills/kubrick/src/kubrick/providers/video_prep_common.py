@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 from collections.abc import Mapping, Sequence
 
+from kubrick.runtime.value_coerce import as_number as number
+
 PrepResult = tuple[dict[str, object], dict[str, object]] | dict[str, object]
 
 
@@ -33,12 +35,6 @@ def closed(action: str, code: str, message: str) -> dict[str, object]:
         "message": message,
         "executes": False,
     }
-
-
-def number(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
 
 
 def _retake_labels(document: Mapping[str, object], shots: Sequence[str]) -> set[str]:

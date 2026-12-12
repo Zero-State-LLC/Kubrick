@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import frame_id, warning
-from kubrick.prompts.reference_lint import screen_mode
+from kubrick.plan.storyboard import characters_of, frame_id, screen_mode, warning
+from kubrick.runtime.value_coerce import as_mapping, as_text
 
 WarningRow = dict[str, str | None]
 ROLES = ("identity", "material", "costume_prop", "location", "layout")
@@ -24,18 +24,6 @@ _GROUPS = (
 )
 
 
-def _map(value: object) -> Mapping[str, object] | None:
-    if isinstance(value, Mapping):
-        return value
-    return None
-
-
-def _text(value: object) -> str:
-    if isinstance(value, str):
-        return value.strip()
-    return ""
-
-
 def _rows(value: object) -> list[Mapping[str, object]]:
     if isinstance(value, Mapping):
         return [value]
@@ -44,25 +32,18 @@ def _rows(value: object) -> list[Mapping[str, object]]:
     return [item for item in value if isinstance(item, Mapping)]
 
 
-def _characters(document: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
-    raw = document.get("characters")
-    if not isinstance(raw, Mapping):
-        return {}
-    return {str(key): value for key, value in raw.items() if isinstance(value, Mapping)}
-
-
 def _pack(spec: Mapping[str, object]) -> Mapping[str, object] | None:
-    return _map(spec.get("ref_pack"))
+    return as_mapping(spec.get("ref_pack"))
 
 
 def pack_hashes(document: Mapping[str, object]) -> dict[str, str]:
     """Character id to the pack ``asset_hash``. Characters without a pack are omitted."""
     found: dict[str, str] = {}
-    for name, spec in _characters(document).items():
+    for name, spec in characters_of(document).items():
         pack = _pack(spec)
         if pack is None:
             continue
-        digest = _text(pack.get("asset_hash"))
+        digest = as_text(pack.get("asset_hash"))
         if digest:
             found[name] = digest
     return found
@@ -78,26 +59,26 @@ def _on_screen(frame: Mapping[str, object], names: Sequence[str]) -> list[str]:
 def _chained(frame: Mapping[str, object]) -> bool:
     join = frame.get("join")
     if isinstance(join, Mapping):
-        return bool(_text(join.get("chain_from")))
+        return bool(as_text(join.get("chain_from")))
     return False
 
 
 def _start_used(frame: Mapping[str, object]) -> bool:
     if _chained(frame):
         return True
-    start = _map(frame.get("start_frame"))
+    start = as_mapping(frame.get("start_frame"))
     if start is None:
         return False
-    return any(_text(start.get(key)) for key in ("asset", "sourceFrame", "source_shot"))
+    return any(as_text(start.get(key)) for key in ("asset", "sourceFrame", "source_shot"))
 
 
 def shot_mode(frame: Mapping[str, object], document: Mapping[str, object]) -> str:
     """``start_frame``, ``refs_only``, or ``first_last``."""
     for source in (frame, document):
-        raw = _text(source.get("input_mode")) or _text(source.get("resolver"))
+        raw = as_text(source.get("input_mode")) or as_text(source.get("resolver"))
         if raw in MODES:
             return raw
-    if _start_used(frame) and _map(frame.get("end_framing")) is not None:
+    if _start_used(frame) and as_mapping(frame.get("end_framing")) is not None:
         return "first_last"
     if _start_used(frame):
         return "start_frame"
@@ -124,9 +105,9 @@ def _new_angle(frame: Mapping[str, object], previous: Mapping[str, object] | Non
 
 
 def _size(frame: Mapping[str, object]) -> str:
-    framing = _map(frame.get("framing")) or {}
-    camera = _map(frame.get("camera")) or {}
-    return _text(framing.get("size")) or _text(camera.get("size"))
+    framing = as_mapping(frame.get("framing")) or {}
+    camera = as_mapping(frame.get("camera")) or {}
+    return as_text(framing.get("size")) or as_text(camera.get("size"))
 
 
 def _entry(
@@ -134,9 +115,9 @@ def _entry(
     default_role: str,
     character: str,
 ) -> tuple[dict[str, str] | None, str]:
-    path = _text(raw.get("path"))
-    role = _text(raw.get("ref_role")) or default_role
-    digest = _text(raw.get("asset_hash"))
+    path = as_text(raw.get("path"))
+    role = as_text(raw.get("ref_role")) or default_role
+    digest = as_text(raw.get("asset_hash"))
     if not path or not digest or role not in ROLES:
         return None, f"{character} ref_pack entry is missing a path, role, or asset_hash"
     return {"path": path, "ref_role": role, "asset_hash": digest, "character": character}, ""
@@ -194,14 +175,14 @@ def resolve_shot(
     """Choose a carrier mode and the refs that survive Seedance's exclusive inputs."""
     shot = frame_id(frame, index)
     mode = shot_mode(frame, document)
-    names = list(_characters(document))
+    names = list(characters_of(document))
     entries: list[dict[str, str]] = []
     errors: list[str] = []
     for name in _on_screen(frame, names):
-        pack = _pack(_characters(document)[name])
+        pack = _pack(characters_of(document)[name])
         if pack is None:
             continue
-        if not _text(pack.get("asset_hash")):
+        if not as_text(pack.get("asset_hash")):
             errors.append(f"{name} ref_pack has no asset_hash")
             continue
         rows, row_errors = _entries(pack, name)
@@ -288,7 +269,7 @@ def pack_warnings(
     frames: Sequence[Mapping[str, object]],
 ) -> list[WarningRow]:
     """Prep warnings. Plans with no ``ref_pack`` stay quiet."""
-    specs = _characters(document).values()
+    specs = characters_of(document).values()
     if not pack_hashes(document) and not any(_pack(spec) for spec in specs):
         return []
     report = resolve(document, frames)

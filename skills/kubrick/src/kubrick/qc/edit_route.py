@@ -18,6 +18,7 @@ from datetime import date
 from pathlib import Path
 
 from kubrick.paths import SKILL_ROOT
+from kubrick.runtime.value_coerce import as_text
 
 _LABELS = {
     "HOLD_REVIEW": "review_hold",
@@ -61,12 +62,6 @@ def trigger_kinds() -> frozenset[str]:
     return frozenset(str(item) for item in kinds)
 
 
-def _text(value: object) -> str:
-    if isinstance(value, str):
-        return value.strip()
-    return ""
-
-
 def _rows(value: object) -> list[Mapping[str, object]]:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
         return []
@@ -74,14 +69,14 @@ def _rows(value: object) -> list[Mapping[str, object]]:
 
 
 def _label(defect: Mapping[str, object]) -> str:
-    named = _text(defect.get("label"))
+    named = as_text(defect.get("label"))
     if named:
         return named
-    return _FROM_DEFECT.get(_text(defect.get("defect_code")), "")
+    return _FROM_DEFECT.get(as_text(defect.get("defect_code")), "")
 
 
 def _ambiguous(defect: Mapping[str, object], label: str) -> bool:
-    jev = _text(defect.get("jev_label"))
+    jev = as_text(defect.get("jev_label"))
     if jev and jev != label:
         return True
     labels = defect.get("labels")
@@ -89,14 +84,14 @@ def _ambiguous(defect: Mapping[str, object], label: str) -> bool:
 
 
 def _provider(defect: Mapping[str, object], label: str) -> str | None:
-    chosen = _text(defect.get("provider")) or _DEFAULT_PROVIDER.get(label, "")
+    chosen = as_text(defect.get("provider")) or _DEFAULT_PROVIDER.get(label, "")
     if chosen in _PROVIDERS:
         return chosen
     return None
 
 
 def _instruction(defect: Mapping[str, object], label: str) -> str:
-    detail = _text(defect.get("detail"))
+    detail = as_text(defect.get("detail"))
     if "nail" in detail.casefold():
         return "mask the faint nails; do not retake the shot"
     if label == "HOLD_REVIEW":
@@ -114,7 +109,7 @@ def _instruction(defect: Mapping[str, object], label: str) -> str:
 
 def _first(*values: object) -> str:
     for value in values:
-        text = value.isoformat() if isinstance(value, date) else _text(value)
+        text = value.isoformat() if isinstance(value, date) else as_text(value)
         if text:
             return text
     return ""
@@ -128,9 +123,9 @@ def drift_entry(
     kinds: frozenset[str],
 ) -> tuple[dict[str, object] | None, list[str]]:
     missing: list[str] = []
-    shot = _text(defect.get("shot"))
+    shot = as_text(defect.get("shot"))
 
-    trigger_kind = _text(defect.get("trigger_kind"))
+    trigger_kind = as_text(defect.get("trigger_kind"))
     if trigger_kind not in kinds:
         missing.append("trigger_kind")
 
@@ -138,7 +133,7 @@ def drift_entry(
     if not model:
         missing.append("model")
 
-    effect = _text(defect.get("detail"))
+    effect = as_text(defect.get("detail"))
     if not effect:
         missing.append("effect")
 
@@ -146,10 +141,10 @@ def drift_entry(
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", observed_on):
         missing.append("observed_on")
 
-    evidence = _text(defect.get("evidence"))
+    evidence = as_text(defect.get("evidence"))
     if not evidence:
         if shot:
-            jev = _text(defect.get("jev_label")) or "none"
+            jev = as_text(defect.get("jev_label")) or "none"
             evidence = f"shot {shot}: QC label {label}, Jev label {jev}"
         else:
             missing.append("evidence")
@@ -158,7 +153,7 @@ def drift_entry(
         return None, sorted(missing)
 
     trigger: dict[str, object] = {"kind": trigger_kind}
-    feature = _text(defect.get("feature"))
+    feature = as_text(defect.get("feature"))
     if feature:
         trigger["feature"] = feature
 
@@ -183,8 +178,8 @@ def _draft(
 ) -> dict[str, object]:
     draft: dict[str, object] = {
         "code": "AMBIGUOUS_ROUTE",
-        "shot": _text(defect.get("shot")) or None,
-        "label": label or _text(defect.get("jev_label")),
+        "shot": as_text(defect.get("shot")) or None,
+        "label": label or as_text(defect.get("jev_label")),
         "status": "PROPOSED",
         "authority": "PROPOSED",
         "applied": False,
@@ -210,7 +205,7 @@ def _one(
         return None, _draft(defect, label, document), ""
     action = _LABELS[label]
     route: dict[str, object] = {
-        "shot": _text(defect.get("shot")) or None,
+        "shot": as_text(defect.get("shot")) or None,
         "label": label,
         "action": action,
         "full_retake": False,
@@ -299,7 +294,7 @@ def apply_drafts(
         "applied": False,
         "corpus_write": False,
     }
-    approver = _text(approved_by)
+    approver = as_text(approved_by)
     if not approver:
         return {**refused, "message": "human approval is required before a corpus write"}
     errors = validate_drafts(drafts)

@@ -11,10 +11,10 @@ from kubrick.providers.video_prep_common import (
     emit,
     frame_label_matches,
     frames_of,
-    number,
     prepare,
     timeline,
 )
+from kubrick.runtime.value_coerce import as_number as number
 
 ACTION = "cues"
 MIX_VARIANTS: list[dict[str, object]] = [

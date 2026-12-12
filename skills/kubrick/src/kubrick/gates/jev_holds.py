@@ -9,46 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.gates.hold_scope import annotate_hold, frame_view
-from kubrick.plan.continuity_locks import frame_id
-
-
-def plan_scope(document: Mapping[str, object]) -> str:
-    """Location scope token for holds that belong to the plan location."""
-    location = document.get("location")
-    if isinstance(location, str) and location.strip():
-        return location.strip()
-    if isinstance(location, Mapping):
-        for key in ("id", "name"):
-            value = location.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-        if location.get("locks"):
-            return "plan-location"
-    return "plan"
-
-
-def shot_location(document: Mapping[str, object], frame: Mapping[str, object]) -> str:
-    raw = frame.get("location")
-    if isinstance(raw, str) and raw.strip():
-        return raw.strip()
-    if isinstance(raw, Mapping):
-        for key in ("id", "name"):
-            value = raw.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-    return plan_scope(document)
-
-
-def _shot_label(frame: Mapping[str, object], index: int) -> str:
-    raw = frame.get("shot_id")
-    if isinstance(raw, str) and raw.strip():
-        return raw.strip()
-    return frame_id(frame, index)
-
-
-def _labels(frame: Mapping[str, object], index: int) -> set[str]:
-    return {frame_id(frame, index), _shot_label(frame, index)}
+from kubrick.gates.hold_scope import annotate_hold, frame_view, hold_labels, hold_shot
+from kubrick.gates.hold_scope import plan_scope as plan_scope
+from kubrick.gates.hold_scope import shot_location as shot_location
+from kubrick.plan.storyboard import frames_of, screen_mode
 
 
 def _as_bool(value: object, default: bool) -> bool:
@@ -236,21 +200,13 @@ def hold_list(document: Mapping[str, object]) -> list[dict[str, object]] | str:
     return [*locks, *_location_holds(document, scope), *_prop_holds(document, scope)]
 
 
-def _frames(document: Mapping[str, object]) -> list[Mapping[str, object]]:
-    raw = document.get("frames")
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
-        return []
-    return [frame for frame in raw if isinstance(frame, Mapping)]
-
-
 def compiled_prompts(
     document: Mapping[str, object], channel: str,
 ) -> list[dict[str, object]] | str:
     """Compiled per-shot prompts. Keyframe copies this text into image and video prompts."""
-    frames = _frames(document)
+    frames = frames_of(document)
     if not frames:
         return []
-    from kubrick.prompts.reference_lint import screen_mode
     from kubrick.prompts.storyboard_prompts import shots_from_document
 
     rendered = shots_from_document(document)
@@ -261,12 +217,12 @@ def compiled_prompts(
     for index, pair in enumerate(zip(frames, rendered), start=1):
         frame, shot = pair
         text = shot.get("prompt") if isinstance(shot, Mapping) else None
-        label = _shot_label(frame, index)
+        label = hold_shot(frame, index)
         if not isinstance(text, str) or not text.strip():
             return f"JEV_PROMPT_MISSING shot {label} has no compiled prompt"
         row: dict[str, object] = {
             "shot": label,
-            "labels": sorted(_labels(frame, index)),
+            "labels": sorted(hold_labels(frame, index)),
             "channel": channel,
             "surfaces": surfaces,
             "location": shot_location(document, frame),
@@ -309,7 +265,7 @@ def prompts_for_cues(
     document: Mapping[str, object], cues: Sequence[Mapping[str, object]],
 ) -> list[dict[str, object]] | str:
     """Spoken lines that would be sent to ElevenLabs."""
-    frames = _frames(document)
+    frames = frames_of(document)
     prompts: list[dict[str, object]] = []
     for index, cue in enumerate(cues, start=1):
         text = cue.get("text")
@@ -320,7 +276,7 @@ def prompts_for_cues(
         frame = next(
             (
                 item for i, item in enumerate(frames, start=1)
-                if label in _labels(item, i)
+                if label in hold_labels(item, i)
             ),
             None,
         )

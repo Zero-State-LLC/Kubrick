@@ -10,6 +10,7 @@ from kubrick.prompts.framing import motion_line
 from kubrick.prompts.prompt_text import is_blank, join_clauses
 from kubrick.prompts.reference_lint import bound_positive
 from kubrick.runtime.value_coerce import as_float as _as_float
+from kubrick.runtime.value_coerce import unique_casefolded
 
 MIN_SECONDS = 4.0
 MAX_SECONDS = 30.0
@@ -70,18 +71,6 @@ def _range_error(frame_id: str, seconds: float) -> str | None:
     return None if refused is None else refused[1]
 
 
-def _unique(items: Sequence[str]) -> list[str]:
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for item in items:
-        key = item.casefold()
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        ordered.append(item)
-    return ordered
-
-
 def _extend_lines(found: list[str], raw: object) -> None:
     found.extend(plain_speech_lines(raw))
 
@@ -102,7 +91,7 @@ def _dialogue(frame: Mapping[str, object]) -> list[str]:
         speech = source.get("speech")
         if isinstance(speech, Mapping):
             _extend_lines(found, speech.get("lines"))
-    return _unique(found)
+    return unique_casefolded(found)
 
 
 def _sound(frame: Mapping[str, object]) -> str:
