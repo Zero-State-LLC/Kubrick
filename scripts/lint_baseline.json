@@ -15,8 +15,6 @@
     "src/kubrick/corpus/build_motif_graph.py": 34,
     "src/kubrick/corpus/propose_pattern_evolution.py": 9,
     "src/kubrick/corpus/record_pattern_outcome.py": 20,
-    "src/kubrick/corpus/retrieve_symbolic_patterns.py": 97,
-    "src/kubrick/corpus/retrieve_symbolic_patterns_registry.py": 54,
     "src/kubrick/corpus/symbolic_ledger.py": 13,
     "src/kubrick/gates/audit_anti_slop.py": 17,
     "src/kubrick/gates/audit_symbolic_structure.py": 9,

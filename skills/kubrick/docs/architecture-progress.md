@@ -96,3 +96,16 @@ connect board results to backend types and artifact writing to engine
 types. Keep those under TYPE_CHECKING. The duplicate check compares
 function bodies after excluding docstrings. It catches copied implementations,
 not all semantic equivalents. All 18 tests under tests/ passed.
+
+### ADR 7. Keep retrieval modes distinct, share decisions and writes
+
+At 842ca34 the frozen full verification profile passed with 691 tests,
+ten skips, 22 Hermes evals and 83% coverage. A separate comparison against
+a6d2a5f matched 56 planning outputs across eight inputs byte for byte.
+
+Both retrieval entry points now use the same selection fields, hard
+collision policy and receipt writer. Preserve registry bonuses, recorded
+fit, cache namespaces, log names, timestamps and wire order. Reformat
+the two affected modules to expose their scoring branches. Remove all
+151 Ruff allowances for these files. Seventy-two tests passed and 96
+serialized receipts matched after excluding only their live timestamp.
