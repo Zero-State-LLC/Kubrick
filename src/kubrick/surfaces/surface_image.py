@@ -182,14 +182,16 @@ def _parse_surface_or_adapter_packet(packet_text: str) -> dict[str, Any]:
 def _to_adapter_packet(packet: dict[str, Any]) -> dict[str, Any]:
     frames = []
     for frame in packet.get("frames") or []:
-        frames.append(
-            {
-                "frame_id": frame.get("frame_id"),
-                "prompt": frame.get("prompt", ""),
-                "state_constraints": list(frame.get("state_constraints") or []),
-                "continuity_from_previous": list(frame.get("continuity_from_previous") or []),
-            }
-        )
+        item = {
+            "frame_id": frame.get("frame_id"),
+            "prompt": frame.get("prompt", ""),
+            "state_constraints": list(frame.get("state_constraints") or []),
+            "continuity_from_previous": list(frame.get("continuity_from_previous") or []),
+        }
+        params = frame.get("provider_parameters")
+        if isinstance(params, dict):
+            item["provider_parameters"] = dict(params)
+        frames.append(item)
     shared = packet.get("shared_constraints") or {}
     if "negative_constraints" not in shared and packet.get("negative_constraints"):
         shared = {**shared, "negative_constraints": packet.get("negative_constraints")}

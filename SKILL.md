@@ -137,7 +137,7 @@ Prefer the wizard when unsure; use `do <intent>` when flags are already known.
 Task aliases: `create` → compile, `revise` → design improve, `inspect` → operate,
 `validate` → check smoke.
 
-Adapter providers: `generic`, `grok-imagine`, `flux`, `sd3`, `midjourney`, and `keyframe`. `compile --provider none` (the default) skips adaptation.
+Adapter providers: `generic`, `grok-imagine`, `flux`, `sd3`, `midjourney`, `keyframe`, and `comfyui`. `compile --provider none` (the default) skips adaptation. The `comfyui` adapter emits a deterministic API-format workflow. It does not submit that workflow to a server.
 
 CLI sugar: `kubrick qa <surface>` runs `do <surface> --action qa`; `kubrick validate design|script|image|video` runs design validate, script diagnose, or image/video qa; `kubrick receipts` lists receipts under `out/`.
 

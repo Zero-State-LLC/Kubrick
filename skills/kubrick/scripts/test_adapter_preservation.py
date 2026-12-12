@@ -42,7 +42,7 @@ def packet() -> dict:
                 "prompt": "doorway threshold geometry; cold metal badge; motif ownership badge: supervisor; residue persists: badge scratch; required object: cracked badge",
                 "state_constraints": ["node badge: held", "node door: closed"],
                 "continuity_from_previous": [],
-                "provider_parameters": {},
+                "provider_parameters": {"ckpt_name": "sdxl.safetensors"},
             },
             {
                 "frame_id": "frame-002",
@@ -53,7 +53,7 @@ def packet() -> dict:
                     "preserve prior motif ownership badge: supervisor",
                     "do not remove residue: badge scratch",
                 ],
-                "provider_parameters": {},
+                "provider_parameters": {"ckpt_name": "sdxl.safetensors"},
             },
         ],
         "private_state_policy": {
@@ -83,7 +83,7 @@ def remove_text(result: dict, text: str) -> None:
 def test_all_providers_preserve_critical_invariants() -> None:
     source = packet()
     before = copy.deepcopy(source)
-    for provider in ("generic", "grok-imagine", "flux", "sd3", "midjourney"):
+    for provider in ("generic", "grok-imagine", "flux", "sd3", "midjourney", "comfyui"):
         result = adapt(source, provider)
         assert result["validation"]["status"] == "VALID", (provider, result)
         report = result["preservation_report"]

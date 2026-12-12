@@ -110,9 +110,17 @@ def provider_adapter_identity(provider: str, root: Path = ROOT) -> str:
         "sd3": ["adapt_provider.py"],
         "midjourney": ["adapt_provider.py"],
         "keyframe": ["adapt_provider.py", "adapt_keyframe.py"],
+        "comfyui": ["adapt_provider.py"],
     }
+    comfyui_modules = (
+        "src/kubrick/adapters/comfyui_workflow.py",
+        "src/kubrick/providers/comfyui_job.py",
+        "src/kubrick/providers/comfyui_preflight.py",
+    )
     chosen = ["build_model_adapter_packet.py", *names.get(provider, [])]
     paths = [implementation_of(root / "scripts" / name) for name in chosen]
+    if provider == "comfyui":
+        paths.extend(root / relative for relative in comfyui_modules)
     return f"sha256:{file_bundle_digest(root, paths)}"
 
 
