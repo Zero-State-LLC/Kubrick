@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Translate neutral Kubrick adapter packets into provider-specific prompt packets.
 
-Supported providers: grok-imagine, flux, sd3, midjourney, generic, keyframe.
+Supported providers: grok-imagine, flux, sd3, midjourney, generic, keyframe, comfyui.
 Adapters change syntax only. Canonical symbolic intent and graph identity are immutable.
 """
 from __future__ import annotations
@@ -16,8 +16,9 @@ try:
 except ImportError:
     raise SystemExit("pyyaml required")
 
-PROVIDERS = {"grok-imagine", "flux", "sd3", "midjourney", "generic", "keyframe"}
+PROVIDERS = {"grok-imagine", "flux", "sd3", "midjourney", "generic", "keyframe", "comfyui"}
 
+from kubrick.adapters.comfyui_workflow import apply_comfyui_workflow  # noqa: E402
 from kubrick.plan.brief_constraints import packet_locks  # noqa: E402
 from kubrick.prompts.prompt_text import join_clauses  # noqa: E402
 from kubrick.prompts.reference_lint import bound_positive  # noqa: E402
@@ -125,6 +126,12 @@ def adapt_sd3(packet: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any]:
     return base
 
 
+def adapt_comfyui(packet: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any]:
+    base = base_frame(packet, frame)
+    base["negative_prompt"] = ", ".join(str(term) for term in base["negative_constraints"])
+    return base
+
+
 def adapt_midjourney(packet: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any]:
     base = base_frame(packet, frame)
     # Midjourney-style: single prompt line + parameter flags; syntax only.
@@ -162,6 +169,7 @@ ADAPTERS = {
     "flux": adapt_flux,
     "sd3": adapt_sd3,
     "midjourney": adapt_midjourney,
+    "comfyui": adapt_comfyui,
     "generic": adapt_grok,
 }
 
@@ -348,6 +356,14 @@ def adapt(packet: dict[str, Any], provider: str) -> dict[str, Any]:
         if any(field in prompt for field in private):
             errors.append(f"{frame.get('frame_id')}: private field in public prompt")
             rendered["prompt"] = ""
+        if provider == "comfyui" and isinstance(frame, dict):
+            errors.extend(
+                apply_comfyui_workflow(
+                    rendered,
+                    frame,
+                    aspect=_declared_aspect(packet, frame),
+                )
+            )
         frames.append(rendered)
 
     # Intent preservation checks

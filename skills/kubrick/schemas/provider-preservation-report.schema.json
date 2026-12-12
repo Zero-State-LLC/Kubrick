@@ -12,7 +12,7 @@
   ],
   "properties": {
     "schema_version": {"const": "1.0.0"},
-    "provider": {"enum": ["generic", "grok-imagine", "flux", "sd3", "midjourney"]},
+    "provider": {"enum": ["generic", "grok-imagine", "flux", "sd3", "midjourney", "comfyui"]},
     "identity_preserved": {"type": "boolean"},
     "required_objects_preserved": {"type": "boolean"},
     "ownership_preserved": {"type": "boolean"},

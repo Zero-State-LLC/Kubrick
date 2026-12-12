@@ -66,7 +66,7 @@ _BLOCKING = (
 )
 PY = sys.executable
 RUN_IDENTITY: dict = {}
-_PROVIDERS = {"generic", "grok-imagine", "flux", "sd3", "midjourney", "keyframe"}
+_PROVIDERS = {"generic", "grok-imagine", "flux", "sd3", "midjourney", "keyframe", "comfyui"}
 
 
 def read(path: str | Path) -> dict:
@@ -362,7 +362,16 @@ def main() -> None:
     parser.add_argument("--storyboard-plan")
     parser.add_argument(
         "--provider",
-        choices=["none", "generic", "grok-imagine", "flux", "sd3", "midjourney", "keyframe"],
+        choices=[
+            "none",
+            "generic",
+            "grok-imagine",
+            "flux",
+            "sd3",
+            "midjourney",
+            "keyframe",
+            "comfyui",
+        ],
         default="none",
     )
     parser.add_argument("--previous-review", help="prior shot-review.json for revision impact")

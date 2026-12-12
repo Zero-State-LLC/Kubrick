@@ -536,7 +536,8 @@
     "sd3",
     "midjourney",
     "grok-imagine",
-    "keyframe"
+    "keyframe",
+    "comfyui"
   ],
   "artifact_types": [
     "cinematic-project-state",
