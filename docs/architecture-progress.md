@@ -1,4 +1,26 @@
-# Architecture progress
+# Kubrick architecture guide
+
+Start with the [ownership map](#ownership-map) to locate a rule or the
+[change guide](#change-guide-and-remaining-work) to plan an edit.
+The decision records explain why similar-looking rules sometimes stay separate.
+
+## Results at merge
+
+[PR #161](https://github.com/Zero-State-LLC/Kubrick/pull/161) merged into
+`main` at [2b11267](https://github.com/Zero-State-LLC/Kubrick/commit/2b1126719588683bde770a4566f0bcdc6ac36ad8).
+The comparison counts the production source once, excluding the generated mirror.
+
+| Static measure | Before | At merge |
+|---|---:|---:|
+| Production Python modules | 158 | 161 |
+| Runtime import edges | 400 | 442 |
+| Groups of modules in runtime cycles | 4 | 0 |
+| Groups of identical top-level function bodies | 26 | 4 |
+
+More modules import the rule owner directly. This increased the number of
+edges while removing circular dependencies. Two pairs of modules still
+reference each other for type checking. The runtime check excludes those
+imports and cannot detect cycles created by dynamic loading.
 
 ## Baseline at a6d2a5f
 
