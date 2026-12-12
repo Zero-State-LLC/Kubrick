@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 
 from kubrick.plan.lock_evidence import carrier_for
 from kubrick.plan.storyboard import frame_id
-from kubrick.qc.vision_observe import score_take
+from kubrick.qc.vision_observe import evidence_gap, score_take
 from kubrick.runtime.io_safety import write_text_bounded
 from kubrick.runtime.structured_io import load_mapping
 from kubrick.runtime.value_coerce import as_number as _float
@@ -185,7 +185,7 @@ def _band(
     low, high = _float(raw[0]), _float(raw[1])
     value = _float(measured.get(key))
     if low is None or high is None or value is None:
-        return [_gap_row(hold_id, f"{key} is missing")]
+        return [evidence_gap(hold_id, f"{key} is missing")]
     score = 0 if low <= value <= high else 2
     return [_defect_row(hold_id, score, key if score == 2 else None)]
 
@@ -195,10 +195,10 @@ def _safe(measured: Mapping[str, object]) -> list[dict[str, object]]:
         return []
     raw = measured.get("face_point")
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)) or len(raw) != 2:
-        return [_gap_row("safe_zone", "face_point is missing")]
+        return [evidence_gap("safe_zone", "face_point is missing")]
     x, y = _float(raw[0]), _float(raw[1])
     if x is None or y is None:
-        return [_gap_row("safe_zone", "face_point is missing")]
+        return [evidence_gap("safe_zone", "face_point is missing")]
     inside = _SAFE[0] <= x <= _SAFE[1] and _SAFE[2] <= y <= _SAFE[3]
     code = None if inside else "safe_zone"
     warning_code = None if inside else "SAFE_ZONE_VIOLATION"
@@ -213,7 +213,7 @@ def _tilt(ask: Mapping[str, object], measured: Mapping[str, object]) -> list[dic
         limit = 2.0
     value = _float(measured.get("horizon_tilt"))
     if value is None:
-        return [_gap_row("horizon", "horizon_tilt is missing")]
+        return [evidence_gap("horizon", "horizon_tilt is missing")]
     score = 2 if abs(value) > limit else 0
     return [_defect_row("horizon", score, "horizon_tilt" if score == 2 else None)]
 
@@ -225,7 +225,7 @@ def _flag_off(
         return []
     value = measured.get(key)
     if not isinstance(value, bool):
-        return [_gap_row(hold_id, f"{key} is missing")]
+        return [evidence_gap(hold_id, f"{key} is missing")]
     return [_defect_row(hold_id, 0 if value else 2, None if value else code)]
 
 
@@ -234,7 +234,7 @@ def _axis(measured: Mapping[str, object]) -> list[dict[str, object]]:
         return []
     crossed = measured.get("axis_crossed")
     if not isinstance(crossed, bool):
-        return [_gap_row("axis", "axis_crossed is missing")]
+        return [evidence_gap("axis", "axis_crossed is missing")]
     bridged = measured.get("axis_bridge") is True
     score = 2 if crossed and not bridged else 0
     return [_defect_row("axis", score, "screen_dir_180" if score == 2 else None)]
@@ -248,7 +248,7 @@ def _brightness(
     limit = _float(ask.get("brightness_max"))
     value = _float(measured.get("brightness"))
     if limit is None or value is None:
-        return [_gap_row("brightness", "brightness is missing")]
+        return [evidence_gap("brightness", "brightness is missing")]
     score = 2 if value > limit else 0
     return [_defect_row("brightness", score, "brightness" if score == 2 else None)]
 
@@ -258,7 +258,7 @@ def _text(ask: Mapping[str, object], measured: Mapping[str, object]) -> list[dic
         return []
     present = measured.get("text_present")
     if not isinstance(present, bool):
-        return [_gap_row("text", "text_present is missing")]
+        return [evidence_gap("text", "text_present is missing")]
     allowed = ask.get("text_render") is True
     score = 2 if present and not allowed else 0
     return [_defect_row("text", score, "text_render" if score == 2 else None)]
@@ -270,9 +270,9 @@ def _count(ask: Mapping[str, object], measured: Mapping[str, object]) -> list[di
     want = ask.get("char_count")
     got = measured.get("char_count")
     if isinstance(want, bool) or isinstance(got, bool):
-        return [_gap_row("characters", "char_count is missing")]
+        return [evidence_gap("characters", "char_count is missing")]
     if not isinstance(want, int) or not isinstance(got, int):
-        return [_gap_row("characters", "char_count is missing")]
+        return [evidence_gap("characters", "char_count is missing")]
     score = 0 if got == want else 2
     return [_defect_row("characters", score, "char_count" if score == 2 else None)]
 
@@ -282,7 +282,7 @@ def _turn(measured: Mapping[str, object]) -> list[dict[str, object]]:
         return []
     pose = measured.get("pose")
     if not isinstance(pose, str):
-        return [_gap_row("asymmetry", "pose is missing")]
+        return [evidence_gap("asymmetry", "pose is missing")]
     risk = pose.strip() in {"three_quarter", "three_quarter_l", "three_quarter_r"}
     return [_defect_row(
         "asymmetry",
@@ -312,10 +312,6 @@ def _defect_row(
         if code in {"crop_line", "safe_zone"}:
             row["blocks"] = True
     return row
-
-
-def _gap_row(hold_id: str, message: str) -> dict[str, object]:
-    return {"hold_id": hold_id, "status": "NOT_COMPUTABLE", "message": message}
 
 
 def _defects(value: object) -> list[dict[str, object]]:

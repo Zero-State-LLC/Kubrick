@@ -38,7 +38,6 @@ from kubrick.gates.board_image_ledger import (
 )
 from kubrick.gates.board_image_plan import (
     DEFAULT_IDENTITY_THRESHOLD,
-    as_list,
     board_source,
     crop_hint,
     frame_label,
@@ -72,6 +71,7 @@ from kubrick.qc.board_vision import (
     resolve_judge,
 )
 from kubrick.runtime.runtime_identity import value_digest as fingerprint
+from kubrick.runtime.value_coerce import as_list
 
 __all__ = [
     "DEFAULT_IDENTITY_THRESHOLD",

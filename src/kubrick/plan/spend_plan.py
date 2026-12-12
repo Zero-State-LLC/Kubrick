@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from kubrick.plan.storyboard import frame_field, frame_id, warning
 from kubrick.prompts.prompt_text import character_lock_clauses
 from kubrick.providers.provider_capabilities import capabilities_for_document, pricing_for
+from kubrick.runtime.value_coerce import as_list
 
 CHECKLIST = (
     "on -32602 or 'Job not found', check get_movie includeCredits before any retry",
@@ -171,19 +172,13 @@ def shot_count_warning(
 
 def _identity_pool(document: Mapping[str, object]) -> list[str]:
     locks: list[str] = []
-    locks.extend(str(item) for item in _as_list(document.get("character_locks")))
+    locks.extend(str(item) for item in as_list(document.get("character_locks")))
     raw = document.get("characters")
     if isinstance(raw, Mapping):
         for spec in raw.values():
             if isinstance(spec, Mapping):
-                locks.extend(str(item) for item in _as_list(spec.get("character_locks")))
+                locks.extend(str(item) for item in as_list(spec.get("character_locks")))
     return character_lock_clauses(locks, from_lock=True)
-
-
-def _as_list(value: object) -> list[object]:
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-        return list(value)
-    return []
 
 
 def _is_wardrobe(clause: str) -> bool:

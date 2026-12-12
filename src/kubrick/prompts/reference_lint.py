@@ -13,9 +13,9 @@ from collections.abc import Mapping, Sequence
 
 from kubrick.gates.hold_scope import frame_view, view_clauses
 from kubrick.plan.brief_constraints import negative_form, string_list
+from kubrick.plan.continuity_locks import normalized_lock
 from kubrick.plan.reference_scope import declares_feature as declares_feature
 from kubrick.plan.reference_scope import frame_locks as frame_locks
-from kubrick.plan.reference_scope import normalized_lock
 from kubrick.plan.reference_scope import reference_attached as reference_attached
 from kubrick.plan.reference_scope import wardrobe_lines_for as wardrobe_lines_for
 from kubrick.plan.storyboard import characters_of, frame_field, frame_id, reference_id, warning

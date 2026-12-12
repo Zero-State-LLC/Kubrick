@@ -10,8 +10,9 @@ from pathlib import Path
 
 from kubrick.gates.board_lock_checks import atomic_checks, explicit_checks, invalid_check
 from kubrick.plan.storyboard import characters_of as characters_of
+from kubrick.runtime.value_coerce import as_list as as_list
 from kubrick.runtime.value_coerce import as_number as _number
-from kubrick.runtime.value_coerce import as_text
+from kubrick.runtime.value_coerce import as_text, mapping_or_empty
 
 # Max cosine similarity over the approved views, DINOv2-small CLS features on
 # the character crop. Calibrated on MYSLEF EP-01 (docs/BOARD-IMAGE-CALIBRATION.md):
@@ -23,16 +24,6 @@ DEFAULT_IDENTITY_THRESHOLD = 0.50
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 _HIDDEN_VIEWS = frozenset({"back", "rear", "back_view", "occluded", "head_occluded"})
 _IDENTITY_GROUPS = ("views", "head_lock")
-
-
-def _map(value: object) -> Mapping[str, object]:
-    return value if isinstance(value, Mapping) else {}
-
-
-def as_list(value: object) -> list[object]:
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-        return list(value)
-    return []
 
 
 def frame_labels(frame: Mapping[str, object], index: int) -> set[str]:
@@ -65,7 +56,7 @@ def board_source(
     ``start_frame.asset`` is checked only when it resolves to a local image
     file. A provider asset id has no pixels here and is reported, not checked.
     """
-    start = _map(frame.get("start_frame"))
+    start = mapping_or_empty(frame.get("start_frame"))
     explicit = as_text(frame.get("board_image")) or as_text(start.get("board_image"))
     if explicit:
         return _resolve(explicit, base_dir), True, explicit
@@ -93,7 +84,7 @@ def is_hard_cut(frame: Mapping[str, object]) -> bool:
 
 
 def _board_view(frame: Mapping[str, object]) -> str:
-    start = _map(frame.get("start_frame"))
+    start = mapping_or_empty(frame.get("start_frame"))
     view = as_text(frame.get("board_view")) or as_text(start.get("view"))
     return view.casefold().replace("-", "_").replace(" ", "_")
 
@@ -119,13 +110,13 @@ def on_screen(frame: Mapping[str, object], names: Sequence[str]) -> list[str]:
 
 def identity_views(spec: Mapping[str, object], base_dir: Path) -> list[Path]:
     """Approved identity views from ``ref_pack.views`` and ``ref_pack.head_lock``."""
-    pack = _map(spec.get("ref_pack"))
+    pack = mapping_or_empty(spec.get("ref_pack"))
     found: list[Path] = []
     for group in _IDENTITY_GROUPS:
         raw = pack.get(group)
         rows = [raw] if isinstance(raw, Mapping) else as_list(raw)
         for row in rows:
-            entry = _map(row)
+            entry = mapping_or_empty(row)
             role = as_text(entry.get("ref_role")) or "identity"
             path = as_text(entry.get("path"))
             if path and role == "identity":
@@ -150,12 +141,12 @@ def lock_questions(
         if isinstance(item, str) and item.strip():
             rows.append((item.strip(), item.strip(), {}))
         else:
-            row = _map(item)
+            row = mapping_or_empty(item)
             text = _lock_text(row)
             if text or row.get("checks"):
                 rows.append((as_text(row.get("id")) or text, text, row))
     for item in as_list(document.get("locks")):
-        row = _map(item)
+        row = mapping_or_empty(item)
         if as_text(row.get("character")) != name:
             continue
         text = _lock_text(row)
@@ -169,7 +160,7 @@ def lock_questions(
         elif text:
             candidates.extend(atomic_checks(name, lock_id, text, row.get("severity")))
     for item in as_list(spec.get("board_checks")):
-        row = _map(item)
+        row = mapping_or_empty(item)
         question = as_text(row.get("question"))
         candidates.extend(explicit_checks(as_text(row.get("id")) or question, [row]))
     return _merge_duplicates(candidates)
@@ -206,9 +197,10 @@ def identity_threshold_for(
     """CLI value, else ``ref_pack.identity_threshold``, else the plan, else the default."""
     candidates: list[tuple[str, object]] = [
         ("--board-identity-threshold", explicit),
-        ("ref_pack.identity_threshold", _map(spec.get("ref_pack")).get("identity_threshold")),
+        ("ref_pack.identity_threshold",
+         mapping_or_empty(spec.get("ref_pack")).get("identity_threshold")),
         ("board_image_gate.identity_threshold",
-         _map(document.get("board_image_gate")).get("identity_threshold")),
+         mapping_or_empty(document.get("board_image_gate")).get("identity_threshold")),
     ]
     for source, raw in candidates:
         if raw is None:
@@ -236,7 +228,7 @@ def crop_hint(method: str) -> str | None:
 
 
 def subject_box(frame: Mapping[str, object], name: str, single: bool) -> Sequence[object] | None:
-    boxes = _map(frame.get("board_subject_boxes"))
+    boxes = mapping_or_empty(frame.get("board_subject_boxes"))
     raw = boxes.get(name)
     if raw is None and single:
         raw = frame.get("board_subject_box")

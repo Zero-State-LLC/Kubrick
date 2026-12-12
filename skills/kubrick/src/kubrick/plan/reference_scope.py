@@ -4,12 +4,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from kubrick.plan.brief_constraints import string_list
-from kubrick.plan.continuity_locks import wardrobe_lines
+from kubrick.plan.continuity_locks import normalized_lock, wardrobe_lines
 from kubrick.plan.storyboard import characters_of, frame_field, screen_mode
-
-
-def normalized_lock(text: str) -> str:
-    return " ".join(text.casefold().split())
 
 
 def _owners(document: Mapping[str, object]) -> dict[str, set[str]]:

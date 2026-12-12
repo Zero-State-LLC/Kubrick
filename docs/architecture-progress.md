@@ -126,3 +126,11 @@ cache between requests. Two three-frame calls previously loaded six
 times and now load twice. Import the existing matcher under its tested
 name instead of forwarding the same arguments. The combined technique,
 warning and board regression run passed 78 tests.
+
+### ADR 10. Own findings and gaps at the producing boundary
+
+Prompt guardrails own the common finding envelope. Vision observation
+owns missing-evidence rows. Both board consumers use the same rule.
+Share lock normalization, list copying and empty-mapping defaults without
+changing optional mapping or string coercion. The focused 78-test run
+covered these caller migrations and the Ruff ratchet showed no increases.

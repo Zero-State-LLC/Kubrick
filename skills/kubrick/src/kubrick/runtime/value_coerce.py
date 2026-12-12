@@ -67,3 +67,13 @@ def string_keyed_dict(value: object) -> dict[str, object] | None:
     if not isinstance(value, dict):
         return None
     return {str(key): item for key, item in value.items()}
+
+
+def mapping_or_empty(value: object) -> Mapping[str, object]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def as_list(value: object) -> list[object]:
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+        return list(value)
+    return []

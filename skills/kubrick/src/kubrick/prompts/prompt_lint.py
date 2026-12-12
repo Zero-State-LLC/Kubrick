@@ -9,7 +9,7 @@ import re
 from collections.abc import Mapping, Sequence
 
 from kubrick.plan.storyboard import chain_source
-from kubrick.prompts.prompt_guardrails import GUARDRAIL_BLOCKING, guardrail_findings
+from kubrick.prompts.prompt_guardrails import GUARDRAIL_BLOCKING, finding, guardrail_findings
 from kubrick.runtime.value_coerce import as_text
 
 _DEFAULT_ALIASES = {
@@ -44,10 +44,6 @@ BLOCKING = frozenset({
 }) | GUARDRAIL_BLOCKING
 
 
-def _finding(code: str, message: str, suggestion: str = "") -> dict[str, str]:
-    return {"code": code, "message": f"{code}: {message}", "suggestion": suggestion}
-
-
 def brand_aliases(document: Mapping[str, object] | None) -> dict[str, str]:
     """Brief aliases override the built-in unbranded canvas pair."""
     found = dict(_DEFAULT_ALIASES)
@@ -79,14 +75,14 @@ def rewrite_surface(
             continue
         replacement = table[phrase]
         rewritten = pattern.sub(replacement, rewritten)
-        findings.append(_finding(
+        findings.append(finding(
             "BRAND_TERM",
             f"{phrase} rewritten to {replacement}",
             replacement,
         ))
     if _TEARS.search(rewritten) and _PANTS.search(rewritten):
         rewritten = _TEARS.sub(_FABRIC, rewritten)
-        findings.append(_finding(
+        findings.append(finding(
             "WEAK_NEGATION",
             "no tears on sweatpants rewritten to the intact-fabric line",
             _FABRIC,
@@ -114,7 +110,7 @@ def lint_text(
     findings.extend(_conflicts(text, [*holds, *declared]))
     findings.extend(_hold_conflicts(text, holds))
     if _META.search(text):
-        findings.append(_finding(
+        findings.append(finding(
             "META_WORD",
             "gibberish or no-real-words would be printed as on-screen text",
             "describe unreadable marks without naming the word",
@@ -166,7 +162,7 @@ def missing_board_locks(prompt: str, locks: Sequence[str]) -> list[dict[str, str
     for lock in locks:
         text = lock.strip()
         if text and text.casefold() not in folded:
-            findings.append(_finding(
+            findings.append(finding(
                 "LOCK_MISSING_IN_BOARD",
                 f"board prompt omits scoped lock {text}",
                 text,
@@ -215,7 +211,7 @@ def _conflicts(
     findings: list[dict[str, str]] = []
     for word in sorted(negated):
         if re.search(rf"\b{re.escape(word)}\b", outside):
-            findings.append(_finding(
+            findings.append(finding(
                 "POSITIVE_NEGATIVE_CONFLICT",
                 f"prompt names {word} and also says no {word}",
                 f"keep one statement about {word}",
@@ -225,7 +221,7 @@ def _conflicts(
 def _hold_conflicts(text: str, holds: Sequence[str]) -> list[dict[str, str]]:
     blob = " ".join(holds)
     if _BULBOUS.search(text) and _HEAD_HOLD.search(blob):
-        return [_finding(
+        return [finding(
             "HOLD_CONTRADICTION",
             "big bulbous head contradicts the head-size hold",
             "state the numeric head ratio and drop the size adjective",
@@ -243,7 +239,7 @@ def _motion(
     findings: list[dict[str, str]] = []
     blob = " ".join(part for part in (text, _resolution_blob(frame), as_text(resolution)) if part)
     if _SMALL.search(text) and _low_res(blob, frame, resolution):
-        findings.append(_finding(
+        findings.append(finding(
             "SMALL_FG_MOTION_LOW_RES",
             "small foreground motion at 480p does not render",
             _registry_suggestion(
@@ -253,7 +249,7 @@ def _motion(
         ))
     seconds = _duration_value(duration, frame)
     if (seconds is not None and 0 < seconds < 1) or _SUBSECOND.search(text):
-        findings.append(_finding(
+        findings.append(finding(
             "SUBSECOND_TIMING_IGNORED",
             "a sub-second beat is dropped by the generator",
             _registry_suggestion(
@@ -262,7 +258,7 @@ def _motion(
             ),
         ))
     if chained or _HOLD_MARK.search(text) or _frame_chained(frame):
-        findings.append(_finding(
+        findings.append(finding(
             "START_HOLD_1_6S",
             "a chained start holds about 1.6 seconds before the action",
             _registry_suggestion("start_hold", "trim the hold in the cut list"),

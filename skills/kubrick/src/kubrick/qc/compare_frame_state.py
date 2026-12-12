@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from kubrick.runtime.io_safety import PathSafetyError, write_text_bounded
+from kubrick.runtime.value_coerce import mapping_or_empty
 
 _FIELDS = ("node_states", "motif_ownership", "object_states", "light_states", "material_states")
 _EXIT = {"VALID": 0, "INVALID": 1, "NOT_COMPUTABLE": 4}
@@ -28,10 +29,6 @@ def load(path: str) -> object:
     return {} if loaded is None else loaded
 
 
-def _map(value: object) -> Mapping[str, object]:
-    return value if isinstance(value, Mapping) else {}
-
-
 def _strings(value: object) -> list[str]:
     if not isinstance(value, list):
         return []
@@ -42,7 +39,7 @@ def _frames(storyboard: Mapping[str, object]) -> list[Mapping[str, object]]:
     raw = storyboard.get("frames")
     if not isinstance(raw, list):
         return []
-    return [_map(item) for item in raw]
+    return [mapping_or_empty(item) for item in raw]
 
 
 def _id_errors(frames: Sequence[Mapping[str, object]]) -> list[str]:
@@ -57,7 +54,7 @@ def _id_errors(frames: Sequence[Mapping[str, object]]) -> list[str]:
 def _deltas(left: Mapping[str, object], right: Mapping[str, object]) -> dict[str, object]:
     deltas: dict[str, object] = {}
     for field in _FIELDS:
-        a, b = _map(left.get(field)), _map(right.get(field))
+        a, b = mapping_or_empty(left.get(field)), mapping_or_empty(right.get(field))
         changed = {
             key: {"from": a.get(key), "to": b.get(key)}
             for key in sorted(set(a) | set(b))
@@ -98,7 +95,7 @@ def _transition(
 
 
 def compare(document: object) -> dict[str, object]:
-    storyboard = _map(document)
+    storyboard = mapping_or_empty(document)
     frames = _frames(storyboard)
     errors = _id_errors(frames)
     if not isinstance(document, Mapping):

@@ -58,12 +58,12 @@ def resolve_state(states: Mapping[str, str], token: str) -> str | None:
     return _resolve_state(states, token)
 
 
-def _norm(text: str) -> str:
+def normalized_lock(text: str) -> str:
     return " ".join(text.casefold().split())
 
 
 def _introduces(added: str, pending: str) -> bool:
-    left, right = _norm(added), _norm(pending)
+    left, right = normalized_lock(added), normalized_lock(pending)
     return bool(left and right and (left in right or right in left))
 
 
