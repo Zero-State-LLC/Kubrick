@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from kubrick.paths import SKILL_ROOT
+from kubrick.symbolic_eval.hermes_cases import symbolic_interpretation_cases
 
 try:
     import yaml
@@ -50,6 +51,7 @@ def main():
         required=["retrieval-receipt.yaml","motif-graph.private.yaml","structured-symbolic-packet.yaml","structured-anti-slop-report.json","audience-constraints.yaml","text-anti-slop-report.json","schema-graph.json","compile-receipt.json"]
         ok=all((compile_out/name).exists() for name in required)
         results.append({"name":"compiler_artifacts","status":"PASS" if ok else "FAIL","returncode":0 if ok else 1,"expected":0,"stdout":json.dumps(required),"stderr":""})
+    results.extend(symbolic_interpretation_cases(ROOT))
     summary={"suite":"kubrick-hermes-evals","passed":sum(r["status"]=="PASS" for r in results),"failed":sum(r["status"]=="FAIL" for r in results),"results":results}
     out=ROOT/"out"/"kubrick"/"eval-report.json"; out.parent.mkdir(parents=True,exist_ok=True); out.write_text(json.dumps(summary,indent=2),encoding="utf-8")
     print(json.dumps(summary,indent=2)); raise SystemExit(1 if summary["failed"] else 0)
