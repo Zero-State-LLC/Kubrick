@@ -86,3 +86,13 @@ no generated text. Both paths share reference scope and evidence ordering.
 The two regressions now pass, along with 50 focused lock and board tests.
 The static graph now has only two reciprocal type-only pairs. Two long
 lines from earlier migrations were wrapped after the lint ratchet flagged them.
+
+### ADR 6. Reject import cycles and duplicate shared readers in CI
+
+The full contributor profile collects tests/test_architecture.py. It
+topologically checks 161 production modules and 427 static runtime edges,
+including function-local imports. Two additional annotation-only imports
+connect board results to backend types and artifact writing to engine
+types. Keep those under TYPE_CHECKING. The duplicate check compares
+function bodies after excluding docstrings. It catches copied implementations,
+not all semantic equivalents. All 18 tests under tests/ passed.
