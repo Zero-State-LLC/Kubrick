@@ -82,7 +82,7 @@ def preflight(
             endpoint,
         )
     probed_route = view.get("route")
-    if probed_route not in _ROUTES:
+    if not isinstance(probed_route, str) or probed_route not in _ROUTES:
         return _report(
             "NOT_COMPUTABLE",
             [_error("ROUTE_UNKNOWN", "ComfyUI probe did not report a local or cloud route")],
@@ -174,6 +174,18 @@ def prepare_queue(
             steps,
             "NOT_COMPUTABLE",
             [_error("WORKFLOW_MISSING", "ComfyUI packet has no API-format workflow")],
+            warnings=warnings,
+            adapted=adapted,
+        )
+    duplicate = _duplicate_frame_key(adapted)
+    if duplicate is not None:
+        steps.append(_step(state, PREFLIGHT_FAILED))
+        _strip_workflows(adapted)
+        return _job(
+            steps[-1]["state"],
+            steps,
+            "NOT_COMPUTABLE",
+            [_error("DUPLICATE_FRAME_ID", f"ComfyUI frame id {duplicate} is repeated")],
             warnings=warnings,
             adapted=adapted,
         )
@@ -382,6 +394,28 @@ def _missing(
     ]
 
 
+def _frame_key(frame: Mapping[str, Any], index: int) -> str:
+    frame_id = frame.get("frame_id")
+    if isinstance(frame_id, str) and frame_id:
+        return frame_id
+    return f"frame-{index + 1}"
+
+
+def _duplicate_frame_key(adapted: Mapping[str, Any]) -> str | None:
+    frames = adapted.get("frames")
+    if not isinstance(frames, Sequence) or isinstance(frames, (str, bytes)):
+        return None
+    seen: set[str] = set()
+    for index, frame in enumerate(frames):
+        if not isinstance(frame, Mapping):
+            continue
+        key = _frame_key(frame, index)
+        if key in seen:
+            return key
+        seen.add(key)
+    return None
+
+
 def _workflows(adapted: Mapping[str, Any]) -> dict[str, Any]:
     found: dict[str, Any] = {}
     frames = adapted.get("frames")
@@ -392,9 +426,7 @@ def _workflows(adapted: Mapping[str, Any]) -> dict[str, Any]:
             continue
         workflow = frame.get("workflow")
         if isinstance(workflow, Mapping):
-            frame_id = frame.get("frame_id")
-            key = frame_id if isinstance(frame_id, str) and frame_id else f"frame-{index + 1}"
-            found[key] = dict(workflow)
+            found[_frame_key(frame, index)] = dict(workflow)
     return found
 
 

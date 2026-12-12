@@ -186,6 +186,48 @@ def test_probe_errors_fail_closed() -> None:
     assert _codes(string_flag) == ["PROBE_INCOMPLETE"]
 
 
+def test_non_string_probe_route_is_not_computable() -> None:
+    listed = prepare_queue(_packet(), _request(), RecordingProbe(_view(route=["local"])))
+    assert listed["status"] == "NOT_COMPUTABLE"
+    assert listed["state"] == "FAILED"
+    assert _codes(listed) == ["ROUTE_UNKNOWN"]
+    assert "workflows" not in listed
+    assert "workflow" not in listed["adapted"]["frames"][0]
+    mapped = preflight(_request(), RecordingProbe(_view(route={"kind": "local"})))
+    assert mapped["status"] == "NOT_COMPUTABLE"
+    assert _codes(mapped) == ["ROUTE_UNKNOWN"]
+    numbered = preflight(_request(), RecordingProbe(_view(route=1)))
+    assert numbered["status"] == "NOT_COMPUTABLE"
+    assert _codes(numbered) == ["ROUTE_UNKNOWN"]
+
+
+def test_duplicate_frame_id_does_not_queue() -> None:
+    probe = RecordingProbe(_view())
+    packet = _packet()
+    packet["frames"].append(copy.deepcopy(packet["frames"][0]))
+    result = prepare_queue(packet, _request(), probe)
+    assert probe.calls == []
+    assert result["status"] == "NOT_COMPUTABLE"
+    assert result["state"] == "FAILED"
+    assert _codes(result) == ["DUPLICATE_FRAME_ID"]
+    assert "frame-001" in result["errors"][0]["message"]
+    assert "workflows" not in result
+    assert "workflow" not in result["adapted"]["frames"][0]
+    assert "workflow" not in result["adapted"]["frames"][1]
+
+
+def test_distinct_frame_ids_queue_every_workflow() -> None:
+    probe = RecordingProbe(_view())
+    packet = _packet()
+    second = copy.deepcopy(packet["frames"][0])
+    second["frame_id"] = "frame-002"
+    packet["frames"].append(second)
+    result = prepare_queue(packet, _request(), probe)
+    assert result["status"] == "QUEUED"
+    assert set(result["workflows"]) == {"frame-001", "frame-002"}
+    assert len(result["adapted"]["frames"]) == 2
+
+
 def test_missing_model_lora_and_node_are_explicit() -> None:
     empty = prepare_queue(_packet(), _request(), RecordingProbe(_view(models=[])))
     assert empty["status"] == "PREFLIGHT_FAILED"
