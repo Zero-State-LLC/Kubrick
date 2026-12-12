@@ -9,6 +9,14 @@ Shipped history is [`CHANGELOG.md`](../CHANGELOG.md). The standing release
 gate is [`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md). Versioned notes from
 v0.11 through v0.23 are in [`archive/releases/`](archive/releases/).
 
+## Merged on main, unreleased
+
+[Architecture refactor #161](https://github.com/Zero-State-LLC/Kubrick/pull/161)
+removed all four groups of runtime import cycles identified by static analysis.
+Planning, prompts and quality checks now share storyboard readers. The
+[change guide](architecture-progress.md#change-guide-and-remaining-work)
+lists which modules to edit and which policy decisions remain open.
+
 ## Shipped in 0.27.15
 
 - Prompt guardrails: `END_CARD_SPACE` and `UI_OUTSIDE_SCREEN` block before Jev; `PROP_LETTERING_UNLOCKED`, `ACTION_NOT_COMPLETED` and `HANDWRITTEN_TEXT_IN_PROMPT` warn. See `docs/PROMPT-GUARDRAILS.md`.

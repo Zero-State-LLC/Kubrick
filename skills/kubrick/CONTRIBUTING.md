@@ -17,6 +17,18 @@ optional for the validation profile.
 Coding agents follow [`AGENTS.md`](AGENTS.md) (`CLAUDE.md` is a thin pointer
 there). Non-trivial work starts with [`intent/`](intent/README.md).
 
+## Changing shared rules
+
+Use the [ownership map](docs/architecture-progress.md#ownership-map) before
+adding a reader or importing a compiler. For example, a lock warning can
+inspect evidence directly. Calling the prompt renderer from a warning can
+send execution back into the same check.
+
+From the repository root, run `python -m pytest -q tests/test_architecture.py`
+to check for runtime import cycles and duplicate shared readers. To trace
+an unexpected dependency, run `python tests/test_architecture.py`. The
+printed graph also includes imports used only for type checking.
+
 ## Workflow
 
 1. Branch from `main` (Hermes) or `openclaw` (OpenClaw edition only).
