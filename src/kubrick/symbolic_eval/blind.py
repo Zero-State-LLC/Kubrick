@@ -8,6 +8,8 @@ from kubrick.runtime.value_coerce import as_mapping
 from kubrick.runtime.value_coerce import as_text as text_of
 from kubrick.symbolic_eval.common import (
     content_tokens,
+    contradicted,
+    negated_words,
     section,
     status_of,
     token_bag,
@@ -83,8 +85,22 @@ def _check_claim(claim: Mapping[str, object]) -> tuple[list[dict[str, str]], lis
         )
         return violations, gaps
     bag = token_bag(observed)
-    missing = [token for token in content_tokens(residue) if not token_supported(token, bag)]
-    if not content_tokens(residue):
+    residue_tokens = content_tokens(residue)
+    negated = negated_words(residue)
+    if any(contradicted(token, negated) for token in content_tokens(observed)):
+        violations.append(
+            violation(
+                "BLIND_CONTRADICTION",
+                shot_id=shot_id,
+                timestamp=timestamp,
+                track_id=track,
+                formula="hint_free_blind_reader",
+                detail="residue negates an observed token",
+            )
+        )
+        return violations, gaps
+    missing = [token for token in residue_tokens if not token_supported(token, bag)]
+    if not residue_tokens:
         gaps.append(
             violation(
                 "BLIND_RESIDUE_MISSING",

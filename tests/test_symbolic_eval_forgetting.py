@@ -76,6 +76,74 @@ def test_inverted_time_span_is_incomplete() -> None:
     assert any(row["code"] == "TIME_SPAN_ORDER" for row in report["gaps"])
 
 
+def test_release_closes_the_pressure_before_a_later_return() -> None:
+    ledger = _ledger()
+    appearances = ledger["appearances"]
+    assert isinstance(appearances, list)
+    appearances.append(
+        {
+            "scene_id": "scene-c",
+            "shot_id": "s7",
+            "timestamp": "00:02:00",
+            "character_id": "ada",
+        }
+    )
+    report = audit_forgetting(ledger)
+    assert report["status"] == "CLEAR"
+    assert report["violations"] == []
+
+
+def test_same_scene_release_closes_the_pressure() -> None:
+    ledger = _ledger()
+    entries = ledger["entries"]
+    assert isinstance(entries, list)
+    first = entries[0]
+    assert isinstance(first, dict)
+    released = dict(first)
+    released["shot_id"] = "s4"
+    released["timestamp"] = "00:00:40"
+    released["release"] = "the doorway closes on the transfer"
+    released["provenance_ref"] = "ledger:scene-a:s4"
+    del entries[1]
+    entries.append(released)
+    appearances = ledger["appearances"]
+    assert isinstance(appearances, list)
+    appearances.append(
+        {
+            "scene_id": "scene-c",
+            "shot_id": "s7",
+            "timestamp": "00:02:00",
+            "character_id": "ada",
+        }
+    )
+    report = audit_forgetting(ledger)
+    assert report["status"] == "CLEAR"
+    assert report["violations"] == []
+
+
+def test_carried_pressure_is_still_open_after_the_carry() -> None:
+    ledger = _ledger()
+    entries = ledger["entries"]
+    assert isinstance(entries, list)
+    second = entries[1]
+    assert isinstance(second, dict)
+    second["release"] = ""
+    appearances = ledger["appearances"]
+    assert isinstance(appearances, list)
+    appearances.append(
+        {
+            "scene_id": "scene-c",
+            "shot_id": "s7",
+            "timestamp": "00:02:00",
+            "character_id": "ada",
+        }
+    )
+    report = audit_forgetting(ledger)
+    assert report["status"] == "VIOLATION"
+    forgotten = next(row for row in report["violations"] if row["code"] == "SILENT_FORGETTING")
+    assert "s7" in forgotten["detail"]
+
+
 def test_character_who_does_not_return_is_not_charged() -> None:
     ledger = _ledger()
     entries = ledger["entries"]

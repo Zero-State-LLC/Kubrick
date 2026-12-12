@@ -137,6 +137,17 @@ def _audit_rows(rows: list[Row], appearances: list[Appearance]) -> list[dict[str
     for entry in rows:
         if entry.release:
             continue
+        release_at = min(
+            (
+                row.millis
+                for row in rows
+                if row.millis > entry.millis
+                and row.character_id == entry.character_id
+                and row.symbol_id == entry.symbol_id
+                and row.release
+            ),
+            default=None,
+        )
         later = [
             scene
             for scene in scenes
@@ -145,6 +156,8 @@ def _audit_rows(rows: list[Row], appearances: list[Appearance]) -> list[dict[str
         ]
         later.sort(key=lambda scene: _earliest(scene, rows, appearances))
         for scene in later:
+            if release_at is not None and _earliest(scene, rows, appearances) >= release_at:
+                break
             present = [
                 (item.millis, item.shot_id)
                 for item in appearances
@@ -157,14 +170,16 @@ def _audit_rows(rows: list[Row], appearances: list[Appearance]) -> list[dict[str
             )
             if not present:
                 continue
-            carried = any(
-                row.scene_id == scene
+            same_symbol = [
+                row
+                for row in rows
+                if row.scene_id == scene
                 and row.character_id == entry.character_id
                 and row.symbol_id == entry.symbol_id
-                and (row.pressure or row.release)
-                for row in rows
-            )
-            if carried:
+            ]
+            if any(row.release for row in same_symbol):
+                break
+            if any(row.pressure for row in same_symbol):
                 continue
             later_shot = min(present)[1]
             violations.append(

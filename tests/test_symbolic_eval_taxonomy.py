@@ -99,6 +99,56 @@ def test_widen_that_tightens_is_a_trajectory_contradiction() -> None:
     assert report["violations"][0]["formula"] == "sequence_trajectory"
 
 
+def test_trajectory_mapping_is_incomplete() -> None:
+    cinema = _cinema()
+    cinema["trajectory"] = {"dimension": "shot_scale", "direction": "widen"}
+    report = evaluate_taxonomy(cinema)
+    assert report["status"] == "INCOMPLETE"
+    assert any(row["code"] == "TRAJECTORY_MALFORMED" for row in report["gaps"])
+    levels = report["levels"]
+    assert isinstance(levels, dict)
+    sequence = levels["sequence_trajectory"]
+    assert isinstance(sequence, dict)
+    assert sequence["status"] == "INCOMPLETE"
+
+
+def test_trajectory_entry_that_is_not_a_record_is_incomplete() -> None:
+    cinema = _cinema()
+    cinema["trajectory"] = ["shot_scale"]
+    report = evaluate_taxonomy(cinema)
+    assert report["status"] == "INCOMPLETE"
+    assert any(row["code"] == "TRAJECTORY_MALFORMED" for row in report["gaps"])
+
+
+def test_continuity_mapping_is_incomplete() -> None:
+    cinema = _cinema()
+    shots = cinema["shots"]
+    assert isinstance(shots, list)
+    first = shots[0]
+    assert isinstance(first, dict)
+    first["continuity"] = {"against": "s2", "dimension": "angle", "relation": "hold"}
+    report = evaluate_taxonomy(cinema)
+    assert report["status"] == "INCOMPLETE"
+    assert any(row["code"] == "CONTINUITY_MALFORMED" for row in report["gaps"])
+    levels = report["levels"]
+    assert isinstance(levels, dict)
+    cross = levels["cross_shot"]
+    assert isinstance(cross, dict)
+    assert cross["status"] == "INCOMPLETE"
+
+
+def test_continuity_entry_that_is_not_a_record_is_incomplete() -> None:
+    cinema = _cinema()
+    shots = cinema["shots"]
+    assert isinstance(shots, list)
+    first = shots[0]
+    assert isinstance(first, dict)
+    first["continuity"] = ["hold"]
+    report = evaluate_taxonomy(cinema)
+    assert report["status"] == "INCOMPLETE"
+    assert any(row["code"] == "CONTINUITY_MALFORMED" for row in report["gaps"])
+
+
 def test_tighten_on_lighting_is_not_computable() -> None:
     cinema = _cinema()
     trajectory = cinema["trajectory"]

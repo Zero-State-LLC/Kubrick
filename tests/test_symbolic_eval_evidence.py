@@ -130,6 +130,15 @@ def test_hint_only_residue_fails_the_blind_reader() -> None:
     assert any(row["code"] == "BLIND_HINT_REQUIRED" for row in report["violations"])
 
 
+def test_negated_residue_contradicts_the_observed_form() -> None:
+    claim = _claim()
+    claim["residue"] = "no crack remains"
+    report = check_blind_reader([claim])
+    assert report["status"] == "VIOLATION"
+    assert any(row["code"] == "BLIND_CONTRADICTION" for row in report["violations"])
+    assert not any(row["code"] == "BLIND_UNRECOVERABLE" for row in report["violations"])
+
+
 def test_concept_word_absent_from_the_frame_is_unrecoverable() -> None:
     claim = _claim()
     claim["residue"] = "freedom"

@@ -51,12 +51,12 @@ Passing checks set the eval state to `VERIFIED`. The report `authority` remains 
 4. An operator's association claim is rejected when it has no shot-grounded observed form.
 5. An operator's claim is rejected when its content tokens survive only in prose or hints (text-stripped ablation).
 6. An operator's claim is rejected when the stripped observation negates a claim token.
-7. An operator's residue fails the blind reader when it is not recoverable from observed form. Hints do not rescue it.
+7. An operator's residue fails the blind reader when it is not recoverable from observed form. Hints do not rescue it. A residue that negates an observed token is a contradiction.
 8. An operator's association is rejected when it names a static object and supplies no action under pressure.
 9. An operator's high-prevalence motif is rejected when it lacks diegetic recurrence or mutation. A closure-verb explanation is rejected. Neither check consults an icon table.
-10. An operator sees silent forgetting when a character returns in a later scene and an open pressure is neither carried nor released, with both shot ids identified.
+10. An operator sees silent forgetting when a character returns in a later scene and an open pressure is neither carried nor released, with both shot ids identified. A later release closes that pressure, so a return after the release is not charged.
 11. An operator gets `NOT_COMPUTABLE` when a choice row lacks interaction reason, time span, or provenance, and the audit does not invent a forgetting charge.
-12. An operator receives within-shot, cross-shot, and sequence-trajectory results against the seven closed cinematography dimensions, with one rubric sentence per dimension.
+12. An operator receives within-shot, cross-shot, and sequence-trajectory results against the seven closed cinematography dimensions, with one rubric sentence per dimension. A trajectory or continuity value that is present but not a list of records is `NOT_COMPUTABLE`.
 13. An operator can rely on the lifecycle: only the transitions in the table below are accepted, and every other pair leaves the state unchanged.
 14. An operator running `check --action eval` executes the clean fixture and the stage-skip fixture with zero paid visual calls.
 
@@ -177,11 +177,11 @@ Automaton reports also include `satisfaction` and `formulas`. Taxonomy reports i
 | `color` | Exactly one token from `neutral`, `warm`, `cool`, `desaturated`, `saturated`, `monochrome` |
 | `focal_length` | Exactly one token from `wide`, `normal`, `telephoto` |
 
-`within_shot` applies that table. `cross_shot` checks `hold` (values equal) and `change` (values differ, and `reason` is non-empty). `sequence_trajectory` allows `tighten`, `hold`, and `widen` only on `shot_scale` and `focal_length`, using the order written above. The same directions on any other dimension are `NOT_COMPUTABLE`.
+`within_shot` applies that table. `cross_shot` checks `hold` (values equal) and `change` (values differ, and `reason` is non-empty). `sequence_trajectory` allows `tighten`, `hold`, and `widen` only on `shot_scale` and `focal_length`, using the order written above. The same directions on any other dimension are `NOT_COMPUTABLE`. A missing or empty trajectory or continuity list is no claim. A value that is present but not a list of records is `NOT_COMPUTABLE` and is not treated as an empty pass.
 
 ### Ledger
 
-A forgetting charge requires a later scene in which the same character appears, and no later row for that character and symbol that carries pressure or sets `release`. A character who does not return is not charged. Scene order follows the earliest readable timestamp.
+A later row that sets `release` for the same character and symbol closes that open pressure. Appearances after the release are not charged. A later row that carries pressure and does not set `release` keeps the pressure open for scenes after that row. A forgetting charge is the first later scene where the character appears and that scene neither releases the pressure nor carries it. A character who does not return is not charged. Scene order follows the earliest readable timestamp.
 
 ## Testing Decisions
 
@@ -190,9 +190,9 @@ Tests lock observable returns. They do not assert private helper names.
 - The state-machine test lists every allowed pair and rejects every other pair of the eight states and thirteen events. A rejected call returns the input state.
 - Automaton tests cover a full progression, a repeated stage, a skip, a regression that does not rewind, an unfinished sequence, a finished sequence that never reaches residue, an unknown stage, a missing shot id, and two motifs where one skip fails the packet.
 - Evidence tests cover missing evidence, prose-only survival, visual negation, static decoration, an action that does not meet the observed form, closure verbs, high prevalence without mutation, and high prevalence that does mutate.
-- Blind-reader tests cover a residue present in the frame, a residue present only in hints, and a concept word absent from the frame.
-- Forgetting tests cover a carried or released pressure, silent dropping on a later appearance, and a missing provenance ref that must not emit a forgetting code.
-- Taxonomy tests cover the seven criteria keys, an unknown token, a broken hold, a change without a reason, a tighten that actually tightens, and a tighten that widens.
+- Blind-reader tests cover a residue present in the frame, a residue present only in hints, a concept word absent from the frame, and a residue that negates an observed token.
+- Forgetting tests cover a carried or released pressure, silent dropping on a later appearance, a release that closes the pressure before a further return, and a missing provenance ref that must not emit a forgetting code.
+- Taxonomy tests cover the seven criteria keys, an unknown token, a broken hold, a change without a reason, a tighten that actually tightens, a tighten that widens, and a trajectory or continuity value that is not a list of records.
 - Pipeline tests load `evals/symbolic-interpretation/clear.yaml` and `stage-skip.yaml`, assert authority and `vlm_calls`, and assert that a terminal transition leaves later sections `NOT_RUN`.
 - A source scan asserts the package does not import a network or vision client.
 - `check --action eval` runs the two fixtures. The suite must not call a paid visual model.

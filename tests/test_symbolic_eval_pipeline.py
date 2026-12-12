@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
 from kubrick.symbolic_eval.pipeline import evaluate
 
@@ -116,6 +115,38 @@ def test_missing_provenance_is_not_computable() -> None:
     assert isinstance(gaps, list)
     assert any(isinstance(row, dict) and row["code"] == "MISSING_PROVENANCE" for row in gaps)
     assert "SILENT_FORGETTING" not in _codes(report, "forgetting")
+
+
+def test_negated_residue_rejects_before_the_ledger() -> None:
+    packet = cloned()
+    claims = packet["claims"]
+    assert isinstance(claims, list)
+    claim = claims[0]
+    assert isinstance(claim, dict)
+    claim["residue"] = "no crack remains"
+    report = evaluate(packet)
+    assert report["status"] == "REJECTED"
+    assert "BLIND_CONTRADICTION" in _codes(report, "blind_reader")
+    forgetting = report["forgetting"]
+    assert isinstance(forgetting, dict)
+    assert forgetting["status"] == "NOT_RUN"
+
+
+def test_malformed_trajectory_is_not_computable() -> None:
+    packet = cloned()
+    cinema = packet["cinematography"]
+    assert isinstance(cinema, dict)
+    cinema["trajectory"] = {"dimension": "shot_scale", "direction": "widen"}
+    report = evaluate(packet)
+    assert report["status"] == "NOT_COMPUTABLE"
+    taxonomy = report["taxonomy"]
+    assert isinstance(taxonomy, dict)
+    gaps = taxonomy["gaps"]
+    assert isinstance(gaps, list)
+    assert any(isinstance(row, dict) and row["code"] == "TRAJECTORY_MALFORMED" for row in gaps)
+    blind = report["blind_reader"]
+    assert isinstance(blind, dict)
+    assert blind["status"] == "NOT_RUN"
 
 
 def test_taxonomy_contradiction_rejects_during_evidence() -> None:

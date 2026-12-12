@@ -174,10 +174,31 @@ def _parse_shot(item: object) -> tuple[Shot | None, list[dict[str, str]]]:
                 )
     links: list[dict[str, str]] = []
     raw_links = row.get("continuity", [])
-    if isinstance(raw_links, list):
+    if raw_links is None:
+        raw_links = []
+    if not isinstance(raw_links, list):
+        gaps.append(
+            violation(
+                "CONTINUITY_MALFORMED",
+                shot_id=shot_id,
+                timestamp=timestamp,
+                formula="cross_shot",
+                detail="continuity is not a list",
+            )
+        )
+    else:
         for link in raw_links:
             mapped = as_mapping(link)
             if mapped is None:
+                gaps.append(
+                    violation(
+                        "CONTINUITY_MALFORMED",
+                        shot_id=shot_id,
+                        timestamp=timestamp,
+                        formula="cross_shot",
+                        detail="continuity entry is not a record",
+                    )
+                )
                 continue
             links.append(
                 {
@@ -385,9 +406,14 @@ def evaluate_taxonomy(packet: object) -> dict[str, object]:
         return _blank_levels("MISSING_TAXONOMY", "cinematography shots missing")
     shots: list[Shot] = []
     within_gaps: list[dict[str, str]] = []
+    cross_gaps: list[dict[str, str]] = []
     for item in raw_shots:
         shot, gaps = _parse_shot(item)
-        within_gaps.extend(gaps)
+        for gap in gaps:
+            if gap["formula"] == "cross_shot":
+                cross_gaps.append(gap)
+            else:
+                within_gaps.append(gap)
         if shot is not None:
             shots.append(shot)
     index: dict[str, Shot] = {}
@@ -405,17 +431,34 @@ def evaluate_taxonomy(packet: object) -> dict[str, object]:
             continue
         index[shot.shot_id] = shot
     cross_violations: list[dict[str, str]] = []
-    cross_gaps: list[dict[str, str]] = []
     for shot in index.values():
         found_violations, found_gaps = _cross(shot, index)
         cross_violations.extend(found_violations)
         cross_gaps.extend(found_gaps)
     raw_trajectory = row.get("trajectory", [])
     claims: list[dict[str, str]] = []
-    if isinstance(raw_trajectory, list):
+    trajectory_gaps: list[dict[str, str]] = []
+    if raw_trajectory is None:
+        raw_trajectory = []
+    if not isinstance(raw_trajectory, list):
+        trajectory_gaps.append(
+            violation(
+                "TRAJECTORY_MALFORMED",
+                formula="sequence_trajectory",
+                detail="trajectory is not a list",
+            )
+        )
+    else:
         for item in raw_trajectory:
             mapped = as_mapping(item)
             if mapped is None:
+                trajectory_gaps.append(
+                    violation(
+                        "TRAJECTORY_MALFORMED",
+                        formula="sequence_trajectory",
+                        detail="trajectory entry is not a record",
+                    )
+                )
                 continue
             claims.append(
                 {
@@ -423,7 +466,9 @@ def evaluate_taxonomy(packet: object) -> dict[str, object]:
                     "direction": norm_token(mapped.get("direction")),
                 }
             )
-    trajectory_violations, trajectory_gaps = _trajectory(list(index.values()), claims)
+    found_violations, found_gaps = _trajectory(list(index.values()), claims)
+    trajectory_violations = found_violations
+    trajectory_gaps.extend(found_gaps)
     levels = {
         "within_shot": _level([], within_gaps),
         "cross_shot": _level(cross_violations, cross_gaps),
