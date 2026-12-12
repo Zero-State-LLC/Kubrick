@@ -19,6 +19,8 @@ from kubrick.gates.causal_model import (
     _violation,
 )
 
+_SEAM_FIELDS = frozenset({"momentum", *_BOOL_FIELDS})
+
 
 def _resolve_tokens(
     parts: tuple[object, ...],
@@ -164,7 +166,7 @@ def _seam_map(
                     target=target,
                 ))
                 return None
-            if key in {"source", "target"}:
+            if key not in _SEAM_FIELDS:
                 continue
             if key in merged and not _same(merged[key], value):
                 violations.append(_violation(

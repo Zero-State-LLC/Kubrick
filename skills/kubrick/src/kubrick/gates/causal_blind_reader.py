@@ -50,6 +50,7 @@ _SO_SKIP = frozenset({"far", "much", "many", "long"})
 _STOP = frozenset({
     "a", "an", "the", "of", "to", "and", "or", "in", "on", "at",
     "is", "be", "as", "by", "that", "this",
+    "then", "andthen", "therefore", "but",
 })
 _WORD = re.compile(r"[A-Za-z0-9]+")
 
@@ -72,19 +73,26 @@ def _so_skipped(text: str, end: int) -> bool:
     return "".join(word) in _SO_SKIP
 
 
+def _fold_index(text: str) -> tuple[str, list[int]]:
+    """Case-fold ``text`` and map each folded index back to the original."""
+    parts: list[str] = []
+    origin: list[int] = []
+    for index, char in enumerate(text):
+        piece = char.casefold()
+        parts.append(piece)
+        origin.extend(index for _ in piece)
+    return "".join(parts), origin
+
+
 def _find_markers(text: str) -> list[tuple[int, int, str]]:
     """Marker spans as (start, end, THEREFORE|BUT) on ``text`` indexes."""
     if not isinstance(text, str) or not text:
         return []
-    folded = text.casefold()
-    if len(folded) != len(text):
-        folded = text
-    occupied = [False] * len(folded)
+    folded, origin = _fold_index(text)
+    occupied = [False] * len(text)
     found: list[tuple[int, int, str]] = []
     for phrase, kind in _PHRASES:
         needle = phrase.casefold()
-        if len(needle) != len(phrase):
-            continue
         start = 0
         while True:
             index = folded.find(needle, start)
@@ -94,13 +102,15 @@ def _find_markers(text: str) -> list[tuple[int, int, str]]:
             start = index + 1
             if not _bounded(folded, index, end):
                 continue
-            if any(occupied[index:end]):
+            left = origin[index]
+            right = origin[end - 1] + 1
+            if any(occupied[left:right]):
                 continue
             if phrase == "so" and _so_skipped(folded, end):
                 continue
-            for cursor in range(index, end):
+            for cursor in range(left, right):
                 occupied[cursor] = True
-            found.append((index, end, kind))
+            found.append((left, right, kind))
     return found
 
 

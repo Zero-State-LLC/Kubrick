@@ -251,12 +251,43 @@ def test_montage_does_not_reset_a_therefore_run() -> None:
     assert "CADENCE_FLAT" in _codes(result)
 
 
+def test_unknown_seam_keys_do_not_conflict() -> None:
+    result = evaluate({
+        "beats": [
+            _beat("b1", cut_seam={"momentum": "carryover", "note": "wide"}),
+            _therefore("b2", cut_seam={"momentum": "carryover", "note": "closer"}),
+        ],
+        "cut_seams": [{
+            "source": "b1",
+            "target": "b2",
+            "momentum": "carryover",
+            "note": "other",
+        }],
+    })
+    assert result["state"] == "PASSED"
+    clash = evaluate({
+        "beats": [_beat("b1"), _therefore("b2", cut_seam={"momentum": "carryover"})],
+        "cut_seams": [{"source": "b1", "target": "b2", "momentum": "break", "note": "same"}],
+    })
+    assert clash["state"] == "NOT_COMPUTABLE"
+    assert "CUT_SEAM_CONTRADICTION" in _codes(clash)
+
+
+def test_label_only_link_with_and_then_is_weak() -> None:
+    result = evaluate(_chain(
+        _beat("b1", text=""),
+        _beat("b2", text="", transition_type="THEREFORE", causal_link="THEREFORE AND_THEN"),
+    ))
+    assert result["state"] == "REJECTED"
+    assert _codes(result) == ["WEAK_CAUSAL_READ"]
+
+
 def test_therefore_grounding_and_carryover_seam_pass() -> None:
     result = evaluate(_chain(
-        _beat("b1", produces_state="key_found"),
+        _beat("b1", produces_state="latch_open"),
         _therefore(
             "b2",
-            consumes_state="key_found",
+            consumes_state="latch_open",
             cut_seam={"momentum": "consequence"},
         ),
     ))
@@ -340,11 +371,11 @@ def test_malformed_state_and_seam_types_fail_closed() -> None:
 
 def test_missing_and_contradictory_grounding() -> None:
     missing = evaluate(_chain(
-        _beat("b1", produces_state="key_found"),
+        _beat("b1", produces_state="latch_open"),
         _therefore("b2"),
     ))
     foreign = evaluate(_chain(
-        _beat("b1", produces_state="key_found"),
+        _beat("b1", produces_state="latch_open"),
         _therefore("b2", consumes_state="other"),
     ))
     but_missing = evaluate(_chain(
@@ -352,8 +383,8 @@ def test_missing_and_contradictory_grounding() -> None:
         _but("b2"),
     ))
     collided = evaluate(_chain(
-        _beat("b1", produces_state="key_found"),
-        _therefore("b2", consumes_state="key_found", collides_with="open_door"),
+        _beat("b1", produces_state="latch_open"),
+        _therefore("b2", consumes_state="latch_open", collides_with="open_door"),
     ))
     assert _codes(missing) == ["GROUNDING_MISSING"]
     assert _codes(foreign) == ["GROUNDING_CONTRADICTION"]
@@ -430,8 +461,8 @@ def test_dangling_and_repeated_edges_conflict() -> None:
 def test_state_lists_that_disagree_block_at_grounding() -> None:
     result = evaluate({
         "beats": [
-            _beat("b1", produces_state="key_found"),
-            _therefore("b2", consumes_state="key_found"),
+            _beat("b1", produces_state="latch_open"),
+            _therefore("b2", consumes_state="latch_open"),
         ],
         "causal_edges": [{
             "source": "b1",

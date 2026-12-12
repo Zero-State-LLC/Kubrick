@@ -133,9 +133,10 @@ field. Wrong types fail during edge checking.
 the wrong side is `CUT_SEAM_MISALIGN`. A seam that claims both families, or
 two seam declarations that disagree, is `CUT_SEAM_CONTRADICTION`.
 
-Unknown keys are ignored. `source` and `target` on a `cut_seams` row name
-the pair and are not alignment evidence. Boolean fields must be real
-booleans. `1` and `"yes"` are not true.
+Unknown keys are ignored. A difference in an unknown field is not a
+disagreement. `source` and `target` on a `cut_seams` row name the pair and
+are not alignment evidence. Boolean fields must be real booleans. `1` and
+`"yes"` are not true.
 
 ## Blind-reader check
 
@@ -146,7 +147,9 @@ on each beat, and each of those must be a string when present.
 Reading order is the source beat, then the causal link, then the target
 beat. The later marker wins. Markers inside the link count only when the
 link also names an event, so a link that is only the word `THEREFORE` reads
-as `AND_THEN`.
+as `AND_THEN`. A link made only of connector labels, including `AND_THEN`
+and `and then`, also reads as `AND_THEN`. Matching is case-insensitive,
+including a letter whose lowercase form is longer than the original letter.
 
 Consequence markers: `as a result`, `caused by`, `leads to`, `resulting in`,
 `which causes`, `which forces`, `so that`, `consequently`, `because`,

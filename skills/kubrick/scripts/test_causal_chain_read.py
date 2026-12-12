@@ -66,6 +66,9 @@ def test_blind_reader_ignores_the_label_argument() -> None:
     assert classify_causal_read("", "", "She presses the button.") == "AND_THEN"
     assert classify_causal_read("", "", "She walks so far.") == "AND_THEN"
     assert classify_causal_read("", "", "She uses the key, so the door opens.") == "THEREFORE"
+    assert classify_causal_read("", "", "The Maß breaks, SO she leaves.") == "THEREFORE"
+    assert classify_causal_read("", "", "THEREFORE AND_THEN") == "AND_THEN"
+    assert classify_causal_read("", "", "THEREFORE and then") == "AND_THEN"
     crossed = "the key works so the door opens, but the alarm sounds"
     assert classify_causal_read("", "", crossed) == "BUT"
     with pytest.raises(TypeError):
