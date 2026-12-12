@@ -370,9 +370,10 @@ def _assemble(
     clip_index = 0
     groups = _groups(frames, provider, takes, threshold, overrides)
     # Reused takes have an existing source clip and need no generation join.
-    active = [frame if take is None else {"frame_id": frame_id(frame, index)}
+    active = [frame if take is None else {"frame_id": frame_id(frame, index),
+                                           "shot_id": shot_name(frame, index)}
               for group in groups for index, frame, take in group]
-    errors = validate_joins(active)
+    errors = validate_joins(active, allow_shot_ids=True)
     if errors:
         raise _Refuse("INVALID_SHOTS: " + "; ".join(errors))
     for group in groups:

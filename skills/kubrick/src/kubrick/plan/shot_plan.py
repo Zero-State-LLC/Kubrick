@@ -13,7 +13,14 @@ from kubrick.plan.brief_constraints import frame_parameters
 from kubrick.plan.continuity_locks import prop_assignments, reference_warnings, render_with_locks
 from kubrick.plan.plan_cues import technique_matches as _technique_matches
 from kubrick.plan.planning_fields import planning_frame_fields
-from kubrick.plan.storyboard import DURATION_KEYS, frame_errors, frame_field, frame_id, warning
+from kubrick.plan.storyboard import (
+    DURATION_KEYS,
+    frame_errors,
+    frame_field,
+    frame_id,
+    shot_labels,
+    warning,
+)
 from kubrick.plan.storyboard import chain_source as chain_source
 from kubrick.plan.storyboard import planned_duration as planned_duration
 from kubrick.prompts.reference_lint import extra_warnings, prompt_lines
@@ -119,9 +126,23 @@ def _join_errors(
     if position[source] > index:
         return [f"shot {shot} chain_from {source} names a later frame"]
     return []
-def validate_joins(frames: Sequence[Mapping[str, object]]) -> list[str]:
+def storyboard_errors(frames: object) -> list[str]:
+    if not isinstance(frames, list) or not all(isinstance(f, dict) for f in frames):
+        return ["frames must be a list of objects"]
+    return frame_errors(frames) + validate_joins(frames)
+
+
+def validate_joins(
+    frames: Sequence[Mapping[str, object]], *, allow_shot_ids: bool = False,
+) -> list[str]:
     ids = [frame_id(frame, index) for index, frame in enumerate(frames, start=1)]
     position = {shot: index for index, shot in enumerate(ids)}
+    if allow_shot_ids:
+        for index, frame in enumerate(frames):
+            for alias in shot_labels(frame, index + 1):
+                if alias in position and position[alias] != index:
+                    return [f"ambiguous join label {alias}"]
+                position[alias] = index
     errors: list[str] = []
     for index, frame in enumerate(frames):
         errors.extend(_join_errors(frame, ids[index], index, position))

@@ -373,19 +373,10 @@ def main() -> None:
     if not args.resume:
         _compile(args)
         return
-    if not args.root:
-        parser.error("--resume requires a dedicated --root input directory")
-    from kubrick.runtime.checkpoint import checkpoint
-
-    def produce(staged):
-        _compile(argparse.Namespace(**{**vars(args), "out": staged}))
+    from kubrick.runtime.checkpoint import resume_compile
 
     try:
-        checkpoint("compile", args.root, Path(args.out),
-                   {k: getattr(args, k) for k in ("brief", "ledger", "storyboard_plan",
-                                                 "previous_review")},
-                   {"mode": args.mode, "provider": args.provider, "strict": args.strict}, produce)
-        print((resolve_bounded_path(args.out) / "compile-receipt.json").read_text(encoding="utf-8"))
+        resume_compile(args, _compile)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
 
@@ -399,13 +390,8 @@ def _compile(args) -> None:
     strict = bool(args.strict) or brief.get("strict") is True or plan_strict
     RUN_IDENTITY = compile_identity(identity_input, mode=args.mode, provider=args.provider)
     if args.mode == "storyboard" and plan is not None:
-        from kubrick.plan.shot_plan import validate_joins
-        from kubrick.plan.storyboard import frame_errors
-
-        frames = plan.get("frames")
-        if not isinstance(frames, list) or not all(isinstance(f, dict) for f in frames):
-            fail(out, "storyboard", ["INVALID_SHOTS"], "frames must be a list of objects")
-        errors = frame_errors(frames) + validate_joins(frames)
+        from kubrick.plan.shot_plan import storyboard_errors
+        errors = storyboard_errors(plan.get("frames"))
         if errors:
             fail(out, "storyboard", ["INVALID_SHOTS"], "\n".join(errors))
     contract = brief.get("shot_contract", (plan or {}).get("shot_contract", {}))

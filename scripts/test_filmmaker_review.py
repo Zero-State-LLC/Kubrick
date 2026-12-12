@@ -222,3 +222,37 @@ def test_runner_timing_survives_review(compiled, tmp_path, project, monkeypatch)
     assert marker.marked_range.start_time.value == 8
     assert marker.marked_range.duration.value == 4
     assert marker.metadata["kubrick"]["t_start"] == 0.25
+
+
+def test_editor_import_links_and_prior_video(compiled, tmp_path, project):
+    observation, evidence = project
+    receipt = compiled / "compile-receipt.json"
+    first = build(receipt, observation, tmp_path / "first")
+    last = first["shots"][2]
+    assert first["shots"][0]["continuity"]["recheck_if_changed"] == ["frame-002", "frame-003"]
+    assert first["repair_queue"][0]["shot_id"] == "frame-002"
+    assert first["repair_queue"][0]["state"] == "verify"
+    assert first["repair_queue"][1]["options"] == ["mask_edit"]
+    file = tmp_path / "editor.json"
+    entry = {"shot_id": "frame-003", "review_revision": last["review_revision"],
+             "action": "repair", "note": "Keep the timing. Mask the indicator."}
+    file.write_text(json.dumps({"version": 1, "decisions": [entry]}))
+    second = build(receipt, observation, tmp_path / "second", decision_file=file,
+                   previous_review=tmp_path / "first/review.json")
+    assert second["editor_decisions"][0]["status"] == "current"
+    assert second["editor_decisions"][0]["authority"] == "PROPOSED"
+    assert second["shots"][2]["take_comparison"]["prior_media"] == last["media"]
+    html = (tmp_path / "second/index.html").read_text(encoding="utf-8")
+    assert "Prior take" in html and "Current take" in html and "Download decisions" in html
+    assert "video[data-current]" in html
+    assert all(row["change"] == "unchanged" for row in second["shots"])
+    evidence["shots"]["frame-001"]["check_version"] = "new-observation"
+    observation.write_text(json.dumps(evidence), encoding="utf-8")
+    with pytest.raises(ValueError, match="stale"):
+        build(receipt, observation, tmp_path / "invalid", decision_file=file)
+    assert not (tmp_path / "invalid").exists()
+    third = build(receipt, observation, tmp_path / "third",
+                  previous_review=tmp_path / "second/review.json")
+    assert third["editor_decisions"][0]["status"] == "stale"
+    assert third["shots"][2]["needs_recheck"] is True
+    assert all(row["change"] == "changed" for row in third["shots"])

@@ -87,3 +87,23 @@ The entire input directory is read for hashing. Choose a fresh destination
 when inputs change, a checkpoint is missing or an artifact fails verification.
 Preserve prior work for comparison. This feature does not resume provider
 jobs or authorize generation. Reconcile unknown external attempts separately.
+
+## Compare takes and record decisions
+
+Open the local HTML report and use Tab to reach the shot filter, media
+controls, timed issue buttons and decision fields. A timed issue seeks the
+current take. When building a review, pass `--previous-review` with the
+earlier bundle's `review.json` to compare verified boards and takes.
+Keep each bundle together with its own media directory.
+
+The review queue lists the downstream shots that need another look if a
+source changes. It prioritizes broader impact, then verified repairs and
+lower known regeneration costs. Unknown prices remain unknown. A dependency
+does not prove a visual defect. Check the observations before acting.
+
+Choose an action and enter a reason for each decision. Download decisions
+before closing the page. Pass the resulting JSON using `--decision-file`
+on a fresh review of the same evidence. A stale or duplicate decision
+rejects the import. To retain history, also pass the last review as
+`--previous-review`. Prior decisions become stale when upstream evidence
+changes. Nothing is promoted or sent to a provider.

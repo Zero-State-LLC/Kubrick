@@ -89,7 +89,7 @@ def checkpoint(
 ) -> bool:
     """Return true on verified reuse. Only local deterministic producers are eligible."""
     source = resolve_bounded_path(root)
-    if Path(out).is_symlink():
+    if Path(out).is_symlink() or (Path(out).exists() and not Path(out).is_dir()):
         raise ValueError("linked checkpoint output")
     dest = resolve_bounded_path(out, for_write=True)
     if dest.is_relative_to(source) or source.is_relative_to(dest):
@@ -149,3 +149,21 @@ def checkpoint(
             write_text_bounded(staged / RECORD, json.dumps(receipt, indent=2))
             os.rename(staged, dest)
     return False
+
+
+def resume_compile(args, compile_stage):
+    from argparse import Namespace
+
+    if not args.root:
+        raise ValueError("--resume requires a dedicated --root input directory")
+
+    def produce(staged):
+        compile_stage(Namespace(**{**vars(args), "out": staged}))
+
+    checkpoint(
+        "compile", args.root, Path(args.out),
+        {k: getattr(args, k) for k in ("brief", "ledger", "storyboard_plan", "previous_review")},
+        {"mode": args.mode, "provider": args.provider, "strict": args.strict}, produce,
+    )
+    receipt = resolve_bounded_path(args.out) / "compile-receipt.json"
+    print(receipt.read_text(encoding="utf-8"))
