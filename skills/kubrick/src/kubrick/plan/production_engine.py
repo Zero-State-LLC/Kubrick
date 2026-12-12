@@ -11,19 +11,15 @@ Composition over inheritance. Deterministic. Receipt-first. Fail closed.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
 from kubrick.plan.production_artifacts import write_artifact_tree as write_artifact_tree
 from kubrick.runtime.provenance import provenance_bucket
+from kubrick.runtime.provenance import utc_timestamp as _now
 from kubrick.runtime.runtime_identity import artifact_digest as _digest
 
 SCHEMA_VERSION = "0.16.0"
 SURFACES = frozenset({"design", "script", "image", "video"})
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 @dataclass(frozen=True)

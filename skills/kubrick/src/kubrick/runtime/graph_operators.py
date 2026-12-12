@@ -5,16 +5,17 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from kubrick.runtime.provenance import utc_timestamp
+
 try:
-    import yaml
+    __import__("yaml")  # Preserve the startup error when PyYAML is missing.
 except ImportError:
     raise SystemExit("pyyaml required")
 
-from kubrick.runtime.io_safety import write_text_bounded
+from kubrick.runtime.structured_io import emit_yaml as dump
 from kubrick.runtime.structured_io import load_mapping as load
 
 ESOTERICA = {
@@ -36,13 +37,6 @@ ESOTERICA = {
 }
 
 
-def dump(data: dict[str, Any], path: Path | None) -> None:
-    text = yaml.safe_dump(data, sort_keys=False)
-    if path:
-        write_text_bounded(path, text)
-    print(text)
-
-
 def receipt_id(payload: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
@@ -52,7 +46,7 @@ def base_receipt(operator: str, status: str, errors: list[str], data: dict[str, 
         "schema_version": "1.0.0",
         "operator": operator,
         "status": status,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": utc_timestamp(),
         "errors": errors,
         "result": data,
         "authority": {

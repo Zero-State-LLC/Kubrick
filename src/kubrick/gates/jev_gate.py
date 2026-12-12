@@ -14,7 +14,6 @@ import json
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
 from typing import TextIO
 
 from kubrick.gates.hold_scope import (
@@ -33,6 +32,7 @@ from kubrick.gates.jev_client import (
 from kubrick.gates.jev_holds import hold_list
 from kubrick.gates.lint_warnings import lint_warnings
 from kubrick.gates.lock_phrases import missing_lock_phrases as _missing_lock_phrases
+from kubrick.runtime.provenance import utc_timestamp
 
 _OVERRIDE_VALUES = frozenset({"1", "true", "yes"})
 
@@ -175,7 +175,7 @@ def _result(
         "hold_ids": [str(item.get("id")) for item in holds if item.get("id") is not None],
         "checks": [dict(item) for item in checks],
         "message": message,
-        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "checked_at": utc_timestamp(),
     }
 
 

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from kubrick.gates.board_image_plan import DEFAULT_IDENTITY_THRESHOLD
 from kubrick.gates.board_lock_checks import lock_verdicts, warn_only_rows
+from kubrick.runtime.provenance import utc_timestamp
 
 if TYPE_CHECKING:
     from kubrick.gates.board_image_gate import _Backends
@@ -59,7 +59,7 @@ def _result(
         "checks": [dict(item) for item in checks],
         "warnings": [dict(item) for item in warnings],
         "message": message,
-        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "checked_at": utc_timestamp(),
     }
     if blocks:
         result["recommendation"] = _RECOMMENDATION

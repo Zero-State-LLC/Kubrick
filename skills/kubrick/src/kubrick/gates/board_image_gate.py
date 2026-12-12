@@ -27,7 +27,6 @@ import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 
 from kubrick.gates.board_image_ledger import (
@@ -70,6 +69,7 @@ from kubrick.qc.board_vision import (
     resolve_embedder,
     resolve_judge,
 )
+from kubrick.runtime.provenance import utc_timestamp
 from kubrick.runtime.runtime_identity import value_digest as fingerprint
 from kubrick.runtime.value_coerce import as_list
 
@@ -349,7 +349,7 @@ def check_board_images(
                                    identity_threshold, backends))
         selected_checks = [row for row in checks if row["shot"] == shot]
         for row in selected_checks:
-            row["observed_at"] = datetime.now(timezone.utc).isoformat()
+            row["observed_at"] = utc_timestamp()
             row.setdefault("reason", row.get("detail") or row.get("code") or str(row["status"]))
             row.update(source_sha256=digest, check_version="board-check/2",
                        evidence_mode="fixture" if answers_path or row.get("judge") == "recorded"

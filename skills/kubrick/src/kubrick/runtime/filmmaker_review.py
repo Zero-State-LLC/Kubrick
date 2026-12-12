@@ -8,7 +8,6 @@ import json
 import os
 import re
 import shutil
-from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,6 +18,7 @@ from kubrick.qc.take_qc import ffmpeg_opted_in, score_full
 from kubrick.runtime.filmmaker_board_carrier import validate_board
 from kubrick.runtime.filmmaker_review_html import render_review
 from kubrick.runtime.io_safety import load_structured, resolve_bounded_path
+from kubrick.runtime.provenance import utc_timestamp
 
 MODES = {"fixture", "local measurement", "model observation", "human review"}
 DECISIONS = {"proceed", "repair", "review"}
@@ -347,7 +347,7 @@ def _editor_history(rows, bundle, previous_path, decisions):
                 "shot_id": shot_id,
                 "decision": action,
                 "note": note.strip(),
-                "recorded_at": datetime.now(timezone.utc).isoformat(),
+                "recorded_at": utc_timestamp(),
                 "binding": _decision_binding(by_id[shot_id]),
             }
         )

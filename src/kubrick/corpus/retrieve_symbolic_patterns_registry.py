@@ -6,11 +6,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict
 
 from kubrick.paths import SCRIPTS, SKILL_ROOT
+from kubrick.runtime.provenance import utc_timestamp
 
 try:
     import yaml
@@ -18,6 +18,7 @@ except ImportError:
     print("pyyaml required. pip install pyyaml", file=sys.stderr)
     raise SystemExit(1)
 import kubrick.corpus.retrieve_symbolic_patterns as base
+from kubrick.corpus.retrieve_symbolic_patterns import receipt_dir as receipt_dir
 from kubrick.runtime.artifact_paths import kubrick_out_dir
 
 SCRIPT_DIR = SCRIPTS
@@ -30,9 +31,6 @@ STRONG_DEFAULT_BONUS = 0.03
 
 def cache_dir() -> Path:
     return kubrick_out_dir("retrieval", "cache-registry")
-
-
-receipt_dir = base.receipt_dir
 
 
 def load_yaml(path: Path) -> Dict[str, Any]:
@@ -147,7 +145,7 @@ def _lexical_receipt(brief, ranked, ledger, matched, routes):
             "request_hash": cache_key(brief, ledger),
             "algorithm": "registry-aware-v1",
             "corpus_version": CORPUS_VERSION,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": utc_timestamp(),
             **base.selection_fields(ranked, ledger),
             "pattern_gap_report": gap_report(brief, ranked, matched, routes),
             "matched_registry_routes": matched,

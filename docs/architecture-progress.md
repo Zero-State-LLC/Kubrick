@@ -134,3 +134,15 @@ owns missing-evidence rows. Both board consumers use the same rule.
 Share lock normalization, list copying and empty-mapping defaults without
 changing optional mapping or string coercion. The focused 78-test run
 covered these caller migrations and the Ruff ratchet showed no increases.
+
+### ADR 11. Centralize record timestamps and command serialization
+
+All identical ISO UTC record timestamps use runtime.provenance. Keep
+filename stamps and custom date formats local. Graph writers share
+bounded YAML output in structured_io, with separate file-only and
+echoing entry points. Five mapping wrappers now use one command loader. A direct alias to
+load_mapping changed nested field types and failed mypy in all five callers.
+The command boundary preserves dynamic fields and the stricter loader
+continues to expose object values. The unchanged mypy ratchet passed. The registry re-exports receipt_dir.
+Twenty checks passed for command output, adapters and bounded writes.
+The public definition scan covered all 158 original modules.

@@ -13,12 +13,8 @@ except ImportError:
 from kubrick.plan.brief_constraints import optional_frame_fields
 from kubrick.plan.continuity_locks import introduced_residue
 from kubrick.plan.planning_fields import planning_frame_fields, planning_root_fields
-from kubrick.runtime.io_safety import write_text_bounded
 from kubrick.runtime.structured_io import load_mapping as load
-
-
-def dump(path: str, data: dict) -> None:
-    write_text_bounded(path, yaml.safe_dump(data, sort_keys=False))
+from kubrick.runtime.structured_io import write_yaml as dump
 
 
 def _resets(

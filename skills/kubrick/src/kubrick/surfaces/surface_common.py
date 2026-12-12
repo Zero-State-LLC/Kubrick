@@ -6,11 +6,11 @@ Split from surface_compilers.py (#72); public names are re-exported there.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
 from typing import Any
 
 from kubrick.paths import SKILL_ROOT
 from kubrick.runtime.provenance import provenance_bucket
+from kubrick.runtime.provenance import utc_timestamp as _now
 from kubrick.runtime.runtime_identity import REVISION_RE as REVISION_RE
 from kubrick.runtime.runtime_identity import revision_digest as _digest
 from kubrick.runtime.runtime_identity import revision_from_text as _design_revision
@@ -48,9 +48,6 @@ SECTION_RE = re.compile(
     re.MULTILINE,
 )
 
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 def _attach_design_revision(meta: dict[str, Any], design_text: str | None) -> dict[str, Any]:
     rev = _design_revision(design_text)

@@ -6,6 +6,7 @@ and provenance vocabulary stays stable across the operator surface.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 # Stable collision taxonomy (extend only with regression coverage).
@@ -69,3 +70,8 @@ def claim(
         "label": label,
         "evidence_refs": list(evidence_refs or []),
     }
+
+
+def utc_timestamp() -> str:
+    """ISO timestamp with the UTC offset used in generated records."""
+    return datetime.now(timezone.utc).isoformat()

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from kubrick.paths import SCRIPTS, SKILL_ROOT
+from kubrick.runtime.provenance import utc_timestamp
 
 try:
     import yaml
@@ -351,7 +352,7 @@ def build_receipt(brief, ranked, ledger):
         "retrieval_receipt": {
             "request_hash": cache_key(brief, ledger),
             "algorithm": "deterministic-v0.11",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": utc_timestamp(),
             **selection_fields(ranked, ledger, rejected=rejected),
             "pattern_gap_report": gap_report(brief, ranked),
             "ledger_snapshot": ledger,

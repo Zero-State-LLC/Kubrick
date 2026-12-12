@@ -6,12 +6,12 @@ import argparse
 import json
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import NoReturn
 
 from kubrick.paths import SKILL_ROOT
 from kubrick.runtime.diagnostics import abort, diagnostic
+from kubrick.runtime.provenance import utc_timestamp
 from kubrick.runtime.runtime_identity import compile_identity
 
 try:
@@ -456,7 +456,7 @@ def main() -> None:
         "status": "COMPILED",
         "compiler_version": "0.3.0",
         **RUN_IDENTITY,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": utc_timestamp(),
         "mode": args.mode,
         "provider": args.provider,
         "selected_primary": selected,

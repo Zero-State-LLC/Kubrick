@@ -8,10 +8,9 @@ replace Continuity Forge authority.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
 from typing import Any
 
-from kubrick.runtime.provenance import provenance_bucket
+from kubrick.runtime.provenance import provenance_bucket, utc_timestamp
 from kubrick.runtime.runtime_identity import REVISION_RE as REVISION_RE
 from kubrick.runtime.runtime_identity import revision_digest as _digest
 from kubrick.runtime.runtime_identity import revision_from_text
@@ -67,7 +66,7 @@ def build_cinematic_project_state(
         ],
         "not_computable": [] if dramatic else ["dramatic_pressure"],
         "authority": "PROPOSED",
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": utc_timestamp(),
         "provenance": provenance_bucket(
             observed=[k for k, v in {"brief": brief, "design": design_text, "script": script_text}.items() if v]
         ),
