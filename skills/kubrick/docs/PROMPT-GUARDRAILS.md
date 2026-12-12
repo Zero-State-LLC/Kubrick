@@ -1,8 +1,8 @@
 # Prompt guardrails (0.27.15)
 
-Five deterministic checks run before any spend.
+Deterministic checks run before any spend.
 They live in `src/kubrick/prompts/prompt_guardrails.py` and are called from `lint_text` before Jev.
-Two are blocking. Three are warnings. A warning never stops the run.
+Two are blocking. The rest are warnings. A warning never stops the run.
 
 ## END_CARD_SPACE (blocking)
 
@@ -30,6 +30,13 @@ What fires: the prompt names an action but no completed verb, and no end state.
 Why: the hands stayed idle and the shot ended before its beat.
 Fix: give the action a completion. Say the hand sets the mug down and releases it.
 
+## WARDROBE_REDESCRIBED (warning)
+
+What fires: the frame sets `wardrobe_lock`, and the prompt prose names a garment.
+Why: the reference slot already holds the wardrobe. Restating it in prose makes the generator drift.
+Fix: keep the garment on the reference. Do not describe the coat, the suit, or the outfit again.
+The check does not run unless `wardrobe_lock` is set, so an older plan is unchanged.
+
 ## HANDWRITTEN_TEXT_IN_PROMPT (warning)
 
 What fires: the prompt asks the generator to render words, a note, or a label as visible text.
@@ -52,3 +59,10 @@ For a critical shot, split it into its own short node.
 Duplicate the clip node, set it to about 5 s, wire the location reference, and leave it out of the final concat.
 Then splice it locally with ffmpeg.
 The auto location reference bills a few credits. 4 were observed, not 7.
+
+## Pre-render craft checks
+
+Axis, spoken-word budget, and provider mutex checks live beside these prompt checks.
+They run from the video runbook after the Jev and board gates and before any credit figure.
+A plan that does not declare the fields is unchanged. The contract is
+[`specs/2026-12-12-video-craft-gates.md`](specs/2026-12-12-video-craft-gates.md).

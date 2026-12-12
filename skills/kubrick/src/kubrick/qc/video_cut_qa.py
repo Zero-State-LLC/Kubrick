@@ -15,6 +15,7 @@ from kubrick.providers.video_prep_common import (
     prepare,
     timeline,
 )
+from kubrick.qc.cut_seam import seam_report
 from kubrick.runtime.value_coerce import as_number as number
 
 ACTION = "cut-qa"
@@ -81,7 +82,7 @@ def cut_qa(
     commands.append({"kind": "scene_detect", "threshold": threshold, "cuts": cuts,
                      "tolerance": tolerance, "command": scene})
     commands.extend(_start_frame_commands(document, rows, final))
-    return {
+    payload: dict[str, object] = {
         "status": "PROPOSED",
         "authority": "PROPOSED",
         "executes": False,
@@ -94,6 +95,15 @@ def cut_qa(
             "start_frame_mae_label": "INFERRED",
         },
     }
+    if "cut_seams" in document:
+        seams = seam_report(document)
+        payload["cut_seams"] = seams
+        if seams.get("status") != "PASS":
+            payload["status"] = "NOT_COMPUTABLE"
+            payload["authority"] = "NOT_COMPUTABLE"
+            payload["code"] = seams.get("code")
+            payload["message"] = seams.get("message")
+    return payload
 
 
 def main(argv: Sequence[str] | None = None) -> int:

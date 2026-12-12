@@ -23,6 +23,8 @@ Take QC reads the first frame, the middle, the last frame, each cut, and the
 end of the 1.6 second hold. Those measurements are fixtures in CI. See
 [`TAKE-QC.md`](TAKE-QC.md).
 
+A hard cut does not start on the previous shot's last frame. Restart it from a locked scene keyframe. A tail frame is allowed only for one continuous move, or when a wipe or a foreground mask hides the join. A clip extension needs a settled last frame. A prop identity stays put until the shot names a visible state-changing action. The checks are in [`specs/2026-12-12-video-craft-gates.md`](specs/2026-12-12-video-craft-gates.md).
+
 When a start frame is used, the video line is one action and one camera move.
 The still, including head ratio, stays on the image prompt. Keyframe
 `create_movie` has `startImage` and no end-image field. An end framing that

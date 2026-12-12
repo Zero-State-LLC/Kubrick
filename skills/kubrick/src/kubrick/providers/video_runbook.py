@@ -11,6 +11,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from kubrick.gates.pre_render import evaluate_pre_render
 from kubrick.providers.video_prep_common import build_parser, closed, emit, prepare, rows_of
 from kubrick.runtime.value_coerce import as_number as number
 
@@ -264,6 +265,13 @@ def runbook(
         attach_gate(payload, _gate, run_ledger)
         attach_board_gate(payload, board, run_ledger)
         return payload
+    craft = evaluate_pre_render(document, provider=provider, shots=_paid_labels(paid))
+    if craft.get("blocks_spend"):
+        payload = closed(ACTION, str(craft.get("code")), str(craft.get("message")))
+        payload["pre_render"] = dict(craft)
+        attach_gate(payload, _gate, run_ledger)
+        attach_board_gate(payload, board, run_ledger)
+        return payload
     estimate = spend_estimate(provider, paid)
     if estimate.get("status") == "NOT_COMPUTABLE":
         payload = closed(ACTION, "PRICING_UNAVAILABLE", f"no pricing for provider {provider!r}")
@@ -305,6 +313,8 @@ def runbook(
         refused = _refuse_ledger(_gate, board_error)
         refused["board_image_gate"] = dict(board)
         return refused
+    if craft.get("status") == "PASS":
+        payload["pre_render"] = craft
     return payload
 
 

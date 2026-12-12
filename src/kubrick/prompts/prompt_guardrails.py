@@ -1,7 +1,7 @@
 """Deterministic prompt guardrails.
 
-Five regex based checks that run in order over a shot prompt. Standard library
-only: no model calls, no network, no third party imports.
+Regex checks that run in order over a shot prompt. Standard library only:
+no model calls, no network, no third party imports.
 """
 
 from __future__ import annotations
@@ -35,6 +35,13 @@ GUARDRAIL_CODES = (
     "UI_OUTSIDE_SCREEN",
     "ACTION_NOT_COMPLETED",
     "HANDWRITTEN_TEXT_IN_PROMPT",
+    "WARDROBE_REDESCRIBED",
+)
+
+_GARMENT_RE = re.compile(
+    r"\b(?:coat|jacket|shirt|dress|wardrobe|wearing|dressed|sweater|hoodie|"
+    r"trousers|pants|skirt|blouse|suit|uniform|scarf|gown|outfit|clothes|clothing)\b",
+    re.I,
 )
 
 GUARDRAIL_BLOCKING = frozenset({"END_CARD_SPACE", "UI_OUTSIDE_SCREEN"})
@@ -209,6 +216,28 @@ def _check_handwritten_text(text: str) -> dict[str, str] | None:
     return None
 
 
+def _check_wardrobe_redescribed(
+    text: str, frame: Mapping[str, object] | None
+) -> dict[str, str] | None:
+    """Warn when prose names a garment while a wardrobe lock already holds it.
+
+    The check is a warning. It runs only when the frame sets ``wardrobe_lock``,
+    so a compiled lock line on an older plan is not treated as a restatement.
+    """
+    if not isinstance(frame, Mapping):
+        return None
+    lock = frame.get("wardrobe_lock")
+    if not isinstance(lock, str) or not lock.strip():
+        return None
+    if _GARMENT_RE.search(text) is None:
+        return None
+    return finding(
+        "WARDROBE_REDESCRIBED",
+        "locked wardrobe is described again in the prompt prose",
+        "keep the wardrobe on the reference slot and do not restate the garment",
+    )
+
+
 def _clause_is_lock_only(clause: str) -> bool:
     """True when a clause carries only unbranded lock phrases and no other words."""
     if not _UNBRANDED_RE.search(clause):
@@ -219,7 +248,7 @@ def _clause_is_lock_only(clause: str) -> bool:
 def guardrail_findings(
     text: str, frame: Mapping[str, object] | None = None
 ) -> list[dict[str, str]]:
-    """Run the five guardrail checks in order and return the findings."""
+    """Run the guardrail checks in order and return the findings."""
     findings: list[dict[str, str]] = []
     for finding in (
         _check_end_card_space(text),
@@ -227,6 +256,7 @@ def guardrail_findings(
         _check_ui_outside_screen(text),
         _check_action_not_completed(text, frame),
         _check_handwritten_text(text),
+        _check_wardrobe_redescribed(text, frame),
     ):
         if finding is not None:
             findings.append(finding)
