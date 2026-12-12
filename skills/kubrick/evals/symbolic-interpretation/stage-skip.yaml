@@ -1,0 +1,172 @@
+sequence_complete: true
+shots:
+- shot_id: s1
+  timestamp: 00:00:04
+  motif_id: badge
+  stage: observed_form
+- shot_id: s2
+  timestamp: 00:00:12
+  motif_id: badge
+  stage: association
+- shot_id: s3
+  timestamp: 00:00:28
+  motif_id: badge
+  stage: mutation
+- shot_id: s4
+  timestamp: 00:00:44
+  motif_id: badge
+  stage: mutation
+- shot_id: s5
+  timestamp: 00:01:02
+  motif_id: badge
+  stage: convergence_with_choice
+- shot_id: s6
+  timestamp: 00:01:20
+  motif_id: badge
+  stage: residue
+claims:
+- claim_id: c1
+  association: cracked badge changes hands at the doorway
+  residue: crack remains on the badge
+  hints: []
+  prose: ''
+  evidence:
+  - shot_id: s1
+    timestamp: 00:00:04
+    observed_form: cracked access badge on a lanyard
+  - shot_id: s2
+    timestamp: 00:00:12
+    observed_form: cracked badge changes hands at the doorway
+  text_stripped_observation: cracked badge changes hands at the doorway and the crack
+    remains on the badge
+  action: hands the cracked badge across the doorway
+  pressure: former holder is shut outside the doorway
+  choice: subordinate takes the badge
+  prevalence: low
+  recurrence_count: 3
+  mutation: ownership and function transfer
+  stage: convergence_with_choice
+ledger:
+  entries:
+  - shot_id: s3
+    timestamp: 00:00:28
+    scene_id: scene-a
+    character_id: ada
+    symbol_id: badge
+    pressure: shut outside the doorway
+    choice: hands the badge over
+    interaction_reason: access must change hands before the door opens
+    time_span:
+      start: 00:00:24
+      end: 00:00:36
+    provenance_ref: ledger:scene-a:s3
+    release: ''
+  - shot_id: s6
+    timestamp: 00:01:20
+    scene_id: scene-b
+    character_id: ada
+    symbol_id: badge
+    pressure: the crack stays visible on the badge
+    choice: keeps the badge
+    interaction_reason: the transfer remains in force after the doorway
+    time_span:
+      start: 00:01:16
+      end: 00:01:28
+    provenance_ref: ledger:scene-b:s6
+    release: 'residue: crack remains on the badge'
+  appearances:
+  - scene_id: scene-b
+    shot_id: s5
+    timestamp: 00:01:02
+    character_id: ada
+cinematography:
+  trajectory:
+  - dimension: shot_scale
+    direction: tighten
+  shots:
+  - shot_id: s1
+    timestamp: 00:00:04
+    dimensions:
+      shot_scale: wide
+      angle: eye_level
+      composition: centered
+      camera_movement: static
+      lighting: low_key
+      color: cool
+      focal_length: wide
+    continuity: []
+  - shot_id: s2
+    timestamp: 00:00:12
+    dimensions:
+      shot_scale: medium
+      angle: eye_level
+      composition: centered
+      camera_movement: static
+      lighting: low_key
+      color: cool
+      focal_length: normal
+    continuity:
+    - against: s1
+      dimension: angle
+      relation: hold
+      reason: ''
+  - shot_id: s3
+    timestamp: 00:00:28
+    dimensions:
+      shot_scale: medium
+      angle: low
+      composition: rule_of_thirds
+      camera_movement: dolly
+      lighting: low_key
+      color: cool
+      focal_length: normal
+    continuity:
+    - against: s2
+      dimension: angle
+      relation: change
+      reason: pressure drops the camera
+  - shot_id: s4
+    timestamp: 00:00:44
+    dimensions:
+      shot_scale: medium_close
+      angle: low
+      composition: rule_of_thirds
+      camera_movement: dolly
+      lighting: side_light
+      color: desaturated
+      focal_length: normal
+    continuity:
+    - against: s3
+      dimension: angle
+      relation: hold
+      reason: ''
+  - shot_id: s5
+    timestamp: 00:01:02
+    dimensions:
+      shot_scale: close
+      angle: low
+      composition: frame_within_frame
+      camera_movement: static
+      lighting: side_light
+      color: desaturated
+      focal_length: telephoto
+    continuity:
+    - against: s4
+      dimension: shot_scale
+      relation: change
+      reason: choice tightens the frame
+  - shot_id: s6
+    timestamp: 00:01:20
+    dimensions:
+      shot_scale: close
+      angle: eye_level
+      composition: negative_space
+      camera_movement: static
+      lighting: practical
+      color: desaturated
+      focal_length: telephoto
+    continuity:
+    - against: s5
+      dimension: shot_scale
+      relation: hold
+      reason: ''
