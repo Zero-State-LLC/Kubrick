@@ -18,7 +18,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from kubrick.paths import SKILL_ROOT
-from kubrick.plan.continuity_locks import warning
+from kubrick.plan.storyboard import warning
 from kubrick.runtime.value_coerce import as_number as _number
 
 _ROOT = SKILL_ROOT

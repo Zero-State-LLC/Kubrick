@@ -10,16 +10,13 @@ from pathlib import Path
 
 from kubrick.paths import SKILL_ROOT
 from kubrick.plan.brief_constraints import frame_parameters
-from kubrick.plan.continuity_locks import (
-    prop_assignments,
-    reference_warnings,
-    render_with_locks,
-    warning,
-)
+from kubrick.plan.continuity_locks import prop_assignments, reference_warnings, render_with_locks
 from kubrick.plan.planning_fields import planning_frame_fields
 from kubrick.plan.storyboard import chain_source as chain_source
-from kubrick.plan.storyboard import frame_field, frame_id
+from kubrick.plan.storyboard import frame_field, frame_id, warning
+from kubrick.plan.storyboard import planned_duration as planned_duration
 from kubrick.prompts.reference_lint import extra_warnings, prompt_lines
+from kubrick.providers.provider_limits import short_beat_threshold
 from kubrick.runtime.value_coerce import as_float as _as_float
 from kubrick.runtime.value_coerce import text_items
 
@@ -47,12 +44,6 @@ def _capabilities(
 def _seconds_text(value: float) -> str:
     rounded = round(float(value), 4)
     return str(int(rounded)) if float(rounded).is_integer() else str(rounded)
-def planned_duration(frame: Mapping[str, object], default: float = 8.0) -> float:
-    for key in ("duration_seconds", "durationSeconds", "duration"):
-        parsed = _as_float(frame_field(frame, key))
-        if parsed is not None:
-            return parsed
-    return default
 def duration_warnings(frames: Sequence[Mapping[str, object]]) -> list[dict[str, str | None]]:
     keys = ("duration_seconds", "durationSeconds", "duration")
     found: list[dict[str, str | None]] = []
@@ -63,14 +54,6 @@ def duration_warnings(frames: Sequence[Mapping[str, object]]) -> list[dict[str, 
         text = f"shot {shot} has no duration; using {planned_duration(frame)}s"
         found.append(warning("DURATION_MISSING", shot, text, "set duration_seconds on the frame"))
     return found
-def _threshold(provider: str, document: Mapping[str, object] | None) -> float:
-    if document is not None:
-        override = _as_float(document.get("short_beat_threshold_seconds"))
-        if override is not None:
-            return override
-    parsed = _as_float(_capabilities(provider, document).get("short_beat_threshold_seconds"))
-    return 2.0 if parsed is None else parsed
-
 def short_beat_warnings(
     frames: Sequence[Mapping[str, object]],
     provider: str,
@@ -81,7 +64,7 @@ def short_beat_warnings(
     caps = _capabilities(provider, document)
     if not caps.get("is_multi_shot_single_clip") or len(frames) < 2:
         return []
-    limit = _threshold(provider, document)
+    limit = short_beat_threshold(caps, document)
     minimum = _as_float(caps.get("min_duration_seconds"))
     floor = _seconds_text(minimum) if minimum is not None else "the provider minimum"
     found: list[dict[str, str | None]] = []

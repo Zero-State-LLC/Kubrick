@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.gates.hold_scope import frame_view, scoped_out
+from kubrick.gates.hold_scope import frame_view, hold_labels, scoped_out, shot_location
 from kubrick.plan.storyboard import screen_mode
 
 
@@ -39,12 +39,10 @@ def lock_applies(
     if not _applies(frame, owner):
         return False
 
-    from kubrick.gates.jev_holds import _labels, shot_location
-
     frames = document.get("frames")
     rows = frames if isinstance(frames, list) else []
     index = next((n for n, item in enumerate(rows, start=1) if item is frame), 0)
-    labels = _labels(frame, index) if index else {
+    labels = hold_labels(frame, index) if index else {
         str(frame.get(key)).strip() for key in ("frame_id", "shot_id")
         if isinstance(frame.get(key), str) and str(frame.get(key)).strip()
     }

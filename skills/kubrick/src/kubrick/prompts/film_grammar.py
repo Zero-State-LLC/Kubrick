@@ -9,10 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kubrick.paths import SKILL_ROOT
-from kubrick.plan.continuity_locks import warning
-from kubrick.plan.planning_fields import KNOWN_FRAME_KEYS
-from kubrick.plan.storyboard import frame_field, frame_id
-from kubrick.runtime.value_coerce import as_float
+from kubrick.plan.planning_fields import KNOWN_FRAME_KEYS, lens_number
+from kubrick.plan.planning_fields import carried_camera as carried_camera
+from kubrick.plan.storyboard import frame_field, frame_id, warning
 
 _ROOT = SKILL_ROOT
 _PATH = _ROOT / "assets" / "grammar" / "film_grammar.yaml"
@@ -181,42 +180,6 @@ def load_grammar(path: Path | None = None) -> Library:
     return library
 
 
-def _text_value(value: object) -> str | list[str] | None:
-    if isinstance(value, str):
-        text = value.strip()
-        return text or None
-    if isinstance(value, list):
-        items = [item.strip() for item in value if isinstance(item, str) and item.strip()]
-        if items and len(items) == len(value):
-            return items
-    return None
-
-
-def _lens_number(value: object) -> int | float | None:
-    parsed = as_float(value)
-    if parsed is None or parsed <= 0:
-        return None
-    return int(parsed) if float(parsed).is_integer() else float(parsed)
-
-
-def carried_camera(value: object) -> dict[str, object] | None:
-    """Camera object safe for the storyboard schema. Unknown subkeys are omitted."""
-    if not isinstance(value, Mapping):
-        return None
-    kept: dict[str, object] = {}
-    for key in ("size", "angle", "move", "focus"):
-        if key not in value or value.get(key) is None:
-            continue
-        text = _text_value(value.get(key))
-        if text is not None:
-            kept[key] = text
-    if "lens_mm" in value and value.get("lens_mm") is not None:
-        millimetres = _lens_number(value.get("lens_mm"))
-        if millimetres is not None:
-            kept["lens_mm"] = millimetres
-    return kept or None
-
-
 def _mappings(frames: object) -> list[Mapping[str, object]]:
     if not isinstance(frames, Sequence) or isinstance(frames, (str, bytes)):
         return []
@@ -314,7 +277,7 @@ def _band_for(millimetres: float, library: Library) -> Mapping[str, object] | No
 def _lens_clauses(
     value: object, library: Library, shot: str,
 ) -> tuple[list[str], list[WarningRow]]:
-    millimetres = _lens_number(value)
+    millimetres = lens_number(value)
     if millimetres is None:
         return [], [warning(
             "UNKNOWN_GRAMMAR_TERM",

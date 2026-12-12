@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import prop_assignments, warning
+from kubrick.plan.continuity_locks import prop_assignments
 from kubrick.plan.lock_positive_lines import lock_applies
 from kubrick.plan.lock_prompt_text import compiled_prompt_text, positive_omitted
-from kubrick.plan.storyboard import chain_source, characters_of, frame_field, frame_id
+from kubrick.plan.storyboard import chain_source, characters_of, frame_field, frame_id, warning
 from kubrick.prompts.prompt_text import character_lock_feature, character_lock_positive
 from kubrick.prompts.reference_lint import (
     declares_feature,

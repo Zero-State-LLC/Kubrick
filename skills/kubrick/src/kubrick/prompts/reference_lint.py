@@ -13,8 +13,8 @@ from collections.abc import Mapping, Sequence
 
 from kubrick.gates.hold_scope import frame_view, view_clauses
 from kubrick.plan.brief_constraints import negative_form, string_list
-from kubrick.plan.continuity_locks import wardrobe_lines, warning
-from kubrick.plan.storyboard import characters_of, frame_field, frame_id, reference_id
+from kubrick.plan.continuity_locks import wardrobe_lines
+from kubrick.plan.storyboard import characters_of, frame_field, frame_id, reference_id, warning
 from kubrick.plan.storyboard import screen_mode as screen_mode
 from kubrick.prompts.prompt_text import positive_prompt
 

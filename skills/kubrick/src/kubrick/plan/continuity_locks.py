@@ -11,6 +11,7 @@ from kubrick.plan.brief_constraints import collect_character_locks, string_list
 from kubrick.plan.storyboard import characters_of, reference_id
 from kubrick.plan.storyboard import frame_field as frame_field
 from kubrick.plan.storyboard import frame_id as frame_id
+from kubrick.plan.storyboard import warning as warning
 from kubrick.prompts.prompt_text import character_lock_feature, join_clauses
 
 _STRICT: ContextVar[bool] = ContextVar("kubrick_prep_strict", default=False)
@@ -50,25 +51,6 @@ def strict_enabled(source: Mapping[str, object] | None = None) -> bool:
     if _STRICT.get():
         return True
     return isinstance(source, Mapping) and source.get("strict") is True
-
-
-def warning(
-    code: str,
-    shot: str | None,
-    message: str,
-    recommendation: str,
-    *,
-    character: str | None = None,
-) -> dict[str, str | None]:
-    found: dict[str, str | None] = {
-        "code": code,
-        "shot": shot,
-        "message": message,
-        "recommendation": recommendation,
-    }
-    if character is not None:
-        found["character"] = character
-    return found
 
 
 def resolve_state(states: Mapping[str, str], token: str) -> str | None:

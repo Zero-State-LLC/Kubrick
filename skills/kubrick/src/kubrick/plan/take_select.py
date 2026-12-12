@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import warning
+from kubrick.plan.storyboard import warning
 
 
 def parse_take_overrides(values: Sequence[str] | None) -> dict[str, str]:

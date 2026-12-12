@@ -239,3 +239,12 @@ def billed_credits(seconds: float, rate: float) -> float:
         if isinstance(price, (int, float)) and not isinstance(price, bool):
             return float(price)
     return float(seconds) * float(rate)
+
+
+def short_beat_threshold(caps: Mapping[str, object], document: Mapping[str, object] | None) -> float:
+    if document is not None:
+        override = as_float(document.get("short_beat_threshold_seconds"))
+        if override is not None:
+            return override
+    parsed = as_float(caps.get("short_beat_threshold_seconds"))
+    return 2.0 if parsed is None else parsed

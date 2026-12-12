@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from kubrick.gates import board_image_plan, jev_holds
+from kubrick.gates import board_image_plan, hold_scope
 from kubrick.plan import continuity_locks, shot_plan
 from kubrick.prompts import reference_lint
 
@@ -23,7 +23,7 @@ def test_frame_precedence_and_fallback():
     assert continuity_locks.frame_id(frame, 2) == "frame-002"
     assert shot_plan.chain_source(frame) == "a"
     assert reference_lint.screen_mode(frame) == ("characters", ["B"])
-    assert jev_holds._labels(frame, 2) == {"frame-002"}
+    assert hold_scope.hold_labels(frame, 2) == {"frame-002"}
     assert reference_lint.screen_mode(dict(frame, cast=[])) == ("cast", [])
     assert shot_plan.chain_source(dict(frame, join={})) is None
 

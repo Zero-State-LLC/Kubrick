@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from kubrick.plan.lock_aspect import ASPECTS, pov_skips
+from kubrick.plan.storyboard import frame_id, frames_of
 
 _VIEWS = frozenset({"front", "rear", "pov"})
 _SAMPLE_LIMIT = 3
@@ -160,7 +161,6 @@ def prompt_hold_texts(
     prompt: Mapping[str, object],
 ) -> list[str] | str:
     """Hold texts that apply to this prompt by scope, view and cast (0.27.14)."""
-    from kubrick.gates.lock_phrases import _cast_applies
 
     chosen = holds_for_prompt(holds, prompt)
     if isinstance(chosen, str):
@@ -168,7 +168,7 @@ def prompt_hold_texts(
     texts: list[str] = []
     for hold in chosen:
         text = hold.get("text")
-        if _cast_applies(hold, prompt) and isinstance(text, str) and text.strip():
+        if cast_applies(hold, prompt) and isinstance(text, str) and text.strip():
             texts.append(text.strip())
     return texts
 
@@ -321,3 +321,54 @@ def per_hold_verdict(payload: Mapping[str, object]) -> dict[str, object] | None:
         "findings": findings,
         "hold_results": results,
     }
+
+
+def cast_applies(hold: Mapping[str, object], prompt: Mapping[str, object]) -> bool:
+    """A character lock skips a prompt whose cast list leaves that character out."""
+    character = hold.get("character")
+    cast = prompt.get("characters")
+    if not isinstance(character, str) or not character.strip():
+        return True
+    if not isinstance(cast, Sequence) or isinstance(cast, (str, bytes)):
+        return True
+    names = {str(name).strip().casefold() for name in cast}
+    return character.strip().casefold() in names
+
+
+def plan_scope(document: Mapping[str, object]) -> str:
+    """Location scope token for holds that belong to the plan location."""
+    location = document.get("location")
+    if isinstance(location, str) and location.strip():
+        return location.strip()
+    if isinstance(location, Mapping):
+        for key in ("id", "name"):
+            value = location.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        if location.get("locks"):
+            return "plan-location"
+    return "plan"
+
+
+def shot_location(document: Mapping[str, object], frame: Mapping[str, object]) -> str:
+    return frame_place(frame) or plan_scope(document)
+
+
+def hold_shot(frame: Mapping[str, object], index: int) -> str:
+    raw = frame.get("shot_id")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return frame_id(frame, index)
+
+
+def hold_labels(frame: Mapping[str, object], index: int) -> set[str]:
+    return {frame_id(frame, index), hold_shot(frame, index)}
+
+
+def frame_for_hold(document: Mapping[str, object], shot: object) -> Mapping[str, object]:
+    label = shot.strip() if isinstance(shot, str) else ""
+    frames = frames_of(document)
+    for index, frame in enumerate(frames, start=1):
+        if label and label in hold_labels(frame, index):
+            return frame
+    return {}

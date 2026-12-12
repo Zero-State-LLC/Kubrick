@@ -11,8 +11,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import warning
-from kubrick.plan.storyboard import frame_field, frame_id
+from kubrick.plan.storyboard import frame_field, frame_id, warning
 from kubrick.prompts.prompt_text import character_lock_clauses
 from kubrick.providers.provider_capabilities import capabilities_for_document, pricing_for
 

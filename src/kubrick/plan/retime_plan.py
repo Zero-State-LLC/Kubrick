@@ -20,9 +20,8 @@ from kubrick.plan.shot_plan import (
     duration_warnings,
     generation_seconds,
     opens_with_exit,
-    planned_duration,
 )
-from kubrick.plan.storyboard import chain_source, frame_id, shot_labels, shot_name
+from kubrick.plan.storyboard import chain_source, frame_id, planned_duration, shot_labels, shot_name
 from kubrick.plan.take_select import parse_take_overrides, select_take, unknown_override
 from kubrick.providers.provider_capabilities import capabilities_for
 from kubrick.runtime.io_safety import load_structured, write_structured

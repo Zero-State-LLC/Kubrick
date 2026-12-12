@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from kubrick.runtime.value_coerce import as_float
+
 
 def frame_id(frame: Mapping[str, object], index: int) -> str:
     raw = frame.get("frame_id")
@@ -75,3 +77,30 @@ def frames_of(document: Mapping[str, object]) -> list[Mapping[str, object]]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return []
     return [frame for frame in raw if isinstance(frame, Mapping)]
+
+
+def warning(
+    code: str,
+    shot: str | None,
+    message: str,
+    recommendation: str,
+    *,
+    character: str | None = None,
+) -> dict[str, str | None]:
+    found: dict[str, str | None] = {
+        "code": code,
+        "shot": shot,
+        "message": message,
+        "recommendation": recommendation,
+    }
+    if character is not None:
+        found["character"] = character
+    return found
+
+
+def planned_duration(frame: Mapping[str, object], default: float = 8.0) -> float:
+    for key in ("duration_seconds", "durationSeconds", "duration"):
+        parsed = as_float(frame_field(frame, key))
+        if parsed is not None:
+            return parsed
+    return default

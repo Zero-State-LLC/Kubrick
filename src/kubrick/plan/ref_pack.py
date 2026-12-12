@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import warning
-from kubrick.plan.storyboard import characters_of, frame_id, screen_mode
+from kubrick.plan.storyboard import characters_of, frame_id, screen_mode, warning
 from kubrick.runtime.value_coerce import as_mapping, as_text
 
 WarningRow = dict[str, str | None]

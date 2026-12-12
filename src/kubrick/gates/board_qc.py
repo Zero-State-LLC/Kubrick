@@ -65,7 +65,7 @@ def prep_effects(
     frames: Sequence[Mapping[str, object]],
 ) -> tuple[list[dict[str, str | None]], list[str]]:
     """Warnings and blocking errors for frames that carry board measurements."""
-    from kubrick.plan.continuity_locks import warning
+    from kubrick.plan.storyboard import warning
 
     warnings: list[dict[str, str | None]] = []
     errors: list[str] = []

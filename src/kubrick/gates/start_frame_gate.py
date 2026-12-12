@@ -10,8 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import warning
-from kubrick.plan.storyboard import chain_source, frame_field, frame_id, shot_name
+from kubrick.plan.storyboard import chain_source, frame_field, frame_id, shot_name, warning
 from kubrick.runtime.value_coerce import as_number as _number
 
 _MISSING = (

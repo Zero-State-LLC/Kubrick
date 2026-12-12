@@ -17,7 +17,12 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import TextIO
 
-from kubrick.gates.hold_scope import holds_for_prompt, prompt_hold_texts, scoped_lock_lines
+from kubrick.gates.hold_scope import (
+    frame_for_hold,
+    holds_for_prompt,
+    prompt_hold_texts,
+    scoped_lock_lines,
+)
 from kubrick.gates.jev_client import (
     JevClient,
     JevUnreachable,
@@ -28,7 +33,6 @@ from kubrick.gates.jev_client import (
 from kubrick.gates.jev_holds import hold_list
 from kubrick.gates.lint_warnings import lint_warnings
 from kubrick.gates.lock_phrases import missing_lock_phrases as _missing_lock_phrases
-from kubrick.plan.storyboard import frames_of
 
 _OVERRIDE_VALUES = frozenset({"1", "true", "yes"})
 
@@ -345,17 +349,6 @@ def _unreachable(
     )
 
 
-def _frame_for(document: Mapping[str, object], shot: object) -> Mapping[str, object]:
-    from kubrick.gates.jev_holds import _labels
-
-    label = shot.strip() if isinstance(shot, str) else ""
-    frames = frames_of(document)
-    for index, frame in enumerate(frames, start=1):
-        if label and label in _labels(frame, index):
-            return frame
-    return {}
-
-
 def _lint_block(
     document: Mapping[str, object],
     prompts: Sequence[Mapping[str, object]],
@@ -371,7 +364,7 @@ def _lint_block(
         text = prompt.get("prompt")
         if not isinstance(text, str):
             continue
-        frame = _frame_for(document, prompt.get("shot"))
+        frame = frame_for_hold(document, prompt.get("shot"))
         declared = lock_negative_lines(document, frame) if frame else []
         locks: Sequence[str] = ()
         holds: Sequence[str] = ()

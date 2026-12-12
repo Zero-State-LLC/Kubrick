@@ -9,8 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 
-from kubrick.plan.continuity_locks import warning
-from kubrick.plan.storyboard import chain_source, frame_field, frame_id
+from kubrick.plan.storyboard import chain_source, frame_field, frame_id, warning
 from kubrick.runtime.value_coerce import text_items
 
 _CLOSE_TEXT = re.compile(

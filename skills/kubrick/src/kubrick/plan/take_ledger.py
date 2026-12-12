@@ -17,12 +17,8 @@ import argparse
 import sys
 from collections.abc import Mapping, Sequence
 
-from kubrick.plan.continuity_locks import (
-    prop_assignments,
-    resolve_state,
-    warning,
-)
-from kubrick.plan.storyboard import frame_field, frames_of, shot_labels, shot_name
+from kubrick.plan.continuity_locks import prop_assignments, resolve_state
+from kubrick.plan.storyboard import frame_field, frames_of, shot_labels, shot_name, warning
 from kubrick.plan.take_select import parse_take_overrides, select_take, unknown_override
 from kubrick.runtime.io_safety import load_structured, write_structured
 

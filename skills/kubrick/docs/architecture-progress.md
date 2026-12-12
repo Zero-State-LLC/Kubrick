@@ -63,3 +63,14 @@ Git converted the skill header to CRLF. Pin SKILL.md to LF for both
 distributions. All eight Hermes tests passed without changing the skill blob.
 The host lifecycle test overlapped payload edits. It passed on an untouched
 archive and all seven host tests passed on rerun. Use frozen inputs for signoff.
+
+### ADR 4. Put scope, camera and timing policy below their callers
+
+Hold scope now owns cast membership, location and shot lookup. The judge,
+lint and positive-lock paths share it without importing each other.
+Planning fields owns camera normalization. Shot warnings and duration reads
+live beside storyboard fields. Provider limits consumes the already-resolved
+capabilities for short beats. Retiming still rejects string overrides.
+This removes dependencies on prompt compilation for these decisions.
+Focused verification passed 45 tests and 18 follow-up checks, including the
+500-line gate after moving threshold resolution out of the capability table.

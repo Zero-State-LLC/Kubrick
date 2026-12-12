@@ -15,8 +15,15 @@ from datetime import date
 from pathlib import Path
 
 from kubrick.paths import SKILL_ROOT
-from kubrick.plan.continuity_locks import warning
-from kubrick.plan.storyboard import chain_source, characters_of, frame_field, frame_id, screen_mode
+from kubrick.plan.storyboard import (
+    chain_source,
+    characters_of,
+    frame_field,
+    frame_id,
+    planned_duration,
+    screen_mode,
+    warning,
+)
 from kubrick.providers.provider_capabilities import (
     capabilities_for_document,
     configured_age,
@@ -25,6 +32,7 @@ from kubrick.providers.provider_capabilities import (
     reference_date,
     require_calendar_date,
 )
+from kubrick.providers.provider_limits import short_beat_threshold
 from kubrick.runtime.value_coerce import as_text, text_items
 
 _ROOT = SKILL_ROOT
@@ -292,12 +300,11 @@ def _short(
     frames: Sequence[Mapping[str, object]],
     provider: str,
 ) -> list[dict[str, str | None]]:
-    from kubrick.plan.shot_plan import _threshold, planned_duration
 
     caps = capabilities_for_document(provider, document)
     if not caps.get("is_multi_shot_single_clip") or len(frames) < 2:
         return []
-    limit = _threshold(provider, document)
+    limit = short_beat_threshold(caps, document)
     found: list[dict[str, str | None]] = []
     for index, frame in enumerate(frames, start=1):
         if planned_duration(frame) > limit:
