@@ -53,6 +53,7 @@ def _contract_problem(contract: object) -> tuple[str, str] | None:
     if "clipping_forbidden" in found and not isinstance(found.get("clipping_forbidden"), bool):
         return "CONTRACT_INVALID", "clipping_forbidden must be a boolean"
     numeric_keys = (
+        "integrated_lufs",
         "true_peak_dbtp_max",
         "max_silence_seconds",
         "max_av_drift_seconds",

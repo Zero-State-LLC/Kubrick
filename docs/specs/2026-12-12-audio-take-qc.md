@@ -171,8 +171,10 @@ reducer does not take it.
   is `input_i`. True peak is `input_tp`. A non-finite loudnorm value is
   `NOT_COMPUTABLE`.
 - The shot contract opts into checks by naming them. A contract with a shot
-  id and no checks is `CONTRACT_EMPTY`, not a pass. A check whose measurement
-  is missing is `MEASUREMENT_MISSING`, not a pass.
+  id and no checks is `CONTRACT_EMPTY`, not a pass. A named numeric field
+  that is not a finite number, including `integrated_lufs`, is
+  `CONTRACT_INVALID`. A check whose measurement is missing is
+  `MEASUREMENT_MISSING`, not a pass.
 - LUFS passes when the absolute difference from `integrated_lufs` is less than
   or equal to `lufs_tolerance`. When the target is set and the tolerance is
   omitted, the tolerance is 1.0 LU. True peak passes when it is less than or

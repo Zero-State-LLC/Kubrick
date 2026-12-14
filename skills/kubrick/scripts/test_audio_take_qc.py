@@ -219,6 +219,19 @@ def test_missing_measurement_is_not_a_pass() -> None:
     assert report["defects"] == []
 
 
+def test_non_numeric_lufs_target_is_not_a_qc_failure() -> None:
+    report = score_audio_take(
+        {"shot_id": "S1", "integrated_lufs": "oops"},
+        measurements(),
+        lifecycle="QC_RUNNING",
+    )
+    assert report["status"] == "NOT_COMPUTABLE"
+    assert report["lifecycle"] == "NOT_COMPUTABLE"
+    assert report["code"] == "CONTRACT_INVALID"
+    assert report["defects"] == []
+    assert "integrated_lufs" in str(report["message"])
+
+
 def test_empty_contract_and_bad_shot_id_fail_closed() -> None:
     empty = score_audio_take({"shot_id": "shot-1"}, measurements(), lifecycle="QC_RUNNING")
     assert empty["code"] == "CONTRACT_EMPTY"
