@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Mapping, Sequence
 
+from kubrick.gates.audio_pre_spend import route_audio
 from kubrick.providers.video_prep_common import (
     build_parser,
     closed,
@@ -17,6 +18,10 @@ from kubrick.providers.video_prep_common import (
 from kubrick.runtime.value_coerce import as_number as number
 
 ACTION = "cues"
+# music_under_dialogue_db is the music bed layer alone. The v4 delivery
+# rule is separate and is not this field: the summed added bed
+# (music + SFX + ambience) stays at least -15 dB under dialogue over
+# the whole file.
 MIX_VARIANTS: list[dict[str, object]] = [
     {
         "name": "ducked",
@@ -256,6 +261,46 @@ def sfx_estimate(
     )
 
 
+def _audio_route(
+    document: Mapping[str, object],
+    estimate: Mapping[str, object],
+    rows: Sequence[Mapping[str, object]],
+) -> dict[str, object] | None:
+    """Ask the audio router when the plan sets an audio_spend block."""
+    raw = document.get("audio_spend")
+    if raw is None:
+        return None
+    shot: object = None
+    provider: object = None
+    consent: object = None
+    credit_check: object = None
+    cap: object = None
+    cap_set = False
+    if isinstance(raw, Mapping):
+        shot = raw.get("shot_id")
+        provider = raw.get("provider")
+        consent = raw.get("consent")
+        credit_check = raw.get("credit_check")
+        if "cap_credits" in raw:
+            cap = raw.get("cap_credits")
+            cap_set = True
+    if not isinstance(shot, str) or not shot.strip():
+        shot = rows[0].get("shot") if rows else None
+    if not cap_set and estimate.get("cap_credits") is not None:
+        cap = estimate.get("cap_credits")
+        cap_set = True
+    request: dict[str, object] = {
+        "provider": provider,
+        "contract": {"shot_id": shot},
+        "consent": consent,
+        "credit_check": credit_check,
+        "estimate_credits": estimate.get("total_credits"),
+    }
+    if cap_set:
+        request["cap_credits"] = cap
+    return route_audio(request)
+
+
 def cue_sheet(
     document: Mapping[str, object],
     plan: Mapping[str, object],
@@ -314,6 +359,12 @@ def cue_sheet(
         refused = closed(ACTION, "SFX_NOT_COMPUTABLE", "sfx estimate is not a fixture number")
         attach_gate(refused, gate, run_ledger)
         return refused
+    route = _audio_route(document, est if isinstance(est, Mapping) else {}, rows)
+    if route is not None and route.get("status") != "PROPOSED":
+        refused = closed(ACTION, str(route.get("code")), str(route.get("message")))
+        refused["audio_route"] = route
+        attach_gate(refused, gate, run_ledger)
+        return refused
     payload = {
         "status": "PROPOSED",
         "authority": "PROPOSED",
@@ -324,6 +375,9 @@ def cue_sheet(
         "sfx_estimate": sfx,
         "warnings": warnings,
     }
+    if route is not None:
+        payload["audio_route"] = route
+        payload["executes"] = False
     ledger_error = attach_gate(payload, gate, run_ledger)
     if ledger_error:
         refused = closed(ACTION, ledger_error.split()[0], ledger_error)
