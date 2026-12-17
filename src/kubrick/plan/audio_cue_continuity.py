@@ -2,8 +2,14 @@
 
 Ambience and music beds persist. Dialogue, foley, and SFX are one-shot
 unless a cue sets persist. The first beat establishes the set. Later beats
-must explain every persisted entrance, exit, and state change. Dialogue
-against a music bed uses the ducked mix floor of -12 dB.
+must explain every persisted entrance, exit, and state change.
+
+Dialogue clearance in this module is the music bed layer alone. A bed
+under dialogue uses the ducked mix floor of -12 dB (`DIALOGUE_DUCK_DB`).
+SFX and ambience are not ducked by that check. The v4 delivery rule is
+separate: the summed added bed (music + SFX + ambience) stays at least
+-15 dB under dialogue over the whole file. This module does not score
+that sum.
 """
 from __future__ import annotations
 
@@ -12,6 +18,8 @@ from dataclasses import dataclass
 
 from kubrick.runtime.value_coerce import as_mapping, as_number
 
+# Music-bed layer only. The v4 whole-file sum (music + SFX + ambience)
+# stays at least -15 dB under dialogue and is not scored here.
 DIALOGUE_DUCK_DB = -12.0
 _KINDS = frozenset({"dialogue", "foley", "sfx", "ambience", "music_bed"})
 _CUE_STATES = frozenset({"playing", "ducked", "absent"})
@@ -184,6 +192,12 @@ def _expected_change(previous: str, current: str) -> str | None:
 
 
 def _clearance(beat: _Beat, cues: Mapping[str, _Cue]) -> list[dict[str, object]]:
+    """Score the music bed layer under dialogue at `DIALOGUE_DUCK_DB`.
+
+    SFX and ambience are not part of this check. The v4 whole-file sum
+    (music + SFX + ambience) at -15 dB under dialogue is a delivery rule
+    this function does not score.
+    """
     if not any(cue.kind == "dialogue" and cue.state == "playing" for cue in cues.values()):
         return []
     errors: list[dict[str, object]] = []

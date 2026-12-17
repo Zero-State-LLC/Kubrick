@@ -45,6 +45,7 @@ def _codes(result: dict[str, object]) -> list[str]:
 
 
 def test_duck_floor_matches_the_ducked_mix_variant() -> None:
+    """The deterministic floor is the music bed layer, not the v4 summed bed."""
     ducked = next(item for item in MIX_VARIANTS if item["name"] == "ducked")
     assert DIALOGUE_DUCK_DB == ducked["music_under_dialogue_db"]
     assert DIALOGUE_DUCK_DB == -12

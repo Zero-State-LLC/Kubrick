@@ -31,7 +31,8 @@ Four deep modules, one optional hook:
    measurements into an `OBSERVED` QC report and re-exports `measure_audio`.
    Tests pass a fake runner. Neither module opens a network connection.
 3. `src/kubrick/plan/audio_cue_continuity.py` walks storyboard beats and
-   rejects an unexplained reset or a dialogue-clearance miss.
+   rejects an unexplained reset or a dialogue-clearance miss on the music
+   bed layer alone (-12 dB). It does not score the v4 whole-file sum.
 4. `src/kubrick/gates/audio_pre_spend.py` routes a render request through the
    reducer. Paid approval does not submit a job.
 
@@ -50,7 +51,7 @@ on that report, not a promotion to canonical authority.
 4. As an operator, I can measure a local take and read `OBSERVED` integrated LUFS, true peak, clipping, silence, sample rate, and audio versus picture duration drift.
 5. As an operator, a missing ffmpeg or ffprobe, a missing input, a failed probe, or a missing measurement the contract needs is `NOT_COMPUTABLE` and is not stored as a pass.
 6. As an operator, diegetic cues (dialogue, foley, SFX, ambience, music bed) carry across beats, and an unexplained reset is rejected.
-7. As an operator, dialogue against a music bed is cleared only when the bed is ducked to at least the existing mix floor of -12 dB.
+7. As an operator, dialogue against a music bed is cleared only when that music bed layer alone is ducked to at least the existing mix floor of -12 dB. The v4 delivery rule is separate: the summed added bed (music + SFX + ambience) stays at least -15 dB under dialogue over the whole file. This check does not score that sum.
 8. As an operator, a malformed cue document is `NOT_COMPUTABLE` rather than a silent pass.
 9. As an operator, I can approve an ElevenLabs render only after the credit figure and explicit consent, and that approval does not call ElevenLabs.
 10. As an operator, I can select a `local_placeholder` or `procedural` asset with 0 credits and no network call.
@@ -198,11 +199,15 @@ reducer does not take it.
   for every persisted entrance, exit, and state change. Omitting the
   `audio_cues` key inherits the persisted set. An empty list drops it, which
   is a reset unless each dropped cue is present with `declared_change: stop`.
-- Dialogue clearance uses the ducked mix variant already shipped in
-  `video_cues.MIX_VARIANTS`: music under dialogue at -12 dB. A `music_bed` in
-  `playing` while dialogue is `playing` fails `DIALOGUE_CLEARANCE`. A ducked
-  bed passes. A ducked bed that also sets `clearance.duck_db` must be at or
-  below -12. Ambience is not a music bed and is not ducked by this rule.
+- Dialogue clearance in this seam is the music bed layer alone. It uses
+  the ducked mix variant already shipped in `video_cues.MIX_VARIANTS`:
+  music under dialogue at -12 dB. A `music_bed` in `playing` while dialogue
+  is `playing` fails `DIALOGUE_CLEARANCE`. A ducked bed passes. A ducked bed
+  that also sets `clearance.duck_db` must be at or below -12. Ambience and
+  SFX are not music beds and are not ducked by this rule. The v4 delivery
+  rule is a whole-file constraint this seam does not score: the summed
+  added bed (music + SFX + ambience) stays at least -15 dB under dialogue
+  for the entire file.
 - Paid providers are `elevenlabs` only. Zero-spend providers are
   `local_placeholder` (procedural silence descriptor) and `procedural`
   (procedural tone descriptor). Any other provider is `UNKNOWN_PROVIDER`.
@@ -234,7 +239,8 @@ do not spend credits and do not require a network.
   the skip stays there.
 - Continuity tests assert `VALID`, `INVALID`, or `NOT_COMPUTABLE` and the
   error code on small beat lists, including inheritance, one-shot foley, and
-  the -12 dB duck floor.
+  the -12 dB music-bed duck floor. They do not score the v4 whole-file sum
+  of music, SFX, and ambience at -15 dB under dialogue.
 - Router tests assert lifecycle, a null credit figure when a paid estimate is
   missing, boolean consent, `live_call: false`, and that approving a render
   does not construct a socket.
@@ -253,5 +259,8 @@ do not spend credits and do not require a network.
 - A new `kubrick` CLI intent, a deploy workflow, or a pin workflow.
 - Changes to `SKILL.md` or writes into `references/`.
 - Promoting a `PROPOSED` QC report to canonical authority.
+- Scoring the v4 whole-file summed bed. That delivery rule is stated so the
+  -12 dB music-bed check is not read as the sum. This spec does not add a
+  measurement of music + SFX + ambience at -15 dB under dialogue.
 - Submitting an approved render. Approval means the gate would allow a later
   owner-gated submit. This spec does not add that submit.

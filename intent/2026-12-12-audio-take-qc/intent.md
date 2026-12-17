@@ -21,7 +21,10 @@ cannot stay on a zero-spend placeholder without inventing a provider call.
   peak, clipping, silence, sample rate, and picture/audio duration drift, and
   fails closed when the probe or a required input is missing.
 - Audio cue continuity for dialogue, foley, SFX, ambience, and music beds,
-  including dialogue-clearance ducking, that rejects an unexplained reset.
+  including dialogue-clearance ducking of the music bed layer alone to
+  -12 dB, that rejects an unexplained reset. The v4 delivery rule, a summed
+  bed of music + SFX + ambience at least -15 dB under dialogue over the
+  whole file, is recorded in the spec and is not scored by this check.
 - Pre-spend routing: ElevenLabs is approved only with a finite credit figure
   and boolean consent, and still is not called. Local and procedural
   placeholders cost 0 credits.
@@ -50,6 +53,9 @@ in `src/kubrick/providers/video_cues.py` only when `audio_spend` is present.
 - Consent is the boolean `true` only. The string `"true"` is not consent.
 - A missing credit figure is `NOT_COMPUTABLE`, not 0, on a paid route.
 - Placeholder routes are the only path that records 0 credits.
+- `DIALOGUE_DUCK_DB` (-12) is the music bed layer alone. Do not retune that
+  check to the v4 whole-file sum of -15 dB (music + SFX + ambience under
+  dialogue).
 
 ## Open questions
 

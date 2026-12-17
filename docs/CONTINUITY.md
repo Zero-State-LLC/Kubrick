@@ -34,5 +34,8 @@ walks `beats` (or `frames`) and carries ambience and music beds. Dialogue,
 foley, and SFX are one-shot unless `persist` is set. A later beat must
 declare a start, stop, duck, unduck, or replace for every persisted change.
 An unexplained reset is `INVALID`. A malformed cue document is
-`NOT_COMPUTABLE`. Dialogue against a music bed uses the ducked mix floor of
--12 dB. See [`specs/2026-12-12-audio-take-qc.md`](specs/2026-12-12-audio-take-qc.md).
+`NOT_COMPUTABLE`. Dialogue clearance here is the music bed layer alone and
+uses the ducked mix floor of -12 dB. The v4 delivery rule is separate: the
+summed added bed (music + SFX + ambience) stays at least -15 dB under
+dialogue over the whole file, and this check does not score that sum. See
+[`specs/2026-12-12-audio-take-qc.md`](specs/2026-12-12-audio-take-qc.md).

@@ -18,6 +18,10 @@ from kubrick.providers.video_prep_common import (
 from kubrick.runtime.value_coerce import as_number as number
 
 ACTION = "cues"
+# music_under_dialogue_db is the music bed layer alone. The v4 delivery
+# rule is separate and is not this field: the summed added bed
+# (music + SFX + ambience) stays at least -15 dB under dialogue over
+# the whole file.
 MIX_VARIANTS: list[dict[str, object]] = [
     {
         "name": "ducked",
