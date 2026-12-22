@@ -4,6 +4,8 @@
 
 ### Added
 
+- Audio take lifecycle, ffmpeg/ffprobe take QC, diegetic cue continuity, and pre-spend routing. Paid ElevenLabs approval needs boolean consent and a finite credit figure and does not call the API. Local and procedural placeholders cost 0 credits. Spec: `docs/specs/2026-12-12-audio-take-qc.md`.
+- The `measured-media` CI job runs `scripts/test_audio_take_qc.py` after installing ffmpeg and fails if the generated-tone probe is skipped.
 - Default-off usage and quality-feedback telemetry with separate consent scopes and a bounded local outbox. Best-effort HTTPS delivery occurs only with consent and configured endpoint/token; no collector or production endpoint is included.
 - `references/telemetry.md` documents current client behavior and the design-only collector proposal.
 

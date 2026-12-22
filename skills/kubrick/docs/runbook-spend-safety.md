@@ -37,3 +37,12 @@ A request that never answers fails closed after bounded retries with
 backoff. The reference adapter in `tools/jev_adapter/` replays
 `tools/jev_adapter/fixtures/health.json`. Its health check does not open a
 network connection.
+
+## Audio spend
+
+`audio_spend` on a cue sheet is the render decision for dialogue audio.
+ElevenLabs still is not called. A missing or non-finite credit figure on
+that paid route is `NOT_COMPUTABLE`, not 0. A local or procedural
+placeholder is the zero-spend path. See
+[`JEV-PRE-SPEND-GATE.md`](JEV-PRE-SPEND-GATE.md) and
+[`specs/2026-12-12-audio-take-qc.md`](specs/2026-12-12-audio-take-qc.md).

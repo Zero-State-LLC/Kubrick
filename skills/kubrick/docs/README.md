@@ -17,6 +17,7 @@ id stays `0.16.0`.
 | [`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md) | Maintainers | Standing release gate |
 | [`CONTINUITY.md`](CONTINUITY.md) | Operators | Carrier order |
 | [`TAKE-QC.md`](TAKE-QC.md) | Operators | Fixture take QC and full checks |
+| [`specs/2026-12-12-audio-take-qc.md`](specs/2026-12-12-audio-take-qc.md) | Operators | Audio take QC, cue continuity, pre-spend routing |
 | [`BOARD-GATE.md`](BOARD-GATE.md) | Operators | Board checks before video spend |
 | [`BOARD-VISION-SETUP.md`](BOARD-VISION-SETUP.md) | Operators | Board image judge setup and the vision adapter contract |
 | [`BOARD-IMAGE-CALIBRATION.md`](BOARD-IMAGE-CALIBRATION.md) | Maintainers | EP-01 calibration and how to rerun it |
