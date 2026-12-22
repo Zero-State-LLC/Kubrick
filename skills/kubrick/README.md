@@ -132,7 +132,13 @@ flowchart LR
 
 ## Layout
 
-Production code lives in `src/kubrick/`. Each `scripts/<name>.py` file is the entry point that loads the matching module. Tests stay in `scripts/`. The root is the source of truth; `skills/kubrick/` is the packaging mirror.
+Start with the [documentation index](docs/README.md) for workflow guides.
+For code changes, use the [architecture guide](docs/architecture-progress.md)
+to find the module that owns a rule. For example, planning and prompt generation
+both read cast and frame identities from [the storyboard reader](src/kubrick/plan/storyboard.py).
+
+Edit the root files and [regenerate the Hermes mirror](CONTRIBUTING.md#workflow).
+The repository keeps tests in `scripts/`, `tests/` and `tests_audit/`.
 
 | Path | Role |
 |---|---|
@@ -142,7 +148,7 @@ Production code lives in `src/kubrick/`. Each `scripts/<name>.py` file is the en
 | [`assets/grammar/film_grammar.yaml`](assets/grammar/film_grammar.yaml) | Film grammar 1.1.0 |
 | [`references/`](references/) | Corpus and runtime contracts |
 | [`skills/kubrick/`](skills/kubrick/) | Packaging mirror for Hermes hubs |
-| [`docs/`](docs/) | Guides and roadmap |
+| [Documentation](docs/README.md) | Workflow guides, architecture decisions and roadmap |
 
 ## Links
 

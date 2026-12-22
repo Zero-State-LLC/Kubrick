@@ -1,13 +1,15 @@
 # Kubrick documentation
 
-Current product version: **0.27.0** (`VERSION`). The production envelope schema
-id stays `0.16.0`.
+[VERSION](../VERSION) records the product version (**0.27.15**).
+The production envelope schema remains at `0.16.0`. See the
+[changelog](../CHANGELOG.md#unreleased) for changes since the release.
 
 ## Start here
 
 | Doc | Audience | Purpose |
 |---|---|---|
-| [`../README.md`](../README.md) | Everyone | Hero, tags, tokens, atlas, roadmap |
+| [`../README.md`](../README.md) | Everyone | Overview, quick start and example workflow |
+| [Architecture guide](architecture-progress.md) | Contributors | Find the owner of a rule, review design decisions and check dependencies |
 | [`../src/kubrick/`](../src/kubrick/) | Contributors | Production packages; `scripts/` entries load them |
 | [`../QUICKSTART.md`](../QUICKSTART.md) | Operators | Intent-first workflows |
 | [`../SKILL.md`](../SKILL.md) | Hermes runtime | Skill operating contract |
@@ -36,7 +38,7 @@ id stays `0.16.0`.
 
 | Edition | Branch | Notes |
 |---|---|---|
-| **Hermes** | [`main`](https://github.com/Zero-State-LLC/Kubrick/tree/main) | Canonical skill, product version 0.27.0 |
+| **Hermes** | [`main`](https://github.com/Zero-State-LLC/Kubrick/tree/main) | Canonical skill and unreleased changes |
 | **OpenClaw** | [`openclaw`](https://github.com/Zero-State-LLC/Kubrick/tree/openclaw) | Packaging by **Prabu**; external state dir |
 
 ## Operator surface

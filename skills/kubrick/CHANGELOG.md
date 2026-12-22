@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- [#161](https://github.com/Zero-State-LLC/Kubrick/pull/161) consolidated
+  storyboard reads and separated lock warnings from prompt rendering.
+  Architecture tests now catch runtime import cycles and duplicate
+  implementations of shared readers.
+
 ### Added
 
 - Default-off usage and quality-feedback telemetry with separate consent scopes and a bounded local outbox. Best-effort HTTPS delivery occurs only with consent and configured endpoint/token; no collector or production endpoint is included.
@@ -458,8 +465,6 @@ python3 scripts/kubrick.py video --action adapt \
 
 
 Kubrick is the primary symbolic cinematic narrative engineering skill. It replaces the earlier scriptwriting skill as the recommended system for premise-to-production development with deep motif, geometric, cinematic, storyboard, and visual-fidelity encoding.
-
-## [Unreleased]
 
 ## [0.16.0] - 2026-08-04
 
