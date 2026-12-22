@@ -109,6 +109,8 @@ PROVIDER_CAPABILITIES: dict[str, dict[str, object]] = {
         "negative_prompt_effective": False,
     },
 }
+# Same image-only contract as Flux. A copy so later edits to one provider stay local.
+PROVIDER_CAPABILITIES["comfyui"] = dict(PROVIDER_CAPABILITIES["flux"])
 
 
 def normalize_provider(provider: str | None) -> str:

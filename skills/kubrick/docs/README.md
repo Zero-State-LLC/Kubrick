@@ -54,6 +54,7 @@ python scripts/kubrick.py do <intent> [--action <action>] [flags]
 | [`runbook-spend-safety.md`](runbook-spend-safety.md) | One node per call, `-32001` reconcile, billed-rate quotes, Jev timeout |
 | [`scoped-holds.md`](scoped-holds.md) | Location, shot, and view scope, rear wording, and per-hold verdicts |
 | [`ARCHITECTURE-v0.16.md`](ARCHITECTURE-v0.16.md) | Historical production-engine note (envelope id 0.16.0) |
+| [`specs/2026-12-12-comfyui-provider.md`](specs/2026-12-12-comfyui-provider.md) | ComfyUI adapter, preflight gate, and render-job states |
 | [`../scripts/intent_router.py`](../scripts/intent_router.py) | Registry, resolve, and help |
 | [`../QUICKSTART.md`](../QUICKSTART.md) | Recipes |
 

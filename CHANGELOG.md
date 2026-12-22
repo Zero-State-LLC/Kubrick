@@ -4,6 +4,7 @@
 
 ### Added
 
+- `comfyui` provider adapter. It emits a deterministic ComfyUI API-format workflow and keeps continuity, identity, ownership, geometry, residue, and prompt guardrails. A preflight gate checks an injected endpoint probe before a job can reach `QUEUED`. The render-job reducer is pure. This change does not run ComfyUI. Spec: `docs/specs/2026-12-12-comfyui-provider.md`.
 - Default-off usage and quality-feedback telemetry with separate consent scopes and a bounded local outbox. Best-effort HTTPS delivery occurs only with consent and configured endpoint/token; no collector or production endpoint is included.
 - `references/telemetry.md` documents current client behavior and the design-only collector proposal.
 
