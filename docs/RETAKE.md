@@ -37,3 +37,31 @@ frames:
 ```
 
 Fixtures: `evals/fixtures/ep01/retake_routes.yaml`.
+
+## Shot-take reducer
+
+`src/kubrick/qc/retake_machine.py` is a pure reducer. It does not call a provider and it does not write a file. `reduce_shot` applies one event. `reduce_board` applies that event to one shot id and leaves every sibling object in place.
+
+`CLEAR_TAKE` is the targeted re-roll. It returns that shot to `PLANNED` and drops trim and diagnostic codes. `TRIM` records an active core only when the length is from 1.8 to 3.5 seconds, inclusive. Any other pair of state and event is `DISALLOWED_TRANSITION`, and the shot is unchanged.
+
+```mermaid
+stateDiagram-v2
+  [*] --> PLANNED
+  PLANNED --> PRE_RENDER_BLOCKED: PRE_RENDER_FAIL
+  PLANNED --> READY: PRE_RENDER_PASS
+  PRE_RENDER_BLOCKED --> PLANNED: REVISE
+  READY --> RENDERING: START_RENDER
+  RENDERING --> CUT_SEAM_CHECK: RENDER_DONE
+  CUT_SEAM_CHECK --> KEPT: SEAM_PASS
+  CUT_SEAM_CHECK --> RETAKE_REQUIRED: SEAM_FAIL
+  KEPT --> TRIMMED: TRIM
+  KEPT --> ABANDONED: ABANDON
+  KEPT --> PLANNED: CLEAR_TAKE
+  RETAKE_REQUIRED --> TRIMMED: TRIM
+  RETAKE_REQUIRED --> ABANDONED: ABANDON
+  RETAKE_REQUIRED --> PLANNED: CLEAR_TAKE
+  TRIMMED --> PLANNED: CLEAR_TAKE
+```
+
+The allowed table is the spec:
+[`specs/2026-12-12-video-craft-gates.md`](specs/2026-12-12-video-craft-gates.md).

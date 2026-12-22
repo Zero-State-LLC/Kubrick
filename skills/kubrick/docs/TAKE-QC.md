@@ -29,4 +29,8 @@ a fixture (`status: pass|fail`). `live: true` or a provider name is
 against a threshold (default 0.85). Timestamps must cover the sample clock
 and stay inside the duration. ffmpeg is off unless the document sets
 `ffmpeg: true` and the caller passes a runner. The module does not import
-`subprocess`. `video_cut_qa` still only prints commands.
+`subprocess`. `video_cut_qa` still only prints commands. When the document includes `cut_seams`, it also scores the two-frame contract below. A failed seam sets the report to `NOT_COMPUTABLE`. ffmpeg is still not run.
+
+## Two-frame cut seam
+
+The pair is the last trimmed frame of shot N and the first trimmed frame of shot N+1. Five answers are yes or no: `screen_sides`, `active_props`, `spawned_objects`, `wardrobe`, and `shadow_color_temperature`. A no fails with `CUT_SEAM_` plus the invariant name. A missing answer, or a value that is not yes or no, is `CUT_SEAM_INCOMPLETE`. The check reads the fixture answers only. It does not open the frames.

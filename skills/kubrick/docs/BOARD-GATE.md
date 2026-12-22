@@ -21,6 +21,8 @@ The board checks are `aspect`, `head_ratio`, `headroom_frac`, `crop_line`,
 `subject_centroid`, `edge_cut`, `safe_zone`, `horizon_tilt`, `lead_room`,
 `lens_side`, `screen_dir_180`, `eyeline_y`, `light_emitter`, `brightness`,
 `ref_copy`, `text_render`, and `char_count`, plus `ASYMMETRY_TURN_RISK`.
+`screen_dir_180` stays a fixture boolean on this gate. The vector cross-product check, with an 8 degree corridor, is a separate pre-render gate. See [`specs/2026-12-12-video-craft-gates.md`](specs/2026-12-12-video-craft-gates.md).
+
 `edge_cut` warns `EDGE_CUT`. A face outside the 9:16 safe box warns
 `SAFE_ZONE_VIOLATION`. A copied previous board warns `PREV_BOARD_REF_COPY`.
 A three-quarter turn on a locked asymmetry warns `ASYMMETRY_TURN_RISK`.

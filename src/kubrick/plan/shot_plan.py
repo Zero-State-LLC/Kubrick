@@ -11,8 +11,11 @@ from pathlib import Path
 from kubrick.paths import SKILL_ROOT
 from kubrick.plan.brief_constraints import frame_parameters
 from kubrick.plan.continuity_locks import prop_assignments, reference_warnings, render_with_locks
+from kubrick.plan.cut_boundary import cut_boundary_diagnostics
 from kubrick.plan.plan_cues import technique_matches as _technique_matches
 from kubrick.plan.planning_fields import planning_frame_fields
+from kubrick.plan.reference_slots import reference_slot_diagnostics
+from kubrick.plan.scene_lock import scene_lock_diagnostics
 from kubrick.plan.storyboard import chain_source as chain_source
 from kubrick.plan.storyboard import frame_field, frame_id, warning
 from kubrick.plan.storyboard import planned_duration as planned_duration
@@ -289,7 +292,13 @@ def collect_prep(
     high = shot_count_warning(len(frames), provider, merged)
     if high is not None:
         warnings.append(high)
-    errors = [*validate_joins(frames), *prop_errors, *voice_errors, *board_errors]
+    craft_rows = [
+        *scene_lock_diagnostics(merged, frames),
+        *reference_slot_diagnostics(merged),
+        *cut_boundary_diagnostics(frames),
+    ]
+    craft_errors = [f"{row['code']}: {row['message']}" for row in craft_rows]
+    errors = [*validate_joins(frames), *prop_errors, *voice_errors, *board_errors, *craft_errors]
     return Prep(warnings, errors, lock_map, opted, techniques)
 def enrich_prompts(
     document: Mapping[str, object], frames: Sequence[Mapping[str, object]], provider: str,
