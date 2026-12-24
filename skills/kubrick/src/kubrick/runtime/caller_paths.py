@@ -30,6 +30,7 @@ PATH_FLAGS = frozenset(
         "--previous-review",
         "--compile-receipt",
         "--current",
+        "--decision-file",
         "--design",
         "--expected",
         "--expected-state",

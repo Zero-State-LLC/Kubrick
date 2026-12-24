@@ -1,6 +1,14 @@
 # Kubrick handoff for Codex on Mac
 
-## Current checkpoint after PR #159
+## Production candidate
+
+[PR #163](https://github.com/Zero-State-LLC/Kubrick/pull/163) adds local recovery,
+timed repairs, editorial comparison and pilot checks. Use the
+[qualification guide](../PRODUCTION-QUALIFICATION.md) before release.
+The checked-in sheets are blank templates. Field qualification stays open.
+Keep private media, decisions and completed sheets outside Git.
+
+## Historical checkpoint after PR #159
 
 [PR #159](https://github.com/Zero-State-LLC/Kubrick/pull/159) merged at
 `e90092b859dc82b45f6ad31eb0f82bbeadc427d8`. Main passed

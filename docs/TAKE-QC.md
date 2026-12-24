@@ -30,3 +30,15 @@ against a threshold (default 0.85). Timestamps must cover the sample clock
 and stay inside the duration. ffmpeg is off unless the document sets
 `ffmpeg: true` and the caller passes a runner. The module does not import
 `subprocess`. `video_cut_qa` still only prints commands.
+
+## Locating defects in a take
+
+Runner defects can carry `t_start` and `t_end` in seconds from the start
+of the source take. Supply both or neither. Every `failed_samples` time
+must fall inside that interval. Invalid intervals make the check
+`NOT_COMPUTABLE`. Untimed defects stay visible without a seek target.
+
+A missing cut points to its expected time. A failed start-frame comparison
+points to its sampled frame. The review page seeks in the source video.
+The OTIO exporter clips the interval to the visible source range after trims.
+A legacy VLM zero pair with no samples still indicates unknown time.

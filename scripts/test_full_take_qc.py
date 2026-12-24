@@ -107,3 +107,48 @@ def test_ffmpeg_runs_only_when_opted_in_with_a_runner() -> None:
         if line.strip().startswith(("import subprocess", "from subprocess"))
     ]
     assert imported == []
+
+
+def test_runner_time_contract():
+    document = dict(_case("v09-t2"), ffmpeg=True)
+
+    def score(**fields):
+        def runner(commands):
+            return {"status": "fail", "defects": [{"defect_code": "mae", **fields}]}
+        return score_full(document, runner=runner)
+
+    for start, end, samples in [(0.25, 0.5, [0.375]), (0, 0, [0]), (0, 0, [])]:
+        result = score(t_start=start, t_end=end, failed_samples=samples)
+        assert result["status"] == "PROPOSED"
+        issue, = result["defects"]
+        assert (issue["t_start"], issue["t_end"], issue["failed_samples"]) == (start, end, samples)
+    legacy, = score()["defects"]
+    assert legacy == {"defect_code": "mae", "score": 2, "hold_id": "ffmpeg",
+                      "t_start": None, "t_end": None}
+    invalid_intervals: list[dict[str, object]] = [
+        {"t_start": 1}, {"t_end": 1}, {"t_start": 1, "t_end": 0},
+        {"t_start": -1, "t_end": 2}, {"t_start": 0, "t_end": 999},
+        {"t_start": True, "t_end": 1}, {"t_start": float("nan"), "t_end": 1},
+        {"t_start": 0, "t_end": float("inf")}, {"failed_samples": [0]},
+        {"t_start": 0, "t_end": 1, "failed_samples": [1.01]},
+        {"t_start": 0, "t_end": 1, "failed_samples": ["0"]},
+    ]
+    for fields in invalid_intervals:
+        blocked = score(**fields)
+        assert blocked["status"] == "NOT_COMPUTABLE"
+        assert blocked["ffmpeg"]["state"] == "failed"
+        assert blocked["defects"] == []
+
+
+def test_unavailable_and_invalid_evidence():
+    doc = _case("v09-t2")
+    invalid = dict(doc, identity={"similarity": float("nan")})
+    assert score_full(invalid)["status"] == "NOT_COMPUTABLE"
+    def empty_runner(commands: object) -> dict[str, object]:
+        return {}
+
+    for runner, attempted in [(None, False), (empty_runner, True)]:
+        result = score_full(dict(doc, ffmpeg=True), runner=runner)
+        assert result["status"] == "NOT_COMPUTABLE"
+        assert result["ffmpeg"]["attempted"] is attempted
+        assert result["ffmpeg"]["executed"] is False

@@ -1,6 +1,7 @@
 """Read storyboard records with shared precedence and identity rules."""
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 
 from kubrick.runtime.value_coerce import as_float
@@ -98,8 +99,37 @@ def warning(
     return found
 
 
+DURATION_KEYS = ("duration_seconds", "durationSeconds", "duration")
+
+
+def frame_errors(frames: Sequence[Mapping[str, object]]) -> list[str]:
+    """Validate authored identifiers and clocks before any indexing or padding."""
+    seen: set[str] = set()
+    errors: list[str] = []
+    for index, frame in enumerate(frames, 1):
+        name = frame_id(frame, index)
+        if "frame_id" in frame and frame["frame_id"] != name:
+            errors.append(f"frame {index} requires a nonblank frame_id without outer spaces")
+        if name in seen:
+            errors.append(f"duplicate storyboard frame id {name}")
+        seen.add(name)
+        for key in DURATION_KEYS:
+            value = frame_field(frame, key)
+            if value is None:
+                continue
+            try:
+                seconds = as_float(value)
+            except OverflowError:
+                seconds = None
+            if seconds is None:
+                errors.append(f"shot {name} {key} {value!r} is not a number")
+            elif not math.isfinite(seconds) or seconds <= 0:
+                errors.append(f"shot {name} {key} must be finite and positive")
+    return errors
+
+
 def planned_duration(frame: Mapping[str, object], default: float = 8.0) -> float:
-    for key in ("duration_seconds", "durationSeconds", "duration"):
+    for key in DURATION_KEYS:
         parsed = as_float(frame_field(frame, key))
         if parsed is not None:
             return parsed

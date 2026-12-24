@@ -41,3 +41,41 @@ At the minimum counts, at most 5 clean cases may block and at least 27 critical
 cases must be detected on the correct lock. For larger sets use the 10% maximum
 and 90% minimum rates. Report missing predictions, abstentions, per-project and
 per-lock results, small slices and project-cluster uncertainty separately.
+
+## Check completed records offline
+
+Use a separate private directory for completed sheets, source media and
+outputs. Never commit the completed sheets. Write the judge configuration
+as a JSON object in `judge.json` in that directory. Enter relative paths
+in `media_ref`, seconds in the timing fields, and comma- or space-separated
+view names. Use true only for verified attestations. Run from the checkout.
+
+```sh
+python tools/qualify_pilot.py freeze ../private --out ../private/frozen.json
+python scripts/kubrick.py do bundle --action benchmark score --input ../private/frozen.json --predictions ../private/predictions.json --out ../private/score.json
+```
+
+The intake tool matches both reviewers to the adjudication, checks file
+hashes, rejects duplicate evidence intervals and applies the benchmark
+eligibility rules. The freeze contains private information. Keep it with
+the original sheets. Validation cannot establish actual ownership or
+independence. The responsible person must check those records separately.
+
+## Timed filmmaker tasks
+
+Use [the paired worksheet](usability.csv) for at least three independent
+filmmakers. Record anonymized participant IDs, full commit hashes, the
+same task set for both builds, and either `baseline-first` or
+`candidate-first`. Alternate the order. Record task seconds and missed
+seeded defects for each version. Without coaching, ask each participant to
+locate the seeded defect, explain the evidence, choose a correction and
+reopen the moved bundle. Record true or false for each candidate task and
+for independence and unassisted completion.
+
+```sh
+python tools/qualify_pilot.py usability ../private --out ../private/usability.json
+```
+
+The proposed target is unassisted completion by all participants, a 20%
+reduction in median time and no increase in total missed defects. Keep raw
+results for inspection. A passing summary cannot authorize a release.

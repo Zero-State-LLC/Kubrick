@@ -350,7 +350,6 @@ def _audience(out: Path, graph_path: Path, mode: str) -> None:
 
 
 def main() -> None:
-    global RUN_IDENTITY
     parser = argparse.ArgumentParser()
     parser.add_argument("--brief", required=True)
     parser.add_argument("--ledger")
@@ -368,12 +367,33 @@ def main() -> None:
     parser.add_argument("--previous-review", help="prior shot-review.json for revision impact")
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--out", required=True)
+    parser.add_argument("--resume", action="store_true", help="verify a local stage before reuse")
+    parser.add_argument("--root", type=Path, help="self-contained input tree for --resume")
     args = parser.parse_args()
+    if not args.resume:
+        _compile(args)
+        return
+    from kubrick.runtime.checkpoint import resume_compile
+
+    try:
+        resume_compile(args, _compile)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+
+
+def _compile(args) -> None:
+    global RUN_IDENTITY
+
     out, brief, plan = _load_request(args)
     identity_input = {"brief": brief, "storyboard_plan": plan}
     plan_strict = isinstance(plan, dict) and plan.get("strict") is True
     strict = bool(args.strict) or brief.get("strict") is True or plan_strict
     RUN_IDENTITY = compile_identity(identity_input, mode=args.mode, provider=args.provider)
+    if args.mode == "storyboard" and plan is not None:
+        from kubrick.plan.shot_plan import storyboard_errors
+        errors = storyboard_errors(plan.get("frames"))
+        if errors:
+            fail(out, "storyboard", ["INVALID_SHOTS"], "\n".join(errors))
     contract = brief.get("shot_contract", (plan or {}).get("shot_contract", {}))
     for shot_id, rules in contract.items():
         for fact in rules.get("facts", []):
@@ -470,7 +490,8 @@ def main() -> None:
     final.update(extras)
     receipt = json.dumps(final, indent=2) + "\n"
     write_text_bounded(out / "compile-receipt.json", receipt)
-    print(json.dumps(final, indent=2))
+    if not args.resume:
+        print(json.dumps(final, indent=2))
 
 
 if __name__ == "__main__":

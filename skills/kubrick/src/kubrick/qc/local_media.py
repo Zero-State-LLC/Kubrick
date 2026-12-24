@@ -201,8 +201,10 @@ class LocalRunner:
                         r"pts_time:([\d.eE+-]+)", result.stderr.decode(errors="replace")
                     )
                 ]
-                if any(not any(abs(t - u) <= c["tolerance"] for u in actual) for t in c["cuts"]):
-                    defects.append({"defect_code": "missing_scene_cut"})
+                for expected in c["cuts"]:
+                    if not any(abs(expected - u) <= c["tolerance"] for u in actual):
+                        defects.append({"defect_code": "missing_scene_cut",
+                                        "t_start": expected, "t_end": expected})
             elif kind == "frame_grab":
                 data = _call(
                     [
@@ -263,7 +265,8 @@ class LocalRunner:
                 if not match:
                     raise ValueError("MAE was not measured")
                 if float(match[1]) > 8.0:
-                    defects.append({"defect_code": "start_frame_mae"})
+                    defects.append({"defect_code": "start_frame_mae", "t_start": c["at"],
+                                    "t_end": c["at"], "failed_samples": [c["at"]]})
             else:
                 raise ValueError(f"unknown media check {kind}")
         return {"status": "PROPOSED", "defects": defects}

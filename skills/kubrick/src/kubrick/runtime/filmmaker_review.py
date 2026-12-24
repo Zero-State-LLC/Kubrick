@@ -3,103 +3,35 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
-import re
-import shutil
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from kubrick.plan.review_queue import link_evidence, repair_queue
 from kubrick.plan.shot_intent import fingerprint
 from kubrick.qc.edit_route import route
 from kubrick.qc.take_qc import ffmpeg_opted_in, score_full
-from kubrick.runtime.filmmaker_board_carrier import validate_board
 from kubrick.runtime.filmmaker_review_html import render_review
 from kubrick.runtime.io_safety import load_structured, resolve_bounded_path
 from kubrick.runtime.provenance import utc_timestamp
+from kubrick.runtime.review_media import (
+    BOARD_TYPES,
+    MEDIA_TYPES,
+    StaleAsset,
+    _asset,
+    _copy,
+    _prior_asset,
+)
+from kubrick.runtime.review_media import (
+    export_otio as export_otio,
+)
 
 MODES = {"fixture", "local measurement", "model observation", "human review"}
 DECISIONS = {"proceed", "repair", "review"}
-BOARD_TYPES = {".avif", ".gif", ".jpeg", ".jpg", ".png", ".webp"}
-MEDIA_TYPES = {".mov", ".mp4", ".m4v", ".webm", ".ogv", ".ogg", ".mkv", ".avi", ".ts"}
 SPEND = "not_evaluated"
 REVIEW_VERSION = "filmmaker-review/2"
-
-
-class StaleAsset(ValueError):
-    """The file does not match the recorded content digest."""
-
-
-def _asset(root, relative):
-    if not isinstance(relative, str) or not relative:
-        raise ValueError("empty asset path")
-    path = (root / relative).resolve()
-    if not path.is_relative_to(root.resolve()):
-        raise ValueError(f"asset path escapes project: {relative}")
-    if not path.is_file():
-        raise FileNotFoundError(f"asset unavailable under project: {relative}")
-    return path
-
-
-def _asset_header_matches(header, suffix):
-    prefixes = {
-        ".jpg": (b"\xff\xd8\xff",),
-        ".jpeg": (b"\xff\xd8\xff",),
-        ".png": (b"\x89PNG\r\n\x1a\n",),
-        ".gif": (b"GIF87a", b"GIF89a"),
-        ".mkv": (b"\x1aE\xdf\xa3",),
-        ".webm": (b"\x1aE\xdf\xa3",),
-        ".ogg": (b"OggS",),
-        ".ogv": (b"OggS",),
-    }
-    if suffix in prefixes:
-        return header.startswith(prefixes[suffix])
-    if suffix in {".webp", ".avi"}:
-        container = b"WEBP" if suffix == ".webp" else b"AVI "
-        return header.startswith(b"RIFF") and header[8:12] == container
-    if suffix == ".ts":
-        return header[:1] == b"G" and header[188:189] == b"G"
-    if suffix == ".avif":
-        return header[4:8] == b"ftyp" and header[8:12] in {b"avif", b"avis", b"mif1"}
-    return header[4:8] in {b"ftyp", b"moov", b"mdat", b"wide", b"free"}
-
-
-def _copy(root, relative, dest, expected_digest, extensions):
-    path = _asset(root, relative)
-    suffix = path.suffix.lower()
-    if suffix not in extensions:
-        raise ValueError(f"unsupported file extension: {suffix}")
-    if not isinstance(expected_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_digest):
-        raise ValueError("supply the SHA-256 digest of the observed file")
-    name = expected_digest + suffix
-    media = dest / "media"
-    media.mkdir(exist_ok=True)
-    with TemporaryDirectory(dir=media) as temp:
-        staged = Path(temp) / "asset"
-        shutil.copyfile(path, staged)
-        digest = hashlib.sha256()
-        with staged.open("rb") as stream:
-            header = stream.read(256)
-            digest.update(header)
-            for block in iter(lambda: stream.read(1 << 20), b""):
-                digest.update(block)
-        if digest.hexdigest() != expected_digest:
-            raise StaleAsset("SHA-256 digest is stale. Recheck the file and record its digest.")
-        if not _asset_header_matches(header, suffix):
-            raise ValueError(
-                "The file header does not match its extension. Supply a readable file."
-            )
-        board_file_check = (
-            validate_board(staged, suffix, expected_digest) if suffix in BOARD_TYPES else None
-        )
-        staged.replace(media / name)
-    return "media/" + name, board_file_check
-
-
-def _time_fields(issue):
-    return {k: issue.get(k) for k in ("hold_id", "t_start", "t_end", "failed_samples")}
 
 
 def _board_status(shot, board, image, mode, root):
@@ -266,6 +198,7 @@ def _row(shot, obs, root, dest):
             issues.append(
                 {
                     **defect,
+                    "action": choices[0]["action"] if choices else "review_hold",
                     "repair": choices[0]["instruction"]
                     if choices
                     else "Review the failed hold and classify its cause.",
@@ -314,29 +247,21 @@ def _decision_binding(row):
 def _editor_history(rows, bundle, previous_path, decisions):
     by_id = {r["shot_id"]: r for r in rows}
     previous = load_structured(previous_path) if previous_path else {}
+    for row in rows:
+        row["change"] = "added" if previous_path else "initial"
+    seen = set()
     for old in previous.get("shots", []):
+        if old["shot_id"] in seen:
+            raise ValueError("ambiguous prior review shot")
+        seen.add(old["shot_id"])
         row = by_id.get(old["shot_id"])
         if row is None:
             continue
-        row["board_comparison"] = {"status": "missing"}
-        image = old.get("image")
-        if image:
-            # Prior bundles expose content-addressed local paths only.
-            if not isinstance(image, str) or not re.fullmatch(
-                r"media/[0-9a-f]{64}\.[a-z0-9]+", image
-            ):
-                row["board_comparison"]["status"] = "unverified"
-                continue
-            try:
-                prior, file_check = _copy(
-                    previous_path.parent, image, bundle, Path(image).stem, BOARD_TYPES
-                )
-            except (OSError, ValueError):
-                row["board_comparison"]["status"] = "unverified"
-            else:
-                row["board_comparison"] = {
-                    "status": "available", "prior_image": prior, "file_check": file_check,
-                }
+        row["change"] = (
+            "unchanged" if row["review_revision"] == old.get("review_revision") else "changed"
+        )
+        row["take_comparison"] = _prior_asset(old, previous_path, bundle, "media", MEDIA_TYPES)
+        row["board_comparison"] = _prior_asset(old, previous_path, bundle, "image", BOARD_TYPES)
 
     history = [dict(entry) for entry in previous.get("editor_decisions", [])]
     for shot_id, action, note in decisions:
@@ -357,67 +282,59 @@ def _editor_history(rows, bundle, previous_path, decisions):
         entry.update(status="current" if current else "stale", authority="PROPOSED")
         if row is not None:
             row.setdefault("editor_decisions", []).append(entry)
+    for row in rows:
+        entries = row.get("editor_decisions", [])
+        row["needs_recheck"] = bool(entries and entries[-1]["status"] == "stale")
+        if row["needs_recheck"]:
+            row["decision"] = "review"
+            if row["issues"]:
+                row["repair_state"] = "held"
     return history
 
 
-def export_otio(rows, path):
-    import opentimelineio as otio
-
-    timeline = otio.schema.Timeline(name="Kubrick review")
-    track = otio.schema.Track(name="Picture", kind=otio.schema.TrackKind.Video)
-    timeline.tracks.append(track)
-    for row in rows:
-        rate = Fraction(row["rate"])
-
-        def time(frames):
-            return otio.opentime.RationalTime(float(frames), float(rate))
-
-        duration, trim = row["duration_frames"], row["trim"]
+def _read_decisions(path, rows):
+    document = load_structured(path)
+    entries = document.get("decisions")
+    if (
+        type(document.get("version")) is not int
+        or document["version"] != 1
+        or not isinstance(entries, list)
+        or not entries
+    ):
+        raise ValueError("invalid decision file")
+    revisions = {row["shot_id"]: row["review_revision"] for row in rows}
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("invalid editor decision")
+        shot = entry.get("shot_id")
+        action, note = entry.get("action"), entry.get("note")
         if (
-            rate <= 0
-            or type(duration) is not int
-            or duration < 1
-            or type(trim) is not int
-            or trim < 0
+            not isinstance(shot, str)
+            or shot not in revisions
+            or shot in seen
+            or revisions[shot] != entry.get("review_revision")
+            or not isinstance(action, str)
+            or action not in DECISIONS
+            or not isinstance(note, str)
+            or not note.strip()
+            or len(note) > 2000
         ):
-            raise ValueError(f"{row['shot_id']}: editorial timing is missing or invalid")
-        ref = (
-            otio.schema.ExternalReference(target_url=row["media"])
-            if row.get("media")
-            else otio.schema.MissingReference()
-        )
-        clip = otio.schema.Clip(
-            name=row["shot_id"],
-            media_reference=ref,
-            source_range=otio.opentime.TimeRange(time(trim), time(duration)),
-        )
-        clip.metadata["kubrick"] = {
-            "shot_id": row["shot_id"],
-            "rational_rate": str(rate),
-            "decision": row["decision"],
-            "untimed": [],
-        }
-        for issue in row["issues"]:
-            start, end = issue["t_start"], issue["t_end"]
-            if start is None or end is None:
-                clip.metadata["kubrick"]["untimed"].append(issue["defect_code"])
-                continue
-            first, last = Fraction(str(start)) * rate, Fraction(str(end)) * rate
-            if first > trim + duration or last < trim:
-                continue
-            first, last = max(first, Fraction(trim)), min(last, Fraction(trim + duration))
-            clip.markers.append(
-                otio.schema.Marker(
-                    name=issue["defect_code"],
-                    marked_range=otio.opentime.TimeRange(time(first), time(last - first)),
-                    metadata={"kubrick": _time_fields(issue)},
-                )
-            )
-        track.append(clip)
-    otio.adapters.write_to_file(timeline, str(path))
+            raise ValueError("stale, duplicate or invalid editor decision")
+        seen.add(shot)
+        yield shot, action, note
 
 
-def build(receipt_path, observation_path, out, otio=False, *, previous_review=None, decisions=()):
+def build(
+    receipt_path,
+    observation_path,
+    out,
+    otio=False,
+    *,
+    previous_review=None,
+    decisions=(),
+    decision_file=None,
+):
     receipt = load_structured(receipt_path)
     if receipt.get("status") != "COMPILED":
         raise ValueError("a successful compile receipt is required")
@@ -442,6 +359,11 @@ def build(receipt_path, observation_path, out, otio=False, *, previous_review=No
             _row(s, evidence["shots"].get(s["shot_id"], {}), observation_path.parent, bundle)
             for s in shots
         ]
+        link_evidence(rows, shot_review.get("continuity", {}))
+        if decision_file:
+            if decisions:
+                raise ValueError("choose either individual decisions or a decision file")
+            decisions = list(_read_decisions(decision_file, rows))
         history = _editor_history(rows, bundle, previous_review, decisions)
         report = {
             "version": REVIEW_VERSION,
@@ -452,9 +374,12 @@ def build(receipt_path, observation_path, out, otio=False, *, previous_review=No
             "shots": rows,
             "observation_digest": fingerprint(evidence),
             "editor_decisions": history,
+            "repair_queue": repair_queue(rows),
         }
         (bundle / "review.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-        (bundle / "index.html").write_text(render_review(rows), encoding="utf-8")
+        (bundle / "index.html").write_text(
+            render_review(rows, report["repair_queue"]), encoding="utf-8"
+        )
         if otio:
             export_otio(rows, bundle / "picture.otio")
         os.rename(bundle, out)
@@ -478,16 +403,43 @@ def main(argv=None):
         metavar=("SHOT", "ACTION", "NOTE"),
         help="append an editor proposal with action proceed, repair or review",
     )
+    parser.add_argument("--decision-file", type=Path, help="revision-bound editor proposals")
+    parser.add_argument("--resume", action="store_true", help="verify a local stage before reuse")
+    parser.add_argument("--root", type=Path, help="self-contained input tree for --resume")
     args = parser.parse_args(argv)
-    try:
+
+    def produce(out):
         build(
             args.receipt,
             args.input,
-            args.out,
+            out,
             args.otio,
             previous_review=args.previous_review,
             decisions=args.decision,
+            decision_file=args.decision_file,
         )
+
+    try:
+        if args.resume:
+            from kubrick.runtime.checkpoint import checkpoint
+
+            if not args.root:
+                parser.error("--resume requires a dedicated --root input directory")
+            checkpoint(
+                "review",
+                args.root,
+                args.out,
+                {
+                    "receipt": args.receipt,
+                    "input": args.input,
+                    "previous_review": args.previous_review,
+                    "decision_file": args.decision_file,
+                },
+                {"otio": args.otio, "decisions": args.decision},
+                produce,
+            )
+        else:
+            produce(args.out)
     except (ImportError, KeyError, ValueError, OSError) as exc:
         parser.exit(1, f"review: {exc}\n")
     print(args.out / "index.html")

@@ -67,3 +67,23 @@ def test_finite_negative_duration_behavior_remains_unchanged() -> None:
     )
     assert estimate["status"] == "INFERRED"
     assert estimate["total_credits"] == -15.5
+
+
+def test_retry_scenarios_account_for_shared_clips_and_missing_rates() -> None:
+    import pytest
+
+    from kubrick.plan.spend_plan import retry_scenarios
+
+    shared = {"shot": "a", "clip_id": "clip-1", "generated_seconds": 5}
+    reused = {"shot": "c", "mode": "reuse_take", "generated_seconds": 0}
+    rows = [shared, dict(shared, shot="b"), reused]
+    total = spend_estimate("keyframe", [shared])["total_credits"]
+    assert isinstance(total, (int, float)) and total > 0
+    forecast = retry_scenarios("keyframe", rows, 1, 3)
+    assert forecast["video_credits"] == {"low": total, "expected": 2 * total, "upper": 4 * total}
+    assert forecast["reused"] == ["c"] and forecast["spend_authority"] == "none"
+    assert retry_scenarios("unknown", rows, 1, 3)["video_credits"] is None
+    conflict = [shared, dict(shared, generated_seconds=4)]
+    assert retry_scenarios("keyframe", conflict, 1, 2)["status"] == "NOT_COMPUTABLE"
+    with pytest.raises(ValueError):
+        retry_scenarios("keyframe", rows, 3, 1)

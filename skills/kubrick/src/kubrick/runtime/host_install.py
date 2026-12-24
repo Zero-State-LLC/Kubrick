@@ -74,24 +74,13 @@ def _lock(store: Path, *, create: bool) -> Iterator[None]:
         yield
         return
     lock = owned_path(store, "lock")
-    with lock.open("a+b" if create else "r+b") as handle:
-        if sys.platform == "win32":
-            import msvcrt
+    from kubrick.runtime.checkpoint import LockBusy, exclusive_file
 
-            handle.seek(0)
-            try:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError as exc:
-                raise InstallError("another Kubrick installation operation is running") from exc
-        else:
-            import fcntl
-
-            try:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise InstallError("another Kubrick installation operation is running") from exc
-        # Closing the descriptor releases the lock, including on interruption.
-        yield
+    try:
+        with exclusive_file(lock, create=create):
+            yield
+    except LockBusy as exc:
+        raise InstallError("another Kubrick installation operation is running") from exc
 
 
 def _record(store: Path, name: str) -> dict[str, Any] | None:

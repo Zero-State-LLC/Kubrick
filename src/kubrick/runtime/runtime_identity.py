@@ -50,6 +50,15 @@ def value_digest(value: Any) -> str:
     return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
 
 
+def file_digest(path: Path) -> str:
+    """Read large media in bounded chunks."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 16), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def file_bundle_digest(root: Path, paths: Iterable[Path]) -> str:
     digest = hashlib.sha256()
     normalized = sorted({path.resolve() for path in paths if path.is_file()})

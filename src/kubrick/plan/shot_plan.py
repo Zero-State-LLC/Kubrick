@@ -13,8 +13,15 @@ from kubrick.plan.brief_constraints import frame_parameters
 from kubrick.plan.continuity_locks import prop_assignments, reference_warnings, render_with_locks
 from kubrick.plan.plan_cues import technique_matches as _technique_matches
 from kubrick.plan.planning_fields import planning_frame_fields
+from kubrick.plan.storyboard import (
+    DURATION_KEYS,
+    frame_errors,
+    frame_field,
+    frame_id,
+    shot_labels,
+    warning,
+)
 from kubrick.plan.storyboard import chain_source as chain_source
-from kubrick.plan.storyboard import frame_field, frame_id, warning
 from kubrick.plan.storyboard import planned_duration as planned_duration
 from kubrick.prompts.reference_lint import extra_warnings, prompt_lines
 from kubrick.providers.provider_limits import short_beat_threshold
@@ -46,10 +53,9 @@ def _seconds_text(value: float) -> str:
     rounded = round(float(value), 4)
     return str(int(rounded)) if float(rounded).is_integer() else str(rounded)
 def duration_warnings(frames: Sequence[Mapping[str, object]]) -> list[dict[str, str | None]]:
-    keys = ("duration_seconds", "durationSeconds", "duration")
     found: list[dict[str, str | None]] = []
     for index, frame in enumerate(frames, start=1):
-        if any(_as_float(frame_field(frame, key)) is not None for key in keys):
+        if any(_as_float(frame_field(frame, key)) is not None for key in DURATION_KEYS):
             continue
         shot = frame_id(frame, index)
         text = f"shot {shot} has no duration; using {planned_duration(frame)}s"
@@ -90,8 +96,15 @@ def short_beat_warnings(
 def _at_seconds(raw: Mapping[str, object]) -> tuple[float | None, str | None]:
     if "at_seconds" not in raw or raw.get("at_seconds") is None:
         return None, None
-    parsed = _as_float(raw.get("at_seconds"))
-    return (parsed, None) if parsed is not None else (None, "at_seconds is not a number")
+    try:
+        parsed = _as_float(raw.get("at_seconds"))
+    except OverflowError:
+        parsed = None
+    if parsed is None or not math.isfinite(parsed):
+        return None, "at_seconds is not a number"
+    if parsed < 0:
+        return None, "at_seconds must be nonnegative"
+    return parsed, None
 def _join_errors(
     frame: Mapping[str, object], shot: str, index: int, position: Mapping[str, int],
 ) -> list[str]:
@@ -108,14 +121,28 @@ def _join_errors(
         return [f"shot {shot} chain_from is missing"]
     if source not in position:
         return [f"shot {shot} chain_from {source} is an unknown frame"]
-    if source == shot:
+    if position[source] == index:
         return [f"shot {shot} chain_from names the same frame"]
     if position[source] > index:
         return [f"shot {shot} chain_from {source} names a later frame"]
     return []
-def validate_joins(frames: Sequence[Mapping[str, object]]) -> list[str]:
+def storyboard_errors(frames: object) -> list[str]:
+    if not isinstance(frames, list) or not all(isinstance(f, dict) for f in frames):
+        return ["frames must be a list of objects"]
+    return frame_errors(frames) + validate_joins(frames)
+
+
+def validate_joins(
+    frames: Sequence[Mapping[str, object]], *, allow_shot_ids: bool = False,
+) -> list[str]:
     ids = [frame_id(frame, index) for index, frame in enumerate(frames, start=1)]
     position = {shot: index for index, shot in enumerate(ids)}
+    if allow_shot_ids:
+        for index, frame in enumerate(frames):
+            for alias in shot_labels(frame, index + 1):
+                if alias in position and position[alias] != index:
+                    return [f"ambiguous join label {alias}"]
+                position[alias] = index
     errors: list[str] = []
     for index, frame in enumerate(frames):
         errors.extend(_join_errors(frame, ids[index], index, position))
@@ -289,7 +316,8 @@ def collect_prep(
     high = shot_count_warning(len(frames), provider, merged)
     if high is not None:
         warnings.append(high)
-    errors = [*validate_joins(frames), *prop_errors, *voice_errors, *board_errors]
+    errors = [*frame_errors(frames), *validate_joins(frames), *prop_errors,
+              *voice_errors, *board_errors]
     return Prep(warnings, errors, lock_map, opted, techniques)
 def enrich_prompts(
     document: Mapping[str, object], frames: Sequence[Mapping[str, object]], provider: str,
