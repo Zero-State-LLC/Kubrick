@@ -12,9 +12,9 @@ Verification compared stdout, stderr, exit code, and written files against the P
 
 ## Counts
 
-- Rewritten in Blood: 23
-- Rewritten in Rust: 21
-- Not rewritten: 18
+- Rewritten in Blood: 24
+- Rewritten in Rust: 24
+- Not rewritten: 14
 
 ## Blood (15)
 
@@ -194,24 +194,36 @@ Verification: `--report` on a copied results file matched stdout and exit code. 
 Port: `rewrites/kubrick-src/rust/gate_run.rs`
 Verification: `--dry-run` on the board-image locks matched stdout and exit code. Live `LoopbackVlmJudge` scoring was not compared.
 
+### `src/kubrick/corpus/propose_pattern_evolution.py`
+Port: `rewrites/kubrick-src/rust/large/src/bin/propose_pattern_evolution.rs`
+Verification: one ACCEPTED receipt for `kubrick_symmetry_empty_center` matched stdout, proposal YAML, multi-signal YAML, and exit code. `--help` matched. A zero retrieval confidence is treated as missing, matching Python `mean(...) or 0.5`.
+
+### `src/kubrick/runtime/validate_artifact.py`
+Port: `rewrites/kubrick-src/rust/large/src/bin/validate_artifact.rs`
+Verification: valid motif graph, invalid graph missing `graph_id`, and the signal-lantern brief against `model-adapter-packet.schema.yaml` matched stdout, `--output` file, and exit code, including the jsonschema `additionalProperties` message. `--help` matched.
+
+### `src/kubrick/qc/video_cut_qa.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/video_cut_qa.rs`
+Verification: copied retime JSON with provider `generic` matched stdout, stderr, and exit code, including PyYAML wrap of the scene-detect command.
+
+### `src/kubrick/runtime/build_grok_review_bundle.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/build_grok_review_bundle/main.blood`
+Verification: valid Grok packet plus expected state matched stdout and every written bundle file. An INVALID packet and a graph-id mismatch matched stderr and exit code.
+
 ### `src/kubrick/adapters/build_model_adapter_packet.py`
 Port: `rewrites/kubrick-src/rust/large/src/bin/build_model_adapter_packet.rs`
 Verification: copied motif graph with provider `generic` matched stdout YAML and exit code.
 
-## Not rewritten (18)
+## Not rewritten (14)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
-- `src/kubrick/corpus/propose_pattern_evolution.py`: proposal-only YAML/hash workflow. Not ported or verified.
 - `src/kubrick/gates/board_image_gate.py`: board gate with datetime and Kubrick vision imports. Not ported or verified.
 - `src/kubrick/plan/kubrick_compile.py`: compiler using YAML, jsonschema, and subprocesses. Not ported or verified.
 - `src/kubrick/providers/video_cues.py`: video cue planner. Not ported or verified.
 - `src/kubrick/providers/video_runbook.py`: video runbook. Not ported or verified.
 - `src/kubrick/qc/closed_loop_visual_qa.py`: YAML QA loop with subprocesses and hashes. Not ported or verified.
-- `src/kubrick/qc/video_cut_qa.py`: prep-only cut QA that emits shell-quoted ffmpeg commands. Not ported or verified.
-- `src/kubrick/runtime/build_grok_review_bundle.py`: YAML bundle writer with path-safety copies. Not ported or verified.
 - `src/kubrick/runtime/run_hermes_evals.py`: eval suite that subprocesses other Python scripts and writes `out/`. Not ported or verified.
-- `src/kubrick/runtime/validate_artifact.py`: jsonschema Draft 2020-12 validator. A Rust port exists, but error messages did not match jsonschema on a copied invalid brief. Not counted.
 - `src/kubrick/surfaces/design_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/image_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/script_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
@@ -225,4 +237,6 @@ Each path below is still Python-only. The reason is why a faithful Blood or Rust
 
 Blood `match` on an enum copies `Vec` payloads, so JSON object updates rebuild the value instead of mutating in place. `system()` collides with the Blood runtime, so subprocess helpers use `popen`. PyYAML `safe_dump` writes sequence dashes at the parent key indent and wraps long scalars after a line exceeds width 80. Blood `String.push(u8 as char)` re-encodes each UTF-8 byte as a Latin-1 code point, so slice and parse helpers now decode UTF-8 before pushing characters.
 
-Python argparse usage and `--help` text were not reproduction targets. The verified cases exercised real inputs, outputs, exit codes, and written files.
+`adapt_grok_imagine.py` is itself a wrapper: it calls `scripts/adapt_provider.py` with `--provider grok-imagine` and inherits stdio and the child exit code. The Blood port keeps that behavior. `cli.py` is a dispatcher: it routes intents and then runs the same scripts the original CLI runs. The Rust CLI reimplements routing, aliases, and help, and dispatches those same scripts.
+
+`--help` was compared for `propose_pattern_evolution`, `validate_artifact`, and `cli.py`. Other counted ports still need a help-text comparison. The verified cases exercised real inputs, outputs, exit codes, and written files.

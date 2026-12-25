@@ -72,15 +72,6 @@ fn iter_errors(
         }
         return;
     }
-    if let Some(t) = obj.get("type") {
-        if !type_ok(instance, t) {
-            errors.push(SchemaError {
-                path: path.clone(),
-                message: format!("{} is not of type {}", python_repr(instance), type_name(t)),
-                validator: "type".into(),
-            });
-        }
-    }
     if let Some(c) = obj.get("const") {
         if instance != c {
             errors.push(SchemaError {
@@ -99,32 +90,6 @@ fn iter_errors(
             });
         }
     }
-    if let Some(Value::Array(req)) = obj.get("required") {
-        if let Some(map) = instance.as_object() {
-            for item in req {
-                if let Some(key) = item.as_str() {
-                    if !map.contains_key(key) {
-                        errors.push(SchemaError {
-                            path: path.clone(),
-                            message: format!("'{}' is a required property", key),
-                            validator: "required".into(),
-                        });
-                    }
-                }
-            }
-        }
-    }
-    if let Some(props) = obj.get("properties").and_then(|v| v.as_object()) {
-        if let Some(map) = instance.as_object() {
-            for (k, sub) in props {
-                if let Some(val) = map.get(k) {
-                    path.push(PathItem::Key(k.clone()));
-                    iter_errors(val, sub, root, base, path, errors);
-                    path.pop();
-                }
-            }
-        }
-    }
     if let Some(addl) = obj.get("additionalProperties") {
         if let Some(map) = instance.as_object() {
             let known: HashSet<&str> = obj
@@ -132,7 +97,8 @@ fn iter_errors(
                 .and_then(|v| v.as_object())
                 .map(|p| p.keys().map(|s| s.as_str()).collect())
                 .unwrap_or_default();
-            let extras: Vec<&String> = map.keys().filter(|k| !known.contains(k.as_str())).collect();
+            let mut extras: Vec<&String> = map.keys().filter(|k| !known.contains(k.as_str())).collect();
+            extras.sort();
             if addl.as_bool() == Some(false) && !extras.is_empty() {
                 let message = if extras.len() == 1 {
                     format!("Additional properties are not allowed ('{}' was unexpected)", extras[0])
@@ -154,6 +120,41 @@ fn iter_errors(
                     }
                 }
             }
+        }
+    }
+    if let Some(props) = obj.get("properties").and_then(|v| v.as_object()) {
+        if let Some(map) = instance.as_object() {
+            for (k, sub) in props {
+                if let Some(val) = map.get(k) {
+                    path.push(PathItem::Key(k.clone()));
+                    iter_errors(val, sub, root, base, path, errors);
+                    path.pop();
+                }
+            }
+        }
+    }
+    if let Some(Value::Array(req)) = obj.get("required") {
+        if let Some(map) = instance.as_object() {
+            for item in req {
+                if let Some(key) = item.as_str() {
+                    if !map.contains_key(key) {
+                        errors.push(SchemaError {
+                            path: path.clone(),
+                            message: format!("'{}' is a required property", key),
+                            validator: "required".into(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    if let Some(t) = obj.get("type") {
+        if !type_ok(instance, t) {
+            errors.push(SchemaError {
+                path: path.clone(),
+                message: format!("{} is not of type {}", python_repr(instance), type_name(t)),
+                validator: "type".into(),
+            });
         }
     }
     if let Some(items) = obj.get("items") {

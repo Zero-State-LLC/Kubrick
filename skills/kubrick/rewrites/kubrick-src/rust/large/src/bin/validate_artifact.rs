@@ -21,6 +21,10 @@ fn arg_option(args: &[String], name: &str) -> Option<String> {
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print!("usage: validate_artifact.py [-h] --artifact ARTIFACT --schema SCHEMA\n                            [--output OUTPUT]\n\noptions:\n  -h, --help           show this help message and exit\n  --artifact ARTIFACT\n  --schema SCHEMA\n  --output OUTPUT\n");
+        return;
+    }
     let artifact = arg_option(&args, "--artifact").unwrap_or_else(|| {
         eprintln!("error: the following arguments are required: --artifact, --schema");
         process::exit(2);

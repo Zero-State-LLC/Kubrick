@@ -20,6 +20,10 @@ fn receipt_matches(receipt: &Value, pattern_id: &str) -> bool {
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print!("usage: propose_pattern_evolution.py [-h] --pattern-id PATTERN_ID\n                                    [--receipt RECEIPT]\n                                    [--forge-bundle FORGE_BUNDLE] --output\n                                    OUTPUT [--receipt-output RECEIPT_OUTPUT]\n\noptions:\n  -h, --help            show this help message and exit\n  --pattern-id PATTERN_ID\n  --receipt RECEIPT     pattern-use receipt path\n  --forge-bundle FORGE_BUNDLE\n                        forge signal bundle path\n  --output OUTPUT       proposal YAML path\n  --receipt-output RECEIPT_OUTPUT\n                        optional multi-signal evolution receipt path\n");
+        return;
+    }
     let pattern_id = arg_option(&args, "--pattern-id").expect("--pattern-id");
     let receipts_p = arg_option_all(&args, "--receipt");
     let bundles_p = arg_option_all(&args, "--forge-bundle");
@@ -89,7 +93,10 @@ fn main() {
     let avg_cultural = mean(&cultural);
     let avg_payoff = mean(&payoff);
     let avg_graph = mean(&graph);
-    let avg_conf = mean(&conf_vals).unwrap_or(0.5);
+    let avg_conf = match mean(&conf_vals) {
+        Some(v) if v != 0.0 => v,
+        _ => 0.5,
+    };
     let mutation_success = if mutation_events > 0 { Some(python_round(mutation_successes as f64 / mutation_events as f64, 4)) } else { None };
     let collision_pressure = if !matching.is_empty() || !forge_hits.is_empty() { Some((collision_count as f64 * 0.25).min(1.0)) } else { None };
     let debt_pressure = if !matching.is_empty() || !forge_hits.is_empty() { Some(debt_total.min(1.0)) } else { None };

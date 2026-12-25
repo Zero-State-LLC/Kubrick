@@ -560,38 +560,38 @@ fn dump_at(v: &Value, indent: usize, out: &mut String, top: bool) {
 }
 
 fn write_wrapped(out: &mut String, prefix_len: usize, scalar: &str, cont_indent: usize) {
-    if prefix_len + scalar.chars().count() <= 88 || scalar.starts_with('\'') {
-        out.push_str(scalar);
-        out.push('\n');
-        return;
-    }
-    // wrap long unquoted/plain? PyYAML wraps long scalars. Keep simple: dump as-is if quoted.
-    let mut remaining = scalar;
-    let mut first = true;
-    while !remaining.is_empty() {
-        let width = if first { 80usize.saturating_sub(prefix_len) } else { 80usize.saturating_sub(cont_indent) };
-        if remaining.len() <= width || width < 8 {
-            if !first {
+    let mut col = prefix_len;
+    let mut line_has = false;
+    let bytes = scalar.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b' ' {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j] != b' ' {
+                j += 1;
+            }
+            let word_len = j - (i + 1);
+            if line_has && col > 80 && word_len > 0 {
+                out.push('\n');
                 out.push_str(&" ".repeat(cont_indent));
+                col = cont_indent;
+                line_has = false;
+                i += 1;
+                continue;
             }
-            out.push_str(remaining);
-            out.push('\n');
-            break;
-        }
-        let mut cut = width.min(remaining.len());
-        if let Some(pos) = remaining[..cut].rfind(' ') {
-            if pos > 0 {
-                cut = pos;
+            if line_has {
+                out.push(' ');
+                col += 1;
             }
+            i += 1;
+            continue;
         }
-        if !first {
-            out.push_str(&" ".repeat(cont_indent));
-        }
-        out.push_str(remaining[..cut].trim_end());
-        out.push('\n');
-        remaining = remaining[cut..].trim_start();
-        first = false;
+        out.push(bytes[i] as char);
+        col += 1;
+        line_has = true;
+        i += 1;
     }
+    out.push('\n');
 }
 
 fn dump_key(k: &str) -> String {
