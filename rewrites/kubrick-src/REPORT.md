@@ -12,9 +12,9 @@ Verification compared stdout, stderr, exit code, and written files against the P
 
 ## Counts
 
-- Rewritten in Blood: 21
-- Rewritten in Rust: 12
-- Not rewritten: 29
+- Rewritten in Blood: 23
+- Rewritten in Rust: 14
+- Not rewritten: 25
 
 ## Blood (15)
 
@@ -90,6 +90,14 @@ Verification: 3 of 3 cases matched stdout, written JSON, and exit code. Cases: m
 Port: `rewrites/kubrick-src/blood/src/kubrick/corpus/build_motif_graph/main.blood`
 Verification: copied two-node spec matched stdout YAML and exit code, including nested `node_ids` and `edge_ids` list indent.
 
+### `src/kubrick/runtime/check_lint_ratchet.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/check_lint_ratchet/main.blood`
+Verification: default run matched stdout, stderr, and exit code. In this environment `ruff` is not installed, so both exit 3 with the same stderr.
+
+### `src/kubrick/runtime/check_repeatability.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/check_repeatability/main.blood`
+Verification: default canonical compile-twice run matched stdout, stderr, and exit code.
+
 ### `src/kubrick/plan/propagate_graph_state.py`
 Port: `rewrites/kubrick-src/blood/src/kubrick/plan/propagate_graph_state/main.blood`
 Verification: copied graph plus two-frame plan matched stdout YAML and exit code.
@@ -146,6 +154,14 @@ Verification: copied compile packet matched stdout and exit code for `generic` a
 Port: `rewrites/kubrick-src/rust/large/src/bin/validate_hermes_skill.rs`
 Verification: default repo skill-contract run matched stdout, stderr, and exit code.
 
+### `src/kubrick/corpus/retrieve_symbolic_patterns.py`
+Port: `rewrites/kubrick-src/rust/large/src/bin/retrieve_symbolic_patterns.rs`
+Verification: signal-lantern brief with `--no-cache` matched exit code 4. Stdout matched after normalizing the clock `timestamp`.
+
+### `src/kubrick/corpus/retrieve_symbolic_patterns_registry.py`
+Port: `rewrites/kubrick-src/rust/large/src/bin/retrieve_symbolic_patterns_registry.rs`
+Verification: signal-lantern brief with `--no-cache` matched exit code 0 and selected grammar. Stdout matched after normalizing the clock `timestamp`.
+
 ### `src/kubrick/corpus/symbolic_ledger.py`
 Port: `rewrites/kubrick-src/rust/large/src/bin/symbolic_ledger.rs`
 Verification: `audit` and `export-retrieval` on the authority-transfer ledger matched stdout and exit code. `init --project-id demo` matched the written ledger after normalizing `updated_at`, which Python sets from the current clock.
@@ -154,13 +170,11 @@ Verification: `audit` and `export-retrieval` on the authority-transfer ledger ma
 Port: `rewrites/kubrick-src/rust/large/src/bin/build_model_adapter_packet.rs`
 Verification: copied motif graph with provider `generic` matched stdout YAML and exit code.
 
-## Not rewritten (29)
+## Not rewritten (25)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
 - `src/kubrick/corpus/propose_pattern_evolution.py`: proposal-only YAML/hash workflow. Not ported or verified.
-- `src/kubrick/corpus/retrieve_symbolic_patterns.py`: retrieval with YAML, regex, datetime, and hashes. Not ported or verified.
-- `src/kubrick/corpus/retrieve_symbolic_patterns_registry.py`: registry retrieval with YAML, datetime, and hashes. Not ported or verified.
 - `src/kubrick/gates/board_image_gate.py`: board gate with datetime and Kubrick vision imports. Not ported or verified.
 - `src/kubrick/plan/kubrick_compile.py`: compiler using YAML, jsonschema, and subprocesses. Not ported or verified.
 - `src/kubrick/providers/video_cues.py`: video cue planner. Not ported or verified.
@@ -168,8 +182,6 @@ Each path below is still Python-only. The reason is why a faithful Blood or Rust
 - `src/kubrick/qc/closed_loop_visual_qa.py`: YAML QA loop with subprocesses and hashes. Not ported or verified.
 - `src/kubrick/qc/video_cut_qa.py`: prep-only cut QA that emits shell-quoted ffmpeg commands. Not ported or verified.
 - `src/kubrick/runtime/build_grok_review_bundle.py`: YAML bundle writer with path-safety copies. Not ported or verified.
-- `src/kubrick/runtime/check_lint_ratchet.py`: runs ruff/mypy and compares a baseline. Not ported or verified.
-- `src/kubrick/runtime/check_repeatability.py`: compiles the canonical example twice through `scripts/kubrick.py`. Not ported or verified.
 - `src/kubrick/runtime/graph_operators.py`: YAML graph operators. Not ported or verified.
 - `src/kubrick/runtime/kubrick_wizard.py`: interactive wizard with subprocess dispatch. Not ported or verified.
 - `src/kubrick/runtime/mcp_kubrick_server.py`: MCP server. Not ported or verified.

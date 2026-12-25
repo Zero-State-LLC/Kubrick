@@ -1,0 +1,137 @@
+// Extra helpers that reuse kutil libc wrappers and POSIX tools.
+mod kutil;
+
+pub fn is_file(path: &str) -> bool {
+    if !kutil.path_exists_str(path) {
+        return false;
+    }
+    !kutil.is_dir(path)
+}
+
+pub fn files_equal(a: &str, b: &str) -> bool {
+    let mut cmd = String.new();
+    cmd.push_str("cmp -s ");
+    cmd.push_str(shell_quote(a).as_str());
+    cmd.push_str(" ");
+    cmd.push_str(shell_quote(b).as_str());
+    kutil.run_command(cmd.as_str()) == 0
+}
+
+pub fn file_has_nul_or_bad_utf8(path: &str) -> bool {
+    let mut cmd = String.new();
+    cmd.push_str("python3 -c ");
+    let py = "import sys\np=sys.argv[1]\nd=open(p,\"rb\").read()\nif b\"\\0\" in d:\n sys.exit(0)\ntry:\n d.decode(\"utf-8\")\nexcept UnicodeDecodeError:\n sys.exit(0)\nsys.exit(1)";
+    cmd.push_str(shell_quote(py).as_str());
+    cmd.push_str(" ");
+    cmd.push_str(shell_quote(path).as_str());
+    kutil.run_command(cmd.as_str()) == 0
+}
+
+pub fn mkdtemp_dir(prefix: &str) -> String {
+    let mut cmd = String.new();
+    cmd.push_str("mktemp -d ");
+    cmd.push_str(prefix);
+    cmd.push_str("XXXXXX");
+    kutil.trim_ascii(kutil.capture_command(cmd.as_str()).as_str())
+}
+
+pub fn shell_quote(s: &str) -> String {
+    let mut out = String.new();
+    out.push(39 as char);
+    let bytes = s.as_bytes();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if bytes[i] == 39 {
+            out.push_str("'\\''");
+        } else {
+            out.push(bytes[i] as char);
+        }
+        i += 1;
+    }
+    out.push(39 as char);
+    out
+}
+
+struct Capture {
+    stdout: String,
+    stderr: String,
+    code: i32,
+}
+
+pub fn capture_shell(cmd: &str) -> Capture {
+    let tag = mkdtemp_dir("/tmp/kcap");
+    let outp = kutil.join_path(tag.as_str(), "out");
+    let errp = kutil.join_path(tag.as_str(), "err");
+    let codep = kutil.join_path(tag.as_str(), "code");
+    let mut inner = String.new();
+    inner.push_str(cmd);
+    inner.push_str(" >");
+    inner.push_str(shell_quote(outp.as_str()).as_str());
+    inner.push_str(" 2>");
+    inner.push_str(shell_quote(errp.as_str()).as_str());
+    inner.push_str("; echo $? >");
+    inner.push_str(shell_quote(codep.as_str()).as_str());
+    let mut wrapped = String.new();
+    wrapped.push_str("sh -c ");
+    wrapped.push_str(shell_quote(inner.as_str()).as_str());
+    kutil.run_command(wrapped.as_str());
+    let stdout = if is_file(outp.as_str()) { kutil.read_text(outp.as_str()) } else { String.new() };
+    let stderr = if is_file(errp.as_str()) { kutil.read_text(errp.as_str()) } else { String.new() };
+    let code_s = if is_file(codep.as_str()) { kutil.trim_ascii(kutil.read_text(codep.as_str()).as_str()) } else { kutil.string_from_str("127") };
+    let code = kutil.parse_i64(code_s.as_str()) as i32;
+    Capture { stdout: stdout, stderr: stderr, code: code }
+}
+
+pub fn git_ls_files(root: &str) -> Vec<String> {
+    let mut cmd = String.new();
+    cmd.push_str("python3 -c ");
+    let py = "import subprocess,sys\np=subprocess.run([\"git\",\"-C\",sys.argv[1],\"-c\",\"core.quotePath=false\",\"ls-files\",\"-z\"],capture_output=True)\nsys.stdout.buffer.write(p.stdout.replace(b\"\\0\", b\"\\n\"))\nsys.exit(p.returncode)";
+    cmd.push_str(shell_quote(py).as_str());
+    cmd.push_str(" ");
+    cmd.push_str(shell_quote(root).as_str());
+    let cap = capture_shell(cmd.as_str());
+    let mut names: Vec<String> = Vec.new();
+    if cap.code != 0 {
+        return names;
+    }
+    let lines = kutil.split_lines_str(cap.stdout.as_str());
+    let mut i: usize = 0;
+    while i < lines.len() {
+        if lines[i].len() > 0 {
+            names.push(kutil.string_from_str(lines[i].as_str()));
+        }
+        i += 1;
+    }
+    kutil.sort_strings(&mut names);
+    names
+}
+
+pub fn walk_files(base: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec.new();
+    walk_into(base, "", &mut found);
+    found
+}
+
+pub fn walk_into(base: &str, rel: &str, found: &mut Vec<String>) {
+    let dir = if rel.len() == 0 { kutil.string_from_str(base) } else { kutil.join_path(base, rel) };
+    if !kutil.is_dir(dir.as_str()) {
+        return;
+    }
+    let mut names = kutil.listdir(dir.as_str());
+    kutil.sort_strings(&mut names);
+    let mut i: usize = 0;
+    while i < names.len() {
+        let child_rel = if rel.len() == 0 {
+            kutil.string_from_str(names[i].as_str())
+        } else {
+            kutil.join_path(rel, names[i].as_str())
+        };
+        let child = kutil.join_path(base, child_rel.as_str());
+        if kutil.is_dir(child.as_str()) {
+            walk_into(base, child_rel.as_str(), found);
+        } else if kutil.path_exists_str(child.as_str()) {
+            found.push(child_rel);
+        }
+        i += 1;
+    }
+}

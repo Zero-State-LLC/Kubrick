@@ -1,0 +1,98 @@
+mod kutil;
+mod kjson;
+mod ksha256;
+mod kextra;
+
+fn digest_of(root: &str, path: &str) -> String {
+    let mut cmd = String.new();
+    cmd.push_str("PYTHONPATH=");
+    cmd.push_str(kextra.shell_quote(kutil.join_path(root, "src").as_str()).as_str());
+    cmd.push_str(" python3 -c ");
+    let py = "import sys\nfrom pathlib import Path\nfrom kubrick.runtime.check_repeatability import digest\nprint(digest(Path(sys.argv[1])))";
+    cmd.push_str(kextra.shell_quote(py).as_str());
+    cmd.push_str(" ");
+    cmd.push_str(kextra.shell_quote(path).as_str());
+    let cap = kextra.capture_shell(cmd.as_str());
+    kutil.trim_ascii(cap.stdout.as_str())
+}
+
+fn main() -> i32 {
+    let root = kutil.find_skill_root();
+    let tmp = kextra.mkdtemp_dir("/tmp/krep");
+    let artifacts: Vec<String> = {
+        let mut v: Vec<String> = Vec.new();
+        v.push(kutil.string_from_str("compile-receipt.json"));
+        v.push(kutil.string_from_str("motif-graph.private.yaml"));
+        v.push(kutil.string_from_str("structured-symbolic-packet.yaml"));
+        v.push(kutil.string_from_str("storyboard-symbolic-state.yaml"));
+        v.push(kutil.string_from_str("storyboard-transition-report.json"));
+        v.push(kutil.string_from_str("model-adapter-packet.yaml"));
+        v.push(kutil.string_from_str("grok-imagine-prompt-packet.yaml"));
+        v
+    };
+    let mut run1 = String.new();
+    let mut run2 = String.new();
+    let mut i: i64 = 1;
+    while i <= 2 {
+        let mut out = String.new();
+        out.push_str(tmp.as_str());
+        out.push_str("/run-");
+        out.push_str(kutil.i64_to_string(i).as_str());
+        let mut cmd = String.new();
+        cmd.push_str("cd ");
+        cmd.push_str(kextra.shell_quote(root.as_str()).as_str());
+        cmd.push_str(" && python3 ");
+        cmd.push_str(kextra.shell_quote(kutil.join_path(root.as_str(), "scripts/kubrick.py").as_str()).as_str());
+        cmd.push_str(" compile --brief ");
+        cmd.push_str(kextra.shell_quote(kutil.join_path(root.as_str(), "examples/authority-transfer-storyboard/brief.yaml").as_str()).as_str());
+        cmd.push_str(" --ledger ");
+        cmd.push_str(kextra.shell_quote(kutil.join_path(root.as_str(), "examples/authority-transfer-storyboard/symbolic-ledger.yaml").as_str()).as_str());
+        cmd.push_str(" --mode storyboard --storyboard-plan ");
+        cmd.push_str(kextra.shell_quote(kutil.join_path(root.as_str(), "examples/authority-transfer-storyboard/storyboard-plan.yaml").as_str()).as_str());
+        cmd.push_str(" --provider grok-imagine --out ");
+        cmd.push_str(kextra.shell_quote(out.as_str()).as_str());
+        let cap = kextra.capture_shell(cmd.as_str());
+        if cap.code != 0 {
+            print_str(cap.stdout.as_str());
+            print_str("\n");
+            print_str(cap.stderr.as_str());
+            return 1;
+        }
+        if i == 1 { run1 = out; } else { run2 = out; }
+        i += 1;
+    }
+    let mut comparisons = kjson.json_object();
+    let mut mismatches = kjson.json_array();
+    let mut a: usize = 0;
+    while a < artifacts.len() {
+        let p1 = kutil.join_path(run1.as_str(), artifacts[a].as_str());
+        let p2 = kutil.join_path(run2.as_str(), artifacts[a].as_str());
+        let d1 = digest_of(root.as_str(), p1.as_str());
+        let d2 = digest_of(root.as_str(), p2.as_str());
+        let mut row = kjson.json_object();
+        row = kjson.object_set(row, "run_1", kjson.json_str(d1.as_str()));
+        row = kjson.object_set(row, "run_2", kjson.json_str(d2.as_str()));
+        comparisons = kjson.object_set(comparisons, artifacts[a].as_str(), row);
+        if !str_eq(d1.as_str(), d2.as_str()) {
+            mismatches = kjson.array_push(mismatches, kjson.json_str(artifacts[a].as_str()));
+        }
+        a += 1;
+    }
+    let mut report = kjson.json_object();
+    if kjson.array_len(&mismatches) == 0 {
+        report = kjson.object_set(report, "status", kjson.json_str("PASS"));
+    } else {
+        report = kjson.object_set(report, "status", kjson.json_str("FAIL"));
+    }
+    report = kjson.object_set(report, "artifacts", comparisons);
+    report = kjson.object_set(report, "mismatches", mismatches);
+    let text = kjson.dumps_indent2(&report);
+    let output = kutil.arg_option("--output");
+    if output.len() > 0 {
+        let parent = kutil.parent_dir(output.as_str());
+        if parent.len() > 0 { kutil.mkdir_p(parent.as_str()); }
+        kutil.write_text(output.as_str(), text.as_str());
+    }
+    println_str(text.as_str());
+    if kjson.array_len(&mismatches) == 0 { 0 } else { 1 }
+}
