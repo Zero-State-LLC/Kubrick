@@ -9,9 +9,7 @@ use std::path::Path;
 
 fn main() {
     if std::env::args().any(|a| a == "--help" || a == "-h") {
-        print!(
-            "usage: closed_loop_visual_qa.py [-h] --expected EXPECTED --observation-input\n                                OBSERVATION_INPUT --source-graph-id\n                                SOURCE_GRAPH_ID --frame-id FRAME_ID\n                                [--observer OBSERVER]\n                                [--method {{manual,generic-json,grok-vision}}]\n                                [--confidence CONFIDENCE]\n                                [--previous-report PREVIOUS_REPORT]\n                                [--iteration ITERATION] --out OUT\n\noptions:\n  -h, --help            show this help message and exit\n  --expected EXPECTED   storyboard state or expected frame YAML/JSON\n  --observation-input OBSERVATION_INPUT\n                        raw or structured observation\n  --source-graph-id SOURCE_GRAPH_ID\n  --frame-id FRAME_ID\n  --observer OBSERVER\n  --method {{manual,generic-json,grok-vision}}\n  --confidence CONFIDENCE\n  --previous-report PREVIOUS_REPORT\n                        prior fidelity report for iteration governance\n  --iteration ITERATION\n  --out OUT\n"
-        );
+        print!("{}", closed_loop_help());
         return;
     }
     let args = Args::parse(&[], &[]);
@@ -684,7 +682,97 @@ fn differential_scores(report: &Value) -> Value {
     separate
 }
 
-#[allow(dead_code)]
-fn _p() {
-    let _ = Path::new(".");
+fn argparse_width() -> usize {
+    let cols = terminal_columns().unwrap_or(80);
+    cols.saturating_sub(2).max(1)
+}
+
+fn terminal_columns() -> Option<usize> {
+    if unsafe { libc_isatty(1) } == 0 {
+        return None;
+    }
+    let mut size = Winsize {
+        row: 0,
+        col: 0,
+        x: 0,
+        y: 0,
+    };
+    let rc = unsafe { libc_ioctl(1, 0x5413, &mut size) };
+    if rc == 0 && size.col > 0 {
+        Some(size.col as usize)
+    } else {
+        None
+    }
+}
+
+#[repr(C)]
+struct Winsize {
+    row: u16,
+    col: u16,
+    x: u16,
+    y: u16,
+}
+
+extern "C" {
+    #[link_name = "isatty"]
+    fn libc_isatty(fd: i32) -> i32;
+    #[link_name = "ioctl"]
+    fn libc_ioctl(fd: i32, req: u64, size: *mut Winsize) -> i32;
+}
+
+fn wrap_usage(parts: &[&str], width: usize) -> String {
+    let prog = "closed_loop_visual_qa.py";
+    let prefix = "usage: ";
+    let usage = format!("{} {}", prog, parts.join(" "));
+    if prefix.len() + usage.len() <= width {
+        return format!("{}{}\n\n", prefix, usage);
+    }
+    let indent = " ".repeat(prefix.len() + prog.len() + 1);
+    let mut lines: Vec<String> = Vec::new();
+    let mut line: Vec<&str> = Vec::new();
+    let mut line_len = prefix.len() as i32 - 1;
+    let mut all: Vec<&str> = vec![prog];
+    all.extend_from_slice(parts);
+    for part in all {
+        if line_len + 1 + part.len() as i32 > width as i32 && !line.is_empty() {
+            lines.push(format!("{}{}", indent, line.join(" ")));
+            line.clear();
+            line_len = indent.len() as i32 - 1;
+        }
+        line.push(part);
+        line_len += part.len() as i32 + 1;
+    }
+    if !line.is_empty() {
+        lines.push(format!("{}{}", indent, line.join(" ")));
+    }
+    if let Some(first) = lines.first_mut() {
+        *first = first[indent.len()..].to_string();
+    }
+    format!("{}{}\n\n", prefix, lines.join("\n"))
+}
+
+fn closed_loop_help() -> String {
+    let parts = [
+        "[-h]",
+        "--expected",
+        "EXPECTED",
+        "--observation-input",
+        "OBSERVATION_INPUT",
+        "--source-graph-id",
+        "SOURCE_GRAPH_ID",
+        "--frame-id",
+        "FRAME_ID",
+        "[--observer OBSERVER]",
+        "[--method {manual,generic-json,grok-vision}]",
+        "[--confidence CONFIDENCE]",
+        "[--previous-report PREVIOUS_REPORT]",
+        "[--iteration ITERATION]",
+        "--out",
+        "OUT",
+    ];
+    let mut out = wrap_usage(&parts, argparse_width());
+    out.push_str(
+        "options:\n  -h, --help            show this help message and exit\n  --expected EXPECTED   storyboard state or expected frame YAML/JSON\n  --observation-input OBSERVATION_INPUT\n                        raw or structured observation\n  --source-graph-id SOURCE_GRAPH_ID\n  --frame-id FRAME_ID\n  --observer OBSERVER\n  --method {manual,generic-json,grok-vision}\n  --confidence CONFIDENCE\n  --previous-report PREVIOUS_REPORT\n                        prior fidelity report for iteration governance\n  --iteration ITERATION\n  --out OUT\n",
+    );
+    out
 }

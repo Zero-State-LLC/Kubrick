@@ -98,6 +98,10 @@ fn runbook(
         .iter()
         .filter_map(|r| r.get("shot").map(|v| v.py_str()))
         .collect();
+    if !jsonschema_available() {
+        eprintln!("jsonschema is required; install it with `python3 -m pip install -r requirements.txt`");
+        std::process::exit(4);
+    }
     let compiled = compiled_prompts(document, provider);
     let selected = match compiled {
         Err(e) => Err(e),
@@ -556,6 +560,16 @@ fn unreadable_board(document: &Value) -> Option<Value> {
         return Some(board);
     }
     None
+}
+
+fn jsonschema_available() -> bool {
+    std::process::Command::new("python3")
+        .args(["-c", "import jsonschema"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 fn paid_rows(rows: &[Value], retake: Option<&HashSet<String>>) -> Vec<Value> {
