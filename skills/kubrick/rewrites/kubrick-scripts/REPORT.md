@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 31
-- Not rewritten: 77
+- Rewritten in Rust: 32
+- Not rewritten: 76
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (31)
+## Rust (32)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -285,7 +285,13 @@ Library module. Harness called `planning_frame_fields`, `carried_camera`,
 `document_from_sources`. Results matched, including a camera object that
 drops an unknown key. No-args behavior matched.
 
-## Not rewritten (77)
+### `scripts/audit_corpus_coverage.py` -> `rust/ports/audit_corpus_coverage.rs`
+
+Verified: live tree PASS with 53 sidecars; copied tree with one broken
+sidecar FAIL. stdout, `--output` JSON, `--help`, no-args, and exit code
+matched.
+
+## Not rewritten (76)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -294,7 +300,6 @@ continues on this branch.
 - `scripts/adapt_keyframe.py`: verified port not completed
 - `scripts/adapt_provider.py`: verified port not completed
 - `scripts/audio_screen_locks.py`: verified port not completed
-- `scripts/audit_corpus_coverage.py`: verified port not completed
 - `scripts/board_image_gate.py`: verified port not completed
 - `scripts/board_pixels.py`: verified port not completed
 - `scripts/board_qc.py`: verified port not completed
