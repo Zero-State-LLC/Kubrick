@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 60
-- Not rewritten: 48
+- Rewritten in Rust: 62
+- Not rewritten: 46
 
 ## Blood (9)
 
@@ -567,7 +567,23 @@ replacing receipt filenames and compile timestamps, which change on every
 run, stdout, stderr, exit code, and the written report matched. With
 PyYAML absent, both print `pyyaml required` and exit 1.
 
-## Not rewritten (48)
+### `scripts/vision_observe.py` -> `rust/ports/vision_observe.rs`
+
+Compared `--help`, missing `--input`, `--bogus`, a missing fixture, a
+missing case, a written `--out` file, and all 26 cases on the copied
+`evals/fixtures/ep01/take_qc_cases.yaml` fixture, including the full
+case list. Stdout, stderr, exit code, and the written file matched.
+
+### `scripts/take_qc.py` -> `rust/ports/take_qc.rs`
+
+Library module. Harness called `score_full` and `ffmpeg_opted_in`.
+Compared all 26 copied take-QC cases, constructed VLM, identity,
+timestamp, and ffmpeg opt-in inputs, and fixture runners that return
+pass, fail, or a contradictory result. Results matched. No-args,
+`--help`, and `--bogus` match the Python script: both print nothing
+and exit 0.
+
+## Not rewritten (46)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -614,12 +630,10 @@ continues on this branch.
 - `scripts/surface_video.py`: verified port not completed
 - `scripts/symbolic_ledger.py`: verified port not completed
 - `scripts/take_ledger.py`: verified port not completed
-- `scripts/take_qc.py`: verified port not completed
 - `scripts/video_cues.py`: verified port not completed
 - `scripts/video_packet_bridge.py`: verified port not completed
 - `scripts/video_runbook.py`: verified port not completed
 - `scripts/video_surface.py`: verified port not completed
-- `scripts/vision_observe.py`: verified port not completed
 
 ## Build
 
