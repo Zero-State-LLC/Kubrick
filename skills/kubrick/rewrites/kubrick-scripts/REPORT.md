@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 41
-- Not rewritten: 67
+- Rewritten in Rust: 44
+- Not rewritten: 64
 
 ## Blood (9)
 
@@ -374,7 +374,37 @@ With jsonschema absent, `validate_drafts` exits 4 with the dependency
 message. No-args and `--help` match the Python script: both print nothing
 and exit 0.
 
-## Not rewritten (67)
+### `scripts/validate_artifact.py` -> `rust/ports/validate_artifact.rs`
+
+Verified with jsonschema available: `--help`, missing required args, a
+copied design-specification template against its schema, an incomplete
+copy that exits 1, every template and example file against every schema
+in `schemas/` (455 pairs), a written `--output` file, a missing artifact,
+a missing schema, and `examples/myslef-minder/takes.yaml`, which is a list
+and raises `ValueError`. Missing-file and non-mapping tracebacks are
+formatted by the port and do not execute `scripts/validate_artifact.py`.
+With jsonschema absent, `--help` prints the install message and exits 1.
+stdout, stderr, exit code, and written files matched.
+
+### `scripts/framing.py` -> `rust/ports/framing.rs`
+
+Library module. Harness called `motion_line`, `board_prompt`,
+`needs_end_anchor`, `end_anchor`, `safe_box`, and `framing_warnings`.
+Compared a start-frame shot, a 720 by 1280 safe box, chain and axis
+warnings, a tight crop on a wide plate, and a proportion string that
+Python `repr` quotes with double quotes. Results matched. No-args and
+`--help` match the Python script: both print nothing and exit 0.
+
+### `scripts/hold_scope.py` -> `rust/ports/hold_scope.rs`
+
+Library module. Harness called `frame_place`, `holds_for_prompt`,
+`scoped_lock_lines`, `prompt_hold_texts`, `annotate_hold`, `view_clauses`,
+`sample_marginal`, `choose_sample`, `per_hold_verdict`, `plan_scope`, and
+a POV appearance skip. A blank location with a location-scoped hold
+returned the `LOCATION_UNSPECIFIED` string. Results matched. No-args and
+`--help` match the Python script: both print nothing and exit 0.
+
+## Not rewritten (64)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -395,9 +425,7 @@ continues on this branch.
 - `scripts/drift_registry.py`: verified port not completed
 - `scripts/extract_forge_signals.py`: verified port not completed
 - `scripts/film_grammar.py`: verified port not completed
-- `scripts/framing.py`: verified port not completed
 - `scripts/graph_operators.py`: verified port not completed
-- `scripts/hold_scope.py`: verified port not completed
 - `scripts/hold_vision.py`: verified port not completed
 - `scripts/image_surface.py`: verified port not completed
 - `scripts/intent_router.py`: verified port not completed
@@ -437,7 +465,6 @@ continues on this branch.
 - `scripts/take_ledger.py`: verified port not completed
 - `scripts/take_qc.py`: verified port not completed
 - `scripts/telemetry.py`: verified port not completed
-- `scripts/validate_artifact.py`: original exits because jsonschema is not installed here; a port still has to reproduce that dependency failure and, when jsonschema is present, Draft validation. Neither path was verified
 - `scripts/validate_hermes_skill.py`: original uses CPython `ast.parse` on every `scripts/*.py` file; a port must reproduce those SyntaxError strings. That was not verified
 - `scripts/video_cues.py`: verified port not completed
 - `scripts/video_cut_qa.py`: verified port not completed
