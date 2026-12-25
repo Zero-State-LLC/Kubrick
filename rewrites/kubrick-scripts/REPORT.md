@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 38
-- Not rewritten: 70
+- Rewritten in Rust: 39
+- Not rewritten: 69
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (38)
+## Rust (39)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -337,7 +337,15 @@ lowered so the ratchet fails. The port runs `python3 -m ruff` and
 `python3 -m mypy`, the same modules the original runs. stdout, stderr,
 exit code, and written baseline matched.
 
-## Not rewritten (70)
+### `scripts/generate_design_spec.py` -> `rust/ports/generate_design_spec.rs`
+
+Verified: copied `templates/design-specification.yaml` and the same
+document as JSON. stdout, written markdown, `--help`, and missing required
+args matched. A missing input and a missing `pillars` field exit 1 with
+tracebacks formatted by the port. Those paths do not execute
+`scripts/generate_design_spec.py`.
+
+## Not rewritten (69)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -360,7 +368,6 @@ continues on this branch.
 - `scripts/extract_forge_signals.py`: verified port not completed
 - `scripts/film_grammar.py`: verified port not completed
 - `scripts/framing.py`: verified port not completed
-- `scripts/generate_design_spec.py`: verified port not completed
 - `scripts/graph_operators.py`: verified port not completed
 - `scripts/hold_scope.py`: verified port not completed
 - `scripts/hold_vision.py`: verified port not completed
