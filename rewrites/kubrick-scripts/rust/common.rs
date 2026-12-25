@@ -596,11 +596,11 @@ fn parse_yaml_scalar(s: &str) -> Value {
     if t == "false" || t == "False" {
         return Value::Bool(false);
     }
-    if t == "[]" {
-        return Value::List(vec![]);
+    if t.starts_with('[') && t.ends_with(']') {
+        return parse_flow_list(t);
     }
-    if t == "{}" {
-        return Value::Map(vec![]);
+    if t.starts_with('{') && t.ends_with('}') {
+        return parse_flow_map(t);
     }
     if (t.starts_with('\'') && t.ends_with('\'')) || (t.starts_with('"') && t.ends_with('"')) {
         return Value::Str(t[1..t.len() - 1].to_string());
@@ -614,6 +614,71 @@ fn parse_yaml_scalar(s: &str) -> Value {
         }
     }
     Value::Str(t.to_string())
+}
+
+fn split_flow_items(inner: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    for ch in inner.chars() {
+        if let Some(q) = quote {
+            cur.push(ch);
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => {
+                quote = Some(ch);
+                cur.push(ch);
+            }
+            '[' | '{' => {
+                depth += 1;
+                cur.push(ch);
+            }
+            ']' | '}' => {
+                depth -= 1;
+                cur.push(ch);
+            }
+            ',' if depth == 0 => {
+                let piece = cur.trim().to_string();
+                if !piece.is_empty() {
+                    items.push(piece);
+                }
+                cur.clear();
+            }
+            _ => cur.push(ch),
+        }
+    }
+    let piece = cur.trim().to_string();
+    if !piece.is_empty() {
+        items.push(piece);
+    }
+    items
+}
+
+fn parse_flow_list(t: &str) -> Value {
+    let inner = t[1..t.len() - 1].trim();
+    if inner.is_empty() {
+        return Value::List(vec![]);
+    }
+    Value::List(split_flow_items(inner).into_iter().map(|item| parse_yaml_scalar(&item)).collect())
+}
+
+fn parse_flow_map(t: &str) -> Value {
+    let inner = t[1..t.len() - 1].trim();
+    if inner.is_empty() {
+        return Value::Map(vec![]);
+    }
+    let mut map = Vec::new();
+    for item in split_flow_items(inner) {
+        if let Some((k, v)) = split_yaml_key(&item) {
+            map_set(&mut map, &k, parse_yaml_scalar(v));
+        }
+    }
+    Value::Map(map)
 }
 
 // ---------- YAML dump (PyYAML safe_dump subset) ----------

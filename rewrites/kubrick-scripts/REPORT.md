@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 23
-- Not rewritten: 85
+- Rewritten in Rust: 27
+- Not rewritten: 81
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (23)
+## Rust (27)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -182,8 +182,11 @@ skill root. Digests matched. No-args behavior matched.
 
 ### `scripts/build_motif_graph.py` -> `rust/ports/build_motif_graph.rs`
 
-Verified: copied two-node lantern spec. stdout, written YAML, validation
-status, and exit code matched.
+Verified: copied two-node lantern spec. Also the copied `sample-graph` YAML
+whose `node_ids: [lantern, shutter]` and `edge_ids: [0]` are flow lists.
+Python exits 0 and writes block lists with `status: VALID`. The port now
+loads those flow lists as lists and matches stdout, written YAML, and exit
+code. No-args usage and the missing `--input` error matched.
 
 ### `scripts/provenance.py` -> `rust/ports/provenance.rs`
 
@@ -220,7 +223,34 @@ Library module. Harness called `complete_surface`, `fallback_forms`,
 copied brief. Results matched, including the graph id hash. No-args
 behavior matched.
 
-## Not rewritten (85)
+### `scripts/runtime_deps.py` -> `rust/ports/runtime_deps.rs`
+
+Library module. Harness called `package_name`, `dependency_missing`,
+`missing_modules`, `action_requirements`, `yaml_load` on a flow-list
+document, `yaml_dump`, and `require_module("jsonschema")`. Results, the
+missing-jsonschema message, and exit 4 matched. `missing_modules` still
+asks Python whether a module can be imported, because that is the original
+observation. No-args behavior matched.
+
+### `scripts/start_frame_gate.py` -> `rust/ports/start_frame_gate.rs`
+
+Library module. Harness called `start_warnings` for keyframe and a silent
+provider, and `stamp_asset`. Warnings, the ffmpeg handoff string, and the
+stamped shot matched. No-args behavior matched.
+
+### `scripts/sequence_adapt.py` -> `rust/ports/sequence_adapt.rs`
+
+Library module. Harness called `sequence_shot_name` and combined two copied
+shot packets, including a repeated frame id and the longest duration.
+Results matched. No-args behavior matched.
+
+### `scripts/artifact_paths.py` -> `rust/ports/artifact_paths.rs`
+
+Library module. Harness called `kubrick_out_dir` and `write_json_artifact`
+under a copied `KUBRICK_PROJECT_DIR`. Created paths and written bytes
+matched. No-args behavior matched.
+
+## Not rewritten (81)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -228,7 +258,6 @@ continues on this branch.
 - `scripts/adapt_grok_imagine.py`: original calls `adapt_provider.py` through Python; a finished port must reproduce adapter behavior, and that adapter is not ported yet
 - `scripts/adapt_keyframe.py`: verified port not completed
 - `scripts/adapt_provider.py`: verified port not completed
-- `scripts/artifact_paths.py`: verified port not completed
 - `scripts/audio_screen_locks.py`: verified port not completed
 - `scripts/audit_corpus_coverage.py`: verified port not completed
 - `scripts/board_image_gate.py`: verified port not completed
@@ -280,13 +309,10 @@ continues on this branch.
 - `scripts/retrieve_symbolic_patterns.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
 - `scripts/run_hermes_evals.py`: verified port not completed
-- `scripts/runtime_deps.py`: a Rust harness binary exists, but it was not verified against `missing_modules` / `dependency_missing`
 - `scripts/script_surface.py`: verified port not completed
-- `scripts/sequence_adapt.py`: verified port not completed
 - `scripts/shot_plan.py`: verified port not completed
 - `scripts/spend_plan.py`: verified port not completed
 - `scripts/spend_safety.py`: verified port not completed
-- `scripts/start_frame_gate.py`: verified port not completed
 - `scripts/storyboard_prompts.py`: verified port not completed
 - `scripts/surface_common.py`: verified port not completed
 - `scripts/surface_compilers.py`: verified port not completed

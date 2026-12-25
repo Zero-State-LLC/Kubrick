@@ -288,6 +288,7 @@ fn main() {
     let input = match flag_value(&args, "--input") {
         Some(v) => v,
         None => {
+            eprintln!("usage: build_motif_graph.py [-h] --input INPUT [--output OUTPUT]");
             eprintln!("build_motif_graph.py: error: the following arguments are required: --input");
             std::process::exit(2);
         }
