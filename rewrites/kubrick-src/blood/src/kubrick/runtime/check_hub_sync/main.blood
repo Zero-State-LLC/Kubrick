@@ -1,0 +1,256 @@
+mod kutil;
+mod kjson;
+
+fn excluded_dir(name: &str) -> bool {
+    str_eq(name, "__pycache__") || str_eq(name, ".venv") || str_eq(name, ".pytest_cache") || str_eq(name, ".mypy_cache") || str_eq(name, ".ruff_cache") || str_eq(name, ".git") || str_eq(name, ".github") || str_eq(name, "out") || str_eq(name, "dist") || str_eq(name, "skills") || str_eq(name, "usage")
+}
+
+fn excluded_file(name: &str) -> bool {
+    str_eq(name, "package_optional_skill.sh") || str_eq(name, "sync_hub_skill.sh") || str_eq(name, "PR_BODY.md") || str_eq(name, "PR_BODY_HARDENING.md") || str_eq(name, "PUSH_INSTRUCTIONS.md")
+}
+
+fn files_equal(a: &str, b: &str) -> bool {
+    let ta = kutil.read_text(a);
+    let tb = kutil.read_text(b);
+    str_eq(ta.as_str(), tb.as_str())
+}
+
+fn walk(base: &str, rel: &str, out: &mut Vec<String>) {
+    let dir = if rel.len() == 0 { kutil.string_from_str(base) } else { kutil.join_path(base, rel) };
+    let names = kutil.listdir(dir.as_str());
+    let mut i: usize = 0;
+    while i < names.len() {
+        let name = names[i].as_str();
+        if str_eq(name, ".") || str_eq(name, "..") {
+            i += 1;
+            continue;
+        }
+        let child_rel = if rel.len() == 0 { kutil.string_from_str(name) } else {
+            let mut p = String.new();
+            p.push_str(rel);
+            p.push(47 as char);
+            p.push_str(name);
+            p
+        };
+        let child = kutil.join_path(base, child_rel.as_str());
+        if kutil.is_dir(child.as_str()) {
+            if !excluded_dir(name) {
+                walk(base, child_rel.as_str(), out);
+            }
+        } else if kutil.path_exists_str(child.as_str()) {
+            if !excluded_file(name) {
+                out.push(child_rel);
+            }
+        }
+        i += 1;
+    }
+}
+
+fn contains(items: &Vec<String>, want: &str) -> bool {
+    let mut i: usize = 0;
+    while i < items.len() {
+        if str_eq(items[i].as_str(), want) { return true; }
+        i += 1;
+    }
+    false
+}
+
+fn main() -> i32 {
+    let root = kutil.find_skill_root();
+    let hub = kutil.join_path(root.as_str(), "skills/kubrick");
+    let mut errors: Vec<String> = Vec.new();
+    if !kutil.is_dir(hub.as_str()) {
+        errors.push(kutil.string_from_str("skills/kubrick missing; run scripts/sync_hub_skill.sh"));
+    } else {
+        let roots: Vec<String> = {
+            let mut r: Vec<String> = Vec.new();
+            r.push(kutil.string_from_str("SKILL.md"));
+            r.push(kutil.string_from_str("VERSION"));
+            r.push(kutil.string_from_str("LICENSE"));
+            r.push(kutil.string_from_str("CHANGELOG.md"));
+            r.push(kutil.string_from_str("QUICKSTART.md"));
+            r.push(kutil.string_from_str("README.md"));
+            r.push(kutil.string_from_str("kubrick.manifest.yaml"));
+            r.push(kutil.string_from_str("pyproject.toml"));
+            r.push(kutil.string_from_str("requirements.txt"));
+            r.push(kutil.string_from_str("install.sh"));
+            r.push(kutil.string_from_str("scripts"));
+            r.push(kutil.string_from_str("src"));
+            r.push(kutil.string_from_str("schemas"));
+            r.push(kutil.string_from_str("references"));
+            r.push(kutil.string_from_str("examples"));
+            r.push(kutil.string_from_str("templates"));
+            r.push(kutil.string_from_str("evals"));
+            r.push(kutil.string_from_str("docs"));
+            r.push(kutil.string_from_str("assets"));
+            r
+        };
+        let mut ri: usize = 0;
+        while ri < roots.len() {
+            let relative = roots[ri].as_str();
+            let src = kutil.join_path(root.as_str(), relative);
+            let dst = kutil.join_path(hub.as_str(), relative);
+            if !kutil.path_exists_str(src.as_str()) {
+                ri += 1;
+                continue;
+            }
+            if !kutil.is_dir(src.as_str()) {
+                if !kutil.path_exists_str(dst.as_str()) {
+                    let mut msg = String.new();
+                    msg.push_str("hub missing file: ");
+                    msg.push_str(relative);
+                    errors.push(msg);
+                } else if !files_equal(src.as_str(), dst.as_str()) {
+                    let mut msg = String.new();
+                    msg.push_str("hub drift: ");
+                    msg.push_str(relative);
+                    errors.push(msg);
+                }
+            } else {
+                let mut src_files: Vec<String> = Vec.new();
+                let mut dst_files: Vec<String> = Vec.new();
+                walk(src.as_str(), "", &mut src_files);
+                if kutil.is_dir(dst.as_str()) {
+                    walk(dst.as_str(), "", &mut dst_files);
+                }
+                kutil.sort_strings(&mut src_files);
+                kutil.sort_strings(&mut dst_files);
+                let mut i: usize = 0;
+                while i < src_files.len() {
+                    if !contains(&dst_files, src_files[i].as_str()) {
+                        let mut msg = String.new();
+                        msg.push_str("hub missing: ");
+                        msg.push_str(relative);
+                        msg.push(47 as char);
+                        msg.push_str(src_files[i].as_str());
+                        errors.push(msg);
+                    }
+                    i += 1;
+                }
+                i = 0;
+                while i < dst_files.len() {
+                    if !contains(&src_files, dst_files[i].as_str()) {
+                        let mut msg = String.new();
+                        msg.push_str("hub extra: ");
+                        msg.push_str(relative);
+                        msg.push(47 as char);
+                        msg.push_str(dst_files[i].as_str());
+                        errors.push(msg);
+                    }
+                    i += 1;
+                }
+                i = 0;
+                while i < src_files.len() {
+                    if contains(&dst_files, src_files[i].as_str()) {
+                        let a = kutil.join_path(src.as_str(), src_files[i].as_str());
+                        let b = kutil.join_path(dst.as_str(), src_files[i].as_str());
+                        if !files_equal(a.as_str(), b.as_str()) {
+                            let mut msg = String.new();
+                            msg.push_str("hub drift: ");
+                            msg.push_str(relative);
+                            msg.push(47 as char);
+                            msg.push_str(src_files[i].as_str());
+                            errors.push(msg);
+                        }
+                    }
+                    i += 1;
+                }
+            }
+            ri += 1;
+        }
+        // generator comparison
+        let tmp = kutil.capture_command("mktemp -d");
+        let dest_base = kutil.trim_ascii(tmp.as_str());
+        let dest = kutil.join_path(dest_base.as_str(), "hub");
+        let mut cmd = String.new();
+        cmd.push_str("cd ");
+        cmd.push_str(root.as_str());
+        cmd.push_str(" && KUBRICK_HUB_DEST=");
+        cmd.push_str(dest.as_str());
+        cmd.push_str(" bash scripts/sync_hub_skill.sh >/dev/null");
+        let rc = kutil.run_command(cmd.as_str());
+        if rc != 0 {
+            errors.push(kutil.string_from_str("hub generator failed"));
+        } else {
+            let mut gen_files: Vec<String> = Vec.new();
+            let mut hub_files: Vec<String> = Vec.new();
+            walk(dest.as_str(), "", &mut gen_files);
+            walk(hub.as_str(), "", &mut hub_files);
+            kutil.sort_strings(&mut gen_files);
+            kutil.sort_strings(&mut hub_files);
+            let mut i: usize = 0;
+            while i < gen_files.len() {
+                if !contains(&hub_files, gen_files[i].as_str()) {
+                    let mut msg = String.new();
+                    msg.push_str("generator missing from mirror: ");
+                    msg.push_str(gen_files[i].as_str());
+                    errors.push(msg);
+                }
+                i += 1;
+            }
+            i = 0;
+            while i < hub_files.len() {
+                if !contains(&gen_files, hub_files[i].as_str()) {
+                    let mut msg = String.new();
+                    msg.push_str("mirror file not produced by generator: ");
+                    msg.push_str(hub_files[i].as_str());
+                    errors.push(msg);
+                }
+                i += 1;
+            }
+            i = 0;
+            while i < gen_files.len() {
+                if contains(&hub_files, gen_files[i].as_str()) {
+                    let a = kutil.join_path(dest.as_str(), gen_files[i].as_str());
+                    let b = kutil.join_path(hub.as_str(), gen_files[i].as_str());
+                    if !files_equal(a.as_str(), b.as_str()) {
+                        let mut msg = String.new();
+                        msg.push_str("mirror is not the generator output: ");
+                        msg.push_str(gen_files[i].as_str());
+                        errors.push(msg);
+                    }
+                }
+                i += 1;
+            }
+        }
+        let mut rm = String.new();
+        rm.push_str("rm -rf ");
+        rm.push_str(dest_base.as_str());
+        kutil.run_command(rm.as_str());
+    }
+    let json_mode = kutil.arg_flag("--json");
+    if json_mode {
+        let mut payload = kjson.json_object();
+        if errors.len() == 0 {
+            payload = kjson.object_set(payload, "status", kjson.json_str("PASS"));
+        } else {
+            payload = kjson.object_set(payload, "status", kjson.json_str("FAIL"));
+        }
+        payload = kjson.object_set(payload, "error_count", kjson.json_int(errors.len() as i64));
+        let mut errj = kjson.json_array();
+        let mut i: usize = 0;
+        let limit = if errors.len() > 200 { 200 } else { errors.len() };
+        while i < limit {
+            errj = kjson.array_push(errj, kjson.json_str(errors[i].as_str()));
+            i += 1;
+        }
+        payload = kjson.object_set(payload, "errors", errj);
+        payload = kjson.object_set(payload, "hint", kjson.json_str("run: bash scripts/sync_hub_skill.sh"));
+        println_str(kjson.dumps_indent2(&payload).as_str());
+    } else if errors.len() > 0 {
+        eprintln_str("skills/kubrick hub sync: FAIL");
+        let mut i: usize = 0;
+        let limit = if errors.len() > 50 { 50 } else { errors.len() };
+        while i < limit {
+            let mut line = String.new();
+            line.push_str("  - ");
+            line.push_str(errors[i].as_str());
+            eprintln_str(line.as_str());
+            i += 1;
+        }
+        eprintln_str("Fix: bash scripts/sync_hub_skill.sh");
+    } else {
+        println_str("skills/kubrick hub sync: PASS");
+    }
+    if errors.len() == 0 { 0 } else { 1 }
+}

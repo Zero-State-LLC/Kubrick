@@ -1,0 +1,687 @@
+// YAML subset loader/dumper for Kubrick packets. Dumper follows PyYAML safe_dump(..., sort_keys=False).
+mod kutil;
+mod kjson;
+
+pub fn load_mapping_file(path: &str) -> kjson.Json {
+    let text = kutil.read_text(path);
+    if kutil.ends_with_str(path, ".json") || kutil.ends_with_str(path, ".JSON") {
+        return kjson.parse_json(text.as_str());
+    }
+    let trimmed = kutil.trim_ascii(text.as_str());
+    if kutil.starts_with_str(trimmed.as_str(), "{") || kutil.starts_with_str(trimmed.as_str(), "[") {
+        return kjson.parse_json(text.as_str());
+    }
+    parse_yaml(text.as_str())
+}
+
+pub fn parse_yaml(text: &str) -> kjson.Json {
+    let lines = kutil.split_lines_str(text);
+    let mut idx: usize = 0;
+    parse_block(&lines, &mut idx, 0)
+}
+
+pub fn indent_of(line: &str) -> i32 {
+    let b = line.as_bytes();
+    let mut i: usize = 0;
+    while i < b.len() && b[i] == 32 {
+        i += 1;
+    }
+    i as i32
+}
+
+pub fn skip_blank(lines: &Vec<String>, idx: &mut usize) {
+    while *idx < lines.len() {
+        let t = kutil.trim_ascii(lines[*idx].as_str());
+        if t.len() == 0 || kutil.starts_with_str(t.as_str(), "#") {
+            *idx += 1;
+        } else {
+            break;
+        }
+    }
+}
+
+pub fn parse_block(lines: &Vec<String>, idx: &mut usize, min_indent: i32) -> kjson.Json {
+    skip_blank(lines, idx);
+    if *idx >= lines.len() {
+        return kjson.json_object();
+    }
+    let line = lines[*idx].as_str();
+    let ind = indent_of(line);
+    if ind < min_indent {
+        return kjson.json_object();
+    }
+    let trimmed = kutil.trim_ascii(line);
+    if kutil.starts_with_str(trimmed.as_str(), "- ") || str_eq(trimmed.as_str(), "-") {
+        return parse_list(lines, idx, ind);
+    }
+    parse_map(lines, idx, ind)
+}
+
+pub fn parse_map(lines: &Vec<String>, idx: &mut usize, map_indent: i32) -> kjson.Json {
+    let mut obj = kjson.json_object();
+    loop {
+        skip_blank(lines, idx);
+        if *idx >= lines.len() {
+            break;
+        }
+        let line = lines[*idx].as_str();
+        let ind = indent_of(line);
+        if ind < map_indent {
+            break;
+        }
+        if ind > map_indent {
+            break;
+        }
+        let trimmed = kutil.trim_ascii(line);
+        if kutil.starts_with_str(trimmed.as_str(), "- ") {
+            break;
+        }
+        let colon = kutil.index_of_str(trimmed.as_str(), ":");
+        if colon < 0 {
+            *idx += 1;
+            continue;
+        }
+        let key = kutil.trim_ascii(kutil.slice_str(trimmed.as_str(), 0, colon as usize).as_str());
+        let rest = kutil.trim_ascii(kutil.slice_str(trimmed.as_str(), (colon as usize) + 1, trimmed.len()).as_str());
+        *idx += 1;
+        let mut val = kjson.json_null();
+        if rest.len() == 0 {
+            skip_blank(lines, idx);
+            if *idx < lines.len() {
+                let next = lines[*idx].as_str();
+                let nind = indent_of(next);
+                let ntrim = kutil.trim_ascii(next);
+                if kutil.starts_with_str(ntrim.as_str(), "- ") || str_eq(ntrim.as_str(), "-") {
+                    val = parse_list(lines, idx, nind);
+                } else if nind > map_indent {
+                    val = parse_block(lines, idx, map_indent + 1);
+                } else {
+                    val = kjson.json_null();
+                }
+            } else {
+                val = kjson.json_null();
+            }
+        } else {
+            val = parse_scalar(rest.as_str());
+        }
+        obj = kjson.object_set(obj, key.as_str(), val);
+    }
+    obj
+}
+
+pub fn parse_list(lines: &Vec<String>, idx: &mut usize, list_indent: i32) -> kjson.Json {
+    let mut arr = kjson.json_array();
+    loop {
+        skip_blank(lines, idx);
+        if *idx >= lines.len() {
+            break;
+        }
+        let line = lines[*idx].as_str();
+        let ind = indent_of(line);
+        if ind < list_indent {
+            break;
+        }
+        let trimmed = kutil.trim_ascii(line);
+        if !(kutil.starts_with_str(trimmed.as_str(), "- ") || str_eq(trimmed.as_str(), "-")) {
+            break;
+        }
+        if ind != list_indent && ind < list_indent {
+            break;
+        }
+        let rest = if str_eq(trimmed.as_str(), "-") {
+            kutil.string_from_str("")
+        } else {
+            kutil.trim_ascii(kutil.slice_str(trimmed.as_str(), 2, trimmed.len()).as_str())
+        };
+        *idx += 1;
+        if rest.len() == 0 {
+            skip_blank(lines, idx);
+            if *idx < lines.len() && indent_of(lines[*idx].as_str()) > list_indent {
+                arr = kjson.array_push(arr, parse_block(lines, idx, list_indent + 1));
+            } else {
+                arr = kjson.array_push(arr, kjson.json_null());
+            }
+        } else if kutil.index_of_str(rest.as_str(), ":") >= 0 && !kutil.starts_with_str(rest.as_str(), "\"") {
+            // inline map item: "- key: val" plus following indented keys
+            let mut obj = kjson.json_object();
+            let colon = kutil.index_of_str(rest.as_str(), ":");
+            let key = kutil.trim_ascii(kutil.slice_str(rest.as_str(), 0, colon as usize).as_str());
+            let after = kutil.trim_ascii(kutil.slice_str(rest.as_str(), (colon as usize) + 1, rest.len()).as_str());
+            if after.len() == 0 {
+                skip_blank(lines, idx);
+                if *idx < lines.len() && indent_of(lines[*idx].as_str()) > list_indent {
+                    obj = kjson.object_set(obj, key.as_str(), parse_block(lines, idx, list_indent + 1));
+                } else {
+                    obj = kjson.object_set(obj, key.as_str(), kjson.json_null());
+                }
+            } else {
+                obj = kjson.object_set(obj, key.as_str(), parse_scalar(after.as_str()));
+            }
+            skip_blank(lines, idx);
+            while *idx < lines.len() && indent_of(lines[*idx].as_str()) > list_indent {
+                let more = parse_map(lines, idx, indent_of(lines[*idx].as_str()));
+                let ks = kjson.object_keys(&more);
+                let mut i: usize = 0;
+                while i < ks.len() {
+                    obj = kjson.object_set(obj, ks[i].as_str(), kjson.object_get(&more, ks[i].as_str()));
+                    i += 1;
+                }
+            }
+            arr = kjson.array_push(arr, obj);
+        } else {
+            arr = kjson.array_push(arr, parse_scalar(rest.as_str()));
+        }
+    }
+    arr
+}
+
+pub fn skip_flow_space(s: &str, i: &mut usize) {
+    let b = s.as_bytes();
+    while *i < b.len() && (b[*i] == 32 || b[*i] == 9) {
+        *i += 1;
+    }
+}
+
+pub fn parse_flow(s: &str, i: &mut usize) -> kjson.Json {
+    skip_flow_space(s, i);
+    let b = s.as_bytes();
+    if *i >= b.len() {
+        return kjson.json_null();
+    }
+    if b[*i] == 91 {
+        *i += 1;
+        let mut arr = kjson.json_array();
+        skip_flow_space(s, i);
+        if *i < b.len() && b[*i] == 93 {
+            *i += 1;
+            return arr;
+        }
+        loop {
+            arr = kjson.array_push(arr, parse_flow(s, i));
+            skip_flow_space(s, i);
+            if *i < b.len() && b[*i] == 44 {
+                *i += 1;
+                continue;
+            }
+            if *i < b.len() && b[*i] == 93 {
+                *i += 1;
+            }
+            break;
+        }
+        return arr;
+    }
+    if b[*i] == 123 {
+        *i += 1;
+        let mut obj = kjson.json_object();
+        skip_flow_space(s, i);
+        if *i < b.len() && b[*i] == 125 {
+            *i += 1;
+            return obj;
+        }
+        loop {
+            skip_flow_space(s, i);
+            let key_start = *i;
+            if *i < b.len() && (b[*i] == 34 || b[*i] == 39) {
+                let q = b[*i];
+                *i += 1;
+                while *i < b.len() && b[*i] != q {
+                    *i += 1;
+                }
+                if *i < b.len() {
+                    *i += 1;
+                }
+            } else {
+                while *i < b.len() && b[*i] != 58 && b[*i] != 44 && b[*i] != 125 {
+                    *i += 1;
+                }
+            }
+            let key = kutil.trim_ascii(kutil.slice_str(s, key_start, *i).as_str());
+            let key_text = if (kutil.starts_with_str(key.as_str(), "\"") && kutil.ends_with_str(key.as_str(), "\"")) || (kutil.starts_with_str(key.as_str(), "'") && kutil.ends_with_str(key.as_str(), "'")) {
+                kutil.slice_str(key.as_str(), 1, key.len() - 1)
+            } else {
+                key
+            };
+            skip_flow_space(s, i);
+            if *i < b.len() && b[*i] == 58 {
+                *i += 1;
+            }
+            let val = parse_flow(s, i);
+            obj = kjson.object_set(obj, key_text.as_str(), val);
+            skip_flow_space(s, i);
+            if *i < b.len() && b[*i] == 44 {
+                *i += 1;
+                continue;
+            }
+            if *i < b.len() && b[*i] == 125 {
+                *i += 1;
+            }
+            break;
+        }
+        return obj;
+    }
+    if b[*i] == 34 || b[*i] == 39 {
+        let q = b[*i];
+        *i += 1;
+        let start = *i;
+        while *i < b.len() && b[*i] != q {
+            *i += 1;
+        }
+        let text = kutil.slice_str(s, start, *i);
+        if *i < b.len() {
+            *i += 1;
+        }
+        return kjson.json_str(text.as_str());
+    }
+    let start = *i;
+    while *i < b.len() && b[*i] != 44 && b[*i] != 93 && b[*i] != 125 {
+        *i += 1;
+    }
+    let token = kutil.trim_ascii(kutil.slice_str(s, start, *i).as_str());
+    parse_plain(token.as_str())
+}
+
+pub fn parse_plain(s: &str) -> kjson.Json {
+    if str_eq(s, "null") || str_eq(s, "~") || str_eq(s, "Null") {
+        return kjson.json_null();
+    }
+    if str_eq(s, "true") || str_eq(s, "True") {
+        return kjson.json_bool(true);
+    }
+    if str_eq(s, "false") || str_eq(s, "False") {
+        return kjson.json_bool(false);
+    }
+    let b = s.as_bytes();
+    let mut i: usize = 0;
+    if b.len() > 0 && (b[0] == 45 || b[0] == 43) { i = 1; }
+    let mut digits = false;
+    let mut dot = false;
+    let mut ok = i < b.len();
+    while i < b.len() {
+        if b[i] >= 48 && b[i] <= 57 { digits = true; }
+        else if b[i] == 46 && !dot { dot = true; }
+        else { ok = false; break; }
+        i += 1;
+    }
+    if ok && digits {
+        if dot { return kjson.json_float(kutil.parse_f64(s)); }
+        return kjson.json_int(kutil.parse_i64(s));
+    }
+    kjson.json_str(s)
+}
+
+pub fn parse_scalar(s: &str) -> kjson.Json {
+    if kutil.starts_with_str(s, "[") || kutil.starts_with_str(s, "{") {
+        let mut i: usize = 0;
+        return parse_flow(s, &mut i);
+    }
+    if str_eq(s, "null") || str_eq(s, "~") || str_eq(s, "Null") {
+        return kjson.json_null();
+    }
+    if str_eq(s, "true") || str_eq(s, "True") {
+        return kjson.json_bool(true);
+    }
+    if str_eq(s, "false") || str_eq(s, "False") {
+        return kjson.json_bool(false);
+    }
+    if str_eq(s, "{}") {
+        return kjson.json_object();
+    }
+    if str_eq(s, "[]") {
+        return kjson.json_array();
+    }
+    if kutil.starts_with_str(s, "\"") && kutil.ends_with_str(s, "\"") && s.len() >= 2 {
+        return kjson.json_str(kutil.slice_str(s, 1, s.len() - 1).as_str());
+    }
+    if kutil.starts_with_str(s, "'") && kutil.ends_with_str(s, "'") && s.len() >= 2 {
+        return kjson.json_str(kutil.slice_str(s, 1, s.len() - 1).as_str());
+    }
+    // number?
+    let b = s.as_bytes();
+    let mut i: usize = 0;
+    if b.len() > 0 && (b[0] == 45 || b[0] == 43) { i = 1; }
+    let mut digits = false;
+    let mut dot = false;
+    let mut ok = i < b.len();
+    while i < b.len() {
+        if b[i] >= 48 && b[i] <= 57 { digits = true; }
+        else if b[i] == 46 && !dot { dot = true; }
+        else { ok = false; break; }
+        i += 1;
+    }
+    if ok && digits {
+        if dot { return kjson.json_float(kutil.parse_f64(s)); }
+        return kjson.json_int(kutil.parse_i64(s));
+    }
+    kjson.json_str(s)
+}
+
+pub fn is_bool_like(s: &str) -> bool {
+    str_eq(s, "yes") || str_eq(s, "Yes") || str_eq(s, "YES") || str_eq(s, "no") || str_eq(s, "No") || str_eq(s, "NO") || str_eq(s, "on") || str_eq(s, "On") || str_eq(s, "ON") || str_eq(s, "off") || str_eq(s, "Off") || str_eq(s, "OFF") || str_eq(s, "true") || str_eq(s, "True") || str_eq(s, "TRUE") || str_eq(s, "false") || str_eq(s, "False") || str_eq(s, "FALSE") || str_eq(s, "null") || str_eq(s, "Null") || str_eq(s, "NULL") || str_eq(s, "~")
+}
+
+pub fn looks_like_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() < 10 { return false; }
+    b[4] == 45 && b[7] == 45 && b[0] >= 48 && b[0] <= 57
+}
+
+pub fn needs_quote(s: &str) -> bool {
+    if s.len() == 0 { return true; }
+    if is_bool_like(s) { return true; }
+    if looks_like_date(s) { return true; }
+    let b = s.as_bytes();
+    if b[0] == 32 || b[s.len() - 1] == 32 { return true; }
+    let c0 = b[0];
+    if c0 == 33 || c0 == 38 || c0 == 42 || c0 == 63 || c0 == 124 || c0 == 62 || c0 == 60 || c0 == 61 || c0 == 37 || c0 == 64 || c0 == 96 || c0 == 39 || c0 == 34 || c0 == 91 || c0 == 93 || c0 == 123 || c0 == 125 || c0 == 35 {
+        return true;
+    }
+    if c0 == 45 && s.len() > 1 && b[1] == 32 { return true; }
+    if c0 == 58 { return true; }
+    if kutil.ends_with_str(s, ":") { return true; }
+    let mut i: usize = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == 35 && i > 0 && b[i - 1] == 32 { return true; }
+        if c == 58 && i + 1 < b.len() && b[i + 1] == 32 { return true; }
+        if c == 10 || c == 39 { return true; }
+        i += 1;
+    }
+    let sc = parse_scalar(s);
+    if kjson.is_number(&sc) { return true; }
+    let mut digits = 0;
+    let mut colons = 0;
+    let mut ok = s.len() > 0;
+    i = 0;
+    while i < b.len() {
+        if b[i] >= 48 && b[i] <= 57 { digits += 1; }
+        else if b[i] == 58 { colons += 1; }
+        else { ok = false; break; }
+        i += 1;
+    }
+    if ok && digits > 0 && colons > 0 { return true; }
+    false
+}
+
+pub fn dump_scalar(v: &kjson.Json) -> String {
+    match v {
+        kjson.Json.Null => kutil.string_from_str("null"),
+        kjson.Json.Bool(b) => if b { kutil.string_from_str("true") } else { kutil.string_from_str("false") },
+        kjson.Json.Int(n) => kutil.i64_to_string(n),
+        kjson.Json.Float(n) => {
+            // PyYAML dump of 1.0 is 1.0
+            let mut s = kjson.dump_float(n);
+            s
+        }
+        kjson.Json.Str(s) => {
+            if needs_quote(s.as_str()) {
+                let mut o = String.new();
+                o.push(39 as char);
+                let b = s.as_bytes();
+                let mut i: usize = 0;
+                while i < b.len() {
+                    if b[i] == 39 {
+                        o.push(39 as char);
+                        o.push(39 as char);
+                    } else {
+                        o.push(b[i] as char);
+                    }
+                    i += 1;
+                }
+                o.push(39 as char);
+                o
+            } else {
+                kutil.string_from_str(s.as_str())
+            }
+        }
+        kjson.Json.Array(_) => kutil.string_from_str(""),
+        kjson.Json.Object(_) => kutil.string_from_str(""),
+    }
+}
+
+pub fn write_wrapped_value(out: &mut String, prefix: &str, value: &str, cont_indent: i32) {
+    let mut line = String.new();
+    line.push_str(prefix);
+    line.push_str(value);
+    if line.len() <= 80 {
+        out.push_str(line.as_str());
+        out.push(10 as char);
+        return;
+    }
+    // Wrap on spaces so each line stays within PyYAML's default width of 80.
+    out.push_str(prefix);
+    let vb = value.as_bytes();
+    let mut col = prefix.len();
+    let mut i: usize = 0;
+    let mut line_start = true;
+    while i < vb.len() {
+        // find next break opportunity
+        if vb[i] == 32 {
+            // look ahead word
+            let mut j = i + 1;
+            while j < vb.len() && vb[j] != 32 { j += 1; }
+            let word_len = j - (i + 1);
+            if !line_start && col > 80 {
+                out.push(10 as char);
+                let mut s = 0;
+                while s < cont_indent {
+                    out.push(32 as char);
+                    s += 1;
+                }
+                col = cont_indent as usize;
+                line_start = true;
+                i += 1;
+                continue;
+            } else {
+                if !line_start {
+                    out.push(32 as char);
+                    col += 1;
+                }
+                line_start = false;
+                i += 1;
+                continue;
+            }
+        }
+        out.push(vb[i] as char);
+        col += 1;
+        line_start = false;
+        i += 1;
+    }
+    out.push(10 as char);
+}
+
+pub fn write_wrapped_after(out: &mut String, prefix_len: usize, value: &str, cont_indent: i32) {
+    if prefix_len + value.len() <= 80 {
+        out.push_str(value);
+        out.push(10 as char);
+        return;
+    }
+    let vb = value.as_bytes();
+    let mut col = prefix_len;
+    let mut i: usize = 0;
+    let mut line_start = true;
+    while i < vb.len() {
+        if vb[i] == 32 {
+            let mut j = i + 1;
+            while j < vb.len() && vb[j] != 32 { j += 1; }
+            let word_len = j - (i + 1);
+            if !line_start && col > 80 {
+                out.push(10 as char);
+                let mut s = 0;
+                while s < cont_indent {
+                    out.push(32 as char);
+                    s += 1;
+                }
+                col = cont_indent as usize;
+                line_start = true;
+                i += 1;
+                continue;
+            } else {
+                if !line_start {
+                    out.push(32 as char);
+                    col += 1;
+                }
+                line_start = false;
+                i += 1;
+                continue;
+            }
+        }
+        out.push(vb[i] as char);
+        col += 1;
+        line_start = false;
+        i += 1;
+    }
+    out.push(10 as char);
+}
+
+pub fn dump_yaml(v: &kjson.Json) -> String {
+    let mut out = String.new();
+    dump_at(v, 0, &mut out, true);
+    if out.len() == 0 || out.as_bytes()[out.len() - 1] != 10 {
+        out.push(10 as char);
+    }
+    out
+}
+
+pub fn dump_at(v: &kjson.Json, indent: i32, out: &mut String, top: bool) {
+    match v {
+        kjson.Json.Object(items) => {
+            if items.len() == 0 {
+                out.push_str("{}");
+                return;
+            }
+            let mut i: usize = 0;
+            while i < items.len() {
+                if i > 0 || !top {
+                    if !(top && i == 0) {
+                        // newline already handled by caller for nested
+                    }
+                }
+                let mut s = 0;
+                while s < indent {
+                    out.push(32 as char);
+                    s += 1;
+                }
+                out.push_str(items[i].key.as_str());
+                out.push(58 as char);
+                match items[i].val {
+                    kjson.Json.Object(ch) => {
+                        if ch.len() == 0 {
+                            out.push_str(" {}\n");
+                        } else {
+                            out.push(10 as char);
+                            dump_at(&items[i].val, indent + 2, out, false);
+                        }
+                    }
+                    kjson.Json.Array(ch) => {
+                        if ch.len() == 0 {
+                            out.push_str(" []\n");
+                        } else {
+                            out.push(10 as char);
+                            dump_at(&items[i].val, indent, out, false);
+                        }
+                    }
+                    kjson.Json.Null => { out.push_str(" null\n"); }
+                    kjson.Json.Bool(b) => { if b { out.push_str(" true\n"); } else { out.push_str(" false\n"); } }
+                    kjson.Json.Int(n) => { out.push(32 as char); out.push_str(kutil.i64_to_string(n).as_str()); out.push(10 as char); }
+                    kjson.Json.Float(n) => { out.push(32 as char); out.push_str(kjson.dump_float(n).as_str()); out.push(10 as char); }
+                    kjson.Json.Str(_) => {
+                        // dump_at already wrote indent, key, and colon.
+                        out.push(32 as char);
+                        let prefix_len = (indent as usize) + items[i].key.len() + 2;
+                        write_wrapped_after(out, prefix_len, dump_scalar(&items[i].val).as_str(), indent + 2);
+                    }
+                }
+                i += 1;
+            }
+        }
+        kjson.Json.Array(items) => {
+            if items.len() == 0 {
+                out.push_str("[]");
+                return;
+            }
+            let mut i: usize = 0;
+            while i < items.len() {
+                let mut s = 0;
+                while s < indent {
+                    out.push(32 as char);
+                    s += 1;
+                }
+                out.push_str("- ");
+                match items[i] {
+                    kjson.Json.Object(_) => {
+                        // first key on same line
+                        let keys = kjson.object_keys(&items[i]);
+                        if keys.len() == 0 {
+                            out.push_str("{}\n");
+                        } else {
+                            let first = keys[0].as_str();
+                            out.push_str(first);
+                            out.push(58 as char);
+                            let fv = kjson.object_get(&items[i], first);
+                            match fv {
+                                kjson.Json.Object(ch) => {
+                                    if ch.len() == 0 { out.push_str(" {}\n"); }
+                                    else { out.push(10 as char); dump_at(&fv, indent + 2, out, false); }
+                                }
+                                kjson.Json.Array(ch) => {
+                                    if ch.len() == 0 { out.push_str(" []\n"); }
+                                    else { out.push(10 as char); dump_at(&fv, indent + 2, out, false); }
+                                }
+                                kjson.Json.Null => { out.push_str(" null\n"); }
+                                kjson.Json.Bool(b) => { if b { out.push_str(" true\n"); } else { out.push_str(" false\n"); } }
+                                kjson.Json.Int(n) => { out.push(32 as char); out.push_str(kutil.i64_to_string(n).as_str()); out.push(10 as char); }
+                                kjson.Json.Float(n) => { out.push(32 as char); out.push_str(kjson.dump_float(n).as_str()); out.push(10 as char); }
+                                kjson.Json.Str(_) => { out.push(32 as char); out.push_str(dump_scalar(&fv).as_str()); out.push(10 as char); }
+                            }
+                            let mut k: usize = 1;
+                            while k < keys.len() {
+                                let mut sp = 0;
+                                while sp < indent + 2 {
+                                    out.push(32 as char);
+                                    sp += 1;
+                                }
+                                out.push_str(keys[k].as_str());
+                                out.push(58 as char);
+                                let vv = kjson.object_get(&items[i], keys[k].as_str());
+                                match vv {
+                                    kjson.Json.Object(ch) => {
+                                        if ch.len() == 0 { out.push_str(" {}\n"); }
+                                        else { out.push(10 as char); dump_at(&vv, indent + 4, out, false); }
+                                    }
+                                    kjson.Json.Array(ch) => {
+                                        if ch.len() == 0 { out.push_str(" []\n"); }
+                                        else { out.push(10 as char); dump_at(&vv, indent + 2, out, false); }
+                                    }
+                                    kjson.Json.Null => { out.push_str(" null\n"); }
+                                    kjson.Json.Bool(b) => { if b { out.push_str(" true\n"); } else { out.push_str(" false\n"); } }
+                                    kjson.Json.Int(n) => { out.push(32 as char); out.push_str(kutil.i64_to_string(n).as_str()); out.push(10 as char); }
+                                    kjson.Json.Float(n) => { out.push(32 as char); out.push_str(kjson.dump_float(n).as_str()); out.push(10 as char); }
+                                    kjson.Json.Str(_) => { out.push(32 as char); out.push_str(dump_scalar(&vv).as_str()); out.push(10 as char); }
+                                }
+                                k += 1;
+                            }
+                        }
+                    }
+                    kjson.Json.Array(_) => {
+                        out.push(10 as char);
+                        dump_at(&items[i], indent + 2, out, false);
+                    }
+                    kjson.Json.Null => { out.push_str("null\n"); }
+                    kjson.Json.Bool(b) => { if b { out.push_str("true\n"); } else { out.push_str("false\n"); } }
+                    kjson.Json.Int(n) => { out.push_str(kutil.i64_to_string(n).as_str()); out.push(10 as char); }
+                    kjson.Json.Float(n) => { out.push_str(kjson.dump_float(n).as_str()); out.push(10 as char); }
+                    kjson.Json.Str(_) => {
+                        let prefix_len = (indent as usize) + 2;
+                        write_wrapped_after(out, prefix_len, dump_scalar(&items[i]).as_str(), indent + 2);
+                    }
+                }
+                i += 1;
+            }
+        }
+        kjson.Json.Null => { out.push_str("null\n"); }
+        kjson.Json.Bool(b) => { if b { out.push_str("true\n"); } else { out.push_str("false\n"); } }
+        kjson.Json.Int(n) => { out.push_str(kutil.i64_to_string(n).as_str()); out.push(10 as char); }
+        kjson.Json.Float(n) => { out.push_str(kjson.dump_float(n).as_str()); out.push(10 as char); }
+        kjson.Json.Str(_) => { out.push_str(dump_scalar(v).as_str()); out.push(10 as char); }
+    }
+}

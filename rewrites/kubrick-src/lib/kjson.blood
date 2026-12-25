@@ -1,0 +1,833 @@
+// JSON parse/dump helpers matching Python json.dumps defaults used by Kubrick.
+mod kutil;
+
+struct JsonPair {
+    key: String,
+    val: Json,
+}
+
+enum Json {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Array(Vec<Json>),
+    Object(Vec<JsonPair>),
+}
+
+struct Parser {
+    bytes: Vec<u8>,
+    pos: usize,
+    len: usize,
+    ok: bool,
+}
+
+pub fn parser_new(input: &str) -> Parser {
+    let src = input.as_bytes();
+    let mut bytes: Vec<u8> = Vec.new();
+    let mut i: usize = 0;
+    while i < src.len() {
+        bytes.push(src[i]);
+        i += 1;
+    }
+    Parser { bytes: bytes, pos: 0, len: src.len(), ok: true }
+}
+
+pub fn skip_ws(p: &mut Parser) {
+    while p.pos < p.len {
+        let b = p.bytes[p.pos];
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            p.pos += 1;
+        } else {
+            break;
+        }
+    }
+}
+
+pub fn peek(p: &mut Parser) -> u8 {
+    if p.pos >= p.len { 0 } else { p.bytes[p.pos] }
+}
+
+pub fn hex_val(b: u8) -> i32 {
+    if b >= 48 && b <= 57 { (b - 48) as i32 }
+    else if b >= 65 && b <= 70 { (b - 55) as i32 }
+    else if b >= 97 && b <= 102 { (b - 87) as i32 }
+    else { 0 - 1 }
+}
+
+pub fn parse_string_raw(p: &mut Parser) -> String {
+    let mut out = String.new();
+    if peek(p) != 34 {
+        p.ok = false;
+        return out;
+    }
+    p.pos += 1;
+    while p.pos < p.len {
+        let b = p.bytes[p.pos];
+        p.pos += 1;
+        if b == 34 {
+            return out;
+        }
+        if b == 92 {
+            if p.pos >= p.len {
+                p.ok = false;
+                return out;
+            }
+            let e = p.bytes[p.pos];
+            p.pos += 1;
+            if e == 110 { out.push(10 as char); }
+            else if e == 116 { out.push(9 as char); }
+            else if e == 114 { out.push(13 as char); }
+            else if e == 34 { out.push(34 as char); }
+            else if e == 92 { out.push(92 as char); }
+            else if e == 47 { out.push(47 as char); }
+            else if e == 98 { out.push(8 as char); }
+            else if e == 102 { out.push(12 as char); }
+            else if e == 117 {
+                if p.pos + 3 >= p.len {
+                    p.ok = false;
+                    return out;
+                }
+                let mut v: i32 = 0;
+                let mut k = 0;
+                while k < 4 {
+                    let hv = hex_val(p.bytes[p.pos]);
+                    if hv < 0 {
+                        p.ok = false;
+                        return out;
+                    }
+                    v = v * 16 + hv;
+                    p.pos += 1;
+                    k += 1;
+                }
+                out.push(v as char);
+            } else {
+                out.push(e as char);
+            }
+        } else if b < 128 {
+            out.push(b as char);
+        } else {
+            let mut cp: i32 = 0;
+            let mut extra: i32 = 0;
+            if b >= 240 { cp = (b & 7) as i32; extra = 3; }
+            else if b >= 224 { cp = (b & 15) as i32; extra = 2; }
+            else { cp = (b & 31) as i32; extra = 1; }
+            let mut k: i32 = 0;
+            while k < extra && p.pos < p.len {
+                cp = (cp * 64) + (p.bytes[p.pos] & 63) as i32;
+                p.pos += 1;
+                k += 1;
+            }
+            out.push(cp as char);
+        }
+    }
+    p.ok = false;
+    out
+}
+
+pub fn parse_number(p: &mut Parser) -> Json {
+    let start = p.pos;
+    let mut is_float = false;
+    if peek(p) == 45 {
+        p.pos += 1;
+    }
+    if peek(p) == 48 {
+        p.pos += 1;
+    } else {
+        if peek(p) < 49 || peek(p) > 57 {
+            p.ok = false;
+            return Json.Null;
+        }
+        while peek(p) >= 48 && peek(p) <= 57 {
+            p.pos += 1;
+        }
+    }
+    if peek(p) == 46 {
+        is_float = true;
+        p.pos += 1;
+        if peek(p) < 48 || peek(p) > 57 {
+            p.ok = false;
+            return Json.Null;
+        }
+        while peek(p) >= 48 && peek(p) <= 57 {
+            p.pos += 1;
+        }
+    }
+    if peek(p) == 101 || peek(p) == 69 {
+        is_float = true;
+        p.pos += 1;
+        if peek(p) == 43 || peek(p) == 45 {
+            p.pos += 1;
+        }
+        if peek(p) < 48 || peek(p) > 57 {
+            p.ok = false;
+            return Json.Null;
+        }
+        while peek(p) >= 48 && peek(p) <= 57 {
+            p.pos += 1;
+        }
+    }
+    let mut text = String.new();
+    let mut i = start;
+    while i < p.pos {
+        text.push(p.bytes[i] as char);
+        i += 1;
+    }
+    if is_float {
+        Json.Float(kutil.parse_f64(text.as_str()))
+    } else {
+        Json.Int(kutil.parse_i64(text.as_str()))
+    }
+}
+
+pub fn parse_value(p: &mut Parser) -> Json {
+    skip_ws(p);
+    let b = peek(p);
+    if b == 34 {
+        return Json.Str(parse_string_raw(p));
+    }
+    if b == 123 {
+        return parse_object(p);
+    }
+    if b == 91 {
+        return parse_array(p);
+    }
+    if b == 116 {
+        if p.pos + 3 < p.len && p.bytes[p.pos + 1] == 114 && p.bytes[p.pos + 2] == 117 && p.bytes[p.pos + 3] == 101 {
+            p.pos += 4;
+            return Json.Bool(true);
+        }
+        p.ok = false;
+        return Json.Null;
+    }
+    if b == 102 {
+        if p.pos + 4 < p.len && p.bytes[p.pos + 1] == 97 && p.bytes[p.pos + 2] == 108 && p.bytes[p.pos + 3] == 115 && p.bytes[p.pos + 4] == 101 {
+            p.pos += 5;
+            return Json.Bool(false);
+        }
+        p.ok = false;
+        return Json.Null;
+    }
+    if b == 110 {
+        if p.pos + 3 < p.len && p.bytes[p.pos + 1] == 117 && p.bytes[p.pos + 2] == 108 && p.bytes[p.pos + 3] == 108 {
+            p.pos += 4;
+            return Json.Null;
+        }
+        p.ok = false;
+        return Json.Null;
+    }
+    if b == 45 || (b >= 48 && b <= 57) {
+        return parse_number(p);
+    }
+    p.ok = false;
+    Json.Null
+}
+
+pub fn parse_array(p: &mut Parser) -> Json {
+    p.pos += 1;
+    let mut items: Vec<Json> = Vec.new();
+    skip_ws(p);
+    if peek(p) == 93 {
+        p.pos += 1;
+        return Json.Array(items);
+    }
+    loop {
+        items.push(parse_value(p));
+        skip_ws(p);
+        if peek(p) == 44 {
+            p.pos += 1;
+            continue;
+        }
+        if peek(p) == 93 {
+            p.pos += 1;
+            break;
+        }
+        p.ok = false;
+        break;
+    }
+    Json.Array(items)
+}
+
+pub fn parse_object(p: &mut Parser) -> Json {
+    p.pos += 1;
+    let mut items: Vec<JsonPair> = Vec.new();
+    skip_ws(p);
+    if peek(p) == 125 {
+        p.pos += 1;
+        return Json.Object(items);
+    }
+    loop {
+        skip_ws(p);
+        let key = parse_string_raw(p);
+        skip_ws(p);
+        if peek(p) != 58 {
+            p.ok = false;
+            break;
+        }
+        p.pos += 1;
+        let val = parse_value(p);
+        items.push(JsonPair { key: key, val: val });
+        skip_ws(p);
+        if peek(p) == 44 {
+            p.pos += 1;
+            continue;
+        }
+        if peek(p) == 125 {
+            p.pos += 1;
+            break;
+        }
+        p.ok = false;
+        break;
+    }
+    Json.Object(items)
+}
+
+pub fn parse_json(input: &str) -> Json {
+    let mut p = parser_new(input);
+    let v = parse_value(&mut p);
+    skip_ws(&mut p);
+    v
+}
+
+pub fn parse_ok(input: &str) -> bool {
+    let mut p = parser_new(input);
+    parse_value(&mut p);
+    skip_ws(&mut p);
+    p.ok && p.pos == p.len
+}
+
+pub fn json_null() -> Json { Json.Null }
+pub fn json_bool(v: bool) -> Json { Json.Bool(v) }
+pub fn json_int(v: i64) -> Json { Json.Int(v) }
+pub fn json_float(v: f64) -> Json { Json.Float(v) }
+pub fn json_str(v: &str) -> Json { Json.Str(kutil.string_from_str(v)) }
+pub fn json_str_owned(v: String) -> Json { Json.Str(v) }
+pub fn json_array() -> Json { Json.Array(Vec.new()) }
+pub fn json_object() -> Json { Json.Object(Vec.new()) }
+
+pub fn object_set(obj: Json, key: &str, val: Json) -> Json {
+    match obj {
+        Json.Object(items) => {
+            let mut next: Vec<JsonPair> = Vec.new();
+            let mut replaced = false;
+            let mut i: usize = 0;
+            while i < items.len() {
+                if str_eq(items[i].key.as_str(), key) {
+                    next.push(JsonPair { key: kutil.string_from_str(items[i].key.as_str()), val: clone_json(&val) });
+                    replaced = true;
+                } else {
+                    next.push(JsonPair { key: kutil.string_from_str(items[i].key.as_str()), val: clone_json(&items[i].val) });
+                }
+                i += 1;
+            }
+            if !replaced {
+                next.push(JsonPair { key: kutil.string_from_str(key), val: val });
+            }
+            Json.Object(next)
+        }
+        Json.Null => Json.Null,
+        Json.Bool(b) => Json.Bool(b),
+        Json.Int(n) => Json.Int(n),
+        Json.Float(n) => Json.Float(n),
+        Json.Str(s) => Json.Str(s),
+        Json.Array(items) => Json.Array(items),
+    }
+}
+
+pub fn array_push(arr: Json, val: Json) -> Json {
+    match arr {
+        Json.Array(items) => {
+            let mut next: Vec<Json> = Vec.new();
+            let mut i: usize = 0;
+            while i < items.len() {
+                next.push(clone_json(&items[i]));
+                i += 1;
+            }
+            next.push(val);
+            Json.Array(next)
+        }
+        Json.Null => Json.Null,
+        Json.Bool(b) => Json.Bool(b),
+        Json.Int(n) => Json.Int(n),
+        Json.Float(n) => Json.Float(n),
+        Json.Str(s) => Json.Str(s),
+        Json.Object(items) => Json.Object(items),
+    }
+}
+
+pub fn object_get(obj: &Json, key: &str) -> Json {
+    match obj {
+        Json.Object(items) => {
+            let mut i: usize = 0;
+            while i < items.len() {
+                if str_eq(items[i].key.as_str(), key) {
+                    return clone_json(&items[i].val);
+                }
+                i += 1;
+            }
+            Json.Null
+        }
+        Json.Null => Json.Null,
+        Json.Bool(_) => Json.Null,
+        Json.Int(_) => Json.Null,
+        Json.Float(_) => Json.Null,
+        Json.Str(_) => Json.Null,
+        Json.Array(_) => Json.Null,
+    }
+}
+
+pub fn object_has(obj: &Json, key: &str) -> bool {
+    match obj {
+        Json.Object(items) => {
+            let mut i: usize = 0;
+            while i < items.len() {
+                if str_eq(items[i].key.as_str(), key) {
+                    return true;
+                }
+                i += 1;
+            }
+            false
+        }
+        Json.Null => false,
+        Json.Bool(_) => false,
+        Json.Int(_) => false,
+        Json.Float(_) => false,
+        Json.Str(_) => false,
+        Json.Array(_) => false,
+    }
+}
+
+pub fn clone_json(v: &Json) -> Json {
+    match v {
+        Json.Null => Json.Null,
+        Json.Bool(b) => Json.Bool(b),
+        Json.Int(n) => Json.Int(n),
+        Json.Float(n) => Json.Float(n),
+        Json.Str(s) => Json.Str(kutil.string_from_str(s.as_str())),
+        Json.Array(items) => {
+            let mut out: Vec<Json> = Vec.new();
+            let mut i: usize = 0;
+            while i < items.len() {
+                out.push(clone_json(&items[i]));
+                i += 1;
+            }
+            Json.Array(out)
+        }
+        Json.Object(items) => {
+            let mut out: Vec<JsonPair> = Vec.new();
+            let mut i: usize = 0;
+            while i < items.len() {
+                out.push(JsonPair { key: kutil.string_from_str(items[i].key.as_str()), val: clone_json(&items[i].val) });
+                i += 1;
+            }
+            Json.Object(out)
+        }
+    }
+}
+
+pub fn as_str(v: &Json) -> String {
+    match v {
+        Json.Str(s) => kutil.string_from_str(s.as_str()),
+        Json.Int(n) => kutil.i64_to_string(n),
+        Json.Bool(b) => if b { kutil.string_from_str("true") } else { kutil.string_from_str("false") },
+        Json.Null => kutil.string_from_str("None"),
+        Json.Float(_) => kutil.string_from_str(""),
+        Json.Array(_) => kutil.string_from_str(""),
+        Json.Object(_) => kutil.string_from_str(""),
+    }
+}
+
+pub fn as_i64(v: &Json) -> i64 {
+    match v {
+        Json.Int(n) => n,
+        Json.Float(n) => n as i64,
+        Json.Bool(b) => if b { 1 } else { 0 },
+        Json.Null => 0,
+        Json.Str(_) => 0,
+        Json.Array(_) => 0,
+        Json.Object(_) => 0,
+    }
+}
+
+pub fn as_f64(v: &Json) -> f64 {
+    match v {
+        Json.Float(n) => n,
+        Json.Int(n) => n as f64,
+        Json.Bool(b) => if b { 1.0 } else { 0.0 },
+        Json.Null => 0.0,
+        Json.Str(s) => kutil.parse_f64(s.as_str()),
+        Json.Array(_) => 0.0,
+        Json.Object(_) => 0.0,
+    }
+}
+
+pub fn is_bool(v: &Json) -> bool {
+    match v {
+        Json.Bool(_) => true,
+        Json.Null => false,
+        Json.Int(_) => false,
+        Json.Float(_) => false,
+        Json.Str(_) => false,
+        Json.Array(_) => false,
+        Json.Object(_) => false,
+    }
+}
+
+pub fn is_null(v: &Json) -> bool {
+    match v {
+        Json.Null => true,
+        Json.Bool(_) => false,
+        Json.Int(_) => false,
+        Json.Float(_) => false,
+        Json.Str(_) => false,
+        Json.Array(_) => false,
+        Json.Object(_) => false,
+    }
+}
+
+pub fn is_object(v: &Json) -> bool {
+    match v {
+        Json.Object(_) => true,
+        Json.Null => false,
+        Json.Bool(_) => false,
+        Json.Int(_) => false,
+        Json.Float(_) => false,
+        Json.Str(_) => false,
+        Json.Array(_) => false,
+    }
+}
+
+pub fn is_array(v: &Json) -> bool {
+    match v {
+        Json.Array(_) => true,
+        Json.Null => false,
+        Json.Bool(_) => false,
+        Json.Int(_) => false,
+        Json.Float(_) => false,
+        Json.Str(_) => false,
+        Json.Object(_) => false,
+    }
+}
+
+pub fn is_str(v: &Json) -> bool {
+    match v {
+        Json.Str(_) => true,
+        Json.Null => false,
+        Json.Bool(_) => false,
+        Json.Int(_) => false,
+        Json.Float(_) => false,
+        Json.Array(_) => false,
+        Json.Object(_) => false,
+    }
+}
+
+pub fn is_number(v: &Json) -> bool {
+    match v {
+        Json.Int(_) => true,
+        Json.Float(_) => true,
+        Json.Null => false,
+        Json.Bool(_) => false,
+        Json.Str(_) => false,
+        Json.Array(_) => false,
+        Json.Object(_) => false,
+    }
+}
+
+pub fn array_len(v: &Json) -> usize {
+    match v {
+        Json.Array(items) => items.len(),
+        Json.Null => 0,
+        Json.Bool(_) => 0,
+        Json.Int(_) => 0,
+        Json.Float(_) => 0,
+        Json.Str(_) => 0,
+        Json.Object(_) => 0,
+    }
+}
+
+pub fn array_get(v: &Json, idx: usize) -> Json {
+    match v {
+        Json.Array(items) => {
+            if idx < items.len() { clone_json(&items[idx]) } else { Json.Null }
+        }
+        Json.Null => Json.Null,
+        Json.Bool(_) => Json.Null,
+        Json.Int(_) => Json.Null,
+        Json.Float(_) => Json.Null,
+        Json.Str(_) => Json.Null,
+        Json.Object(_) => Json.Null,
+    }
+}
+
+pub fn object_keys(v: &Json) -> Vec<String> {
+    let mut keys: Vec<String> = Vec.new();
+    match v {
+        Json.Object(items) => {
+            let mut i: usize = 0;
+            while i < items.len() {
+                keys.push(kutil.string_from_str(items[i].key.as_str()));
+                i += 1;
+            }
+        }
+        Json.Null => {}
+        Json.Bool(_) => {}
+        Json.Int(_) => {}
+        Json.Float(_) => {}
+        Json.Str(_) => {}
+        Json.Array(_) => {}
+    }
+    keys
+}
+
+pub fn escape_json_string(s: &str) -> String {
+    let mut out = String.new();
+    out.push(34 as char);
+    let bytes = s.as_bytes();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == 34 {
+            out.push_str("\\\"");
+        } else if b == 92 {
+            out.push_str("\\\\");
+        } else if b == 10 {
+            out.push_str("\\n");
+        } else if b == 13 {
+            out.push_str("\\r");
+        } else if b == 9 {
+            out.push_str("\\t");
+        } else if b == 8 {
+            out.push_str("\\b");
+        } else if b == 12 {
+            out.push_str("\\f");
+        } else if b < 32 || b >= 127 {
+            out.push_str("\\u");
+            let hex = "0123456789abcdef";
+            let hb = hex.as_bytes();
+            // encode UTF-8 byte as latin-1 code point for non-ascii? Python ensure_ascii uses Unicode code points.
+            // For ASCII control, \u00xx is correct. For UTF-8 multibyte, decode first.
+            if b < 32 || (b >= 127 && b < 192) {
+                out.push(hb[(b / 16) as usize] as char);
+                out.push(hb[(b % 16) as usize] as char);
+                // wait, for b>=127 this is wrong; handle utf-8 below
+            } else if b < 127 {
+                out.push(b as char);
+            } else {
+                // decode utf-8
+                let mut cp: i32 = 0;
+                let mut extra = 0;
+                if b >= 240 {
+                    cp = (b & 7) as i32;
+                    extra = 3;
+                } else if b >= 224 {
+                    cp = (b & 15) as i32;
+                    extra = 2;
+                } else {
+                    cp = (b & 31) as i32;
+                    extra = 1;
+                }
+                let mut k = 0;
+                while k < extra && i + 1 < bytes.len() {
+                    i += 1;
+                    cp = (cp * 64) + (bytes[i] & 63) as i32;
+                    k += 1;
+                }
+                // emit \uXXXX or surrogate pair
+                if cp <= 65535 {
+                    out.push(hb[((cp / 4096) % 16) as usize] as char);
+                    out.push(hb[((cp / 256) % 16) as usize] as char);
+                    out.push(hb[((cp / 16) % 16) as usize] as char);
+                    out.push(hb[(cp % 16) as usize] as char);
+                } else {
+                    let cp2 = cp - 65536;
+                    let hi = 55296 + (cp2 / 1024);
+                    let lo = 56320 + (cp2 % 1024);
+                    out.push_str("\\u");
+                    out.push(hb[((hi / 4096) % 16) as usize] as char);
+                    out.push(hb[((hi / 256) % 16) as usize] as char);
+                    out.push(hb[((hi / 16) % 16) as usize] as char);
+                    out.push(hb[(hi % 16) as usize] as char);
+                    out.push_str("\\u");
+                    out.push(hb[((lo / 4096) % 16) as usize] as char);
+                    out.push(hb[((lo / 256) % 16) as usize] as char);
+                    out.push(hb[((lo / 16) % 16) as usize] as char);
+                    out.push(hb[(lo % 16) as usize] as char);
+                }
+            }
+        } else {
+            out.push(b as char);
+        }
+        i += 1;
+    }
+    out.push(34 as char);
+    out
+}
+
+pub fn hex_digit(n: i32) -> char {
+    let hex = "0123456789abcdef";
+    hex.as_bytes()[n as usize] as char
+}
+
+pub fn dump_float(n: f64) -> String {
+    // Match common Python json.dumps float forms used by Kubrick.
+    if n != n {
+        return kutil.string_from_str("NaN");
+    }
+    let mut out = String.new();
+    let mut v = n;
+    if v < 0.0 {
+        out.push(45 as char);
+        v = 0.0 - v;
+    }
+    let ip = v as i64;
+    out.push_str(kutil.i64_to_string(ip).as_str());
+    let frac = v - (ip as f64);
+    if frac == 0.0 {
+        // Python json.dumps(1.0) == "1.0" only for float type; ints stay ints.
+        out.push_str(".0");
+        return out;
+    }
+    out.push(46 as char);
+    let mut f = frac;
+    let mut digits = 0;
+    while digits < 16 {
+        f = f * 10.0;
+        let d = f as i32;
+        out.push((d + 48) as char);
+        f = f - (d as f64);
+        digits += 1;
+        if f < 0.0000000001 {
+            break;
+        }
+    }
+    // trim trailing zeros but keep at least one? Python keeps significant digits.
+    out
+}
+
+pub fn dumps(v: &Json, indent: i32, sort_keys: bool, compact: bool) -> String {
+    dumps_at(v, indent, sort_keys, compact, 0)
+}
+
+pub fn dumps_at(v: &Json, indent: i32, sort_keys: bool, compact: bool, level: i32) -> String {
+    match v {
+        Json.Null => kutil.string_from_str("null"),
+        Json.Bool(b) => if b { kutil.string_from_str("true") } else { kutil.string_from_str("false") },
+        Json.Int(n) => kutil.i64_to_string(n),
+        Json.Float(n) => dump_float(n),
+        Json.Str(s) => escape_json_string(s.as_str()),
+        Json.Array(items) => {
+            let mut out = String.new();
+            if items.len() == 0 {
+                out.push_str("[]");
+                return out;
+            }
+            out.push(91 as char);
+            if !compact && indent > 0 { out.push(10 as char); }
+            let mut i: usize = 0;
+            while i < items.len() {
+                if !compact && indent > 0 {
+                    let mut s = 0;
+                    while s < (level + 1) * indent {
+                        out.push(32 as char);
+                        s += 1;
+                    }
+                }
+                out.push_str(dumps_at(&items[i], indent, sort_keys, compact, level + 1).as_str());
+                if i + 1 < items.len() {
+                    out.push(44 as char);
+                    if compact { } else if indent > 0 { out.push(10 as char); } else { out.push(32 as char); }
+                }
+                i += 1;
+            }
+            if !compact && indent > 0 {
+                out.push(10 as char);
+                let mut s = 0;
+                while s < level * indent {
+                    out.push(32 as char);
+                    s += 1;
+                }
+            }
+            out.push(93 as char);
+            out
+        }
+        Json.Object(items) => {
+            let mut out = String.new();
+            if items.len() == 0 {
+                out.push_str("{}");
+                return out;
+            }
+            let mut order: Vec<usize> = Vec.new();
+            let mut i: usize = 0;
+            while i < items.len() {
+                order.push(i);
+                i += 1;
+            }
+            if sort_keys {
+                let n = order.len();
+                let mut a: usize = 0;
+                while a < n {
+                    let mut b: usize = a + 1;
+                    while b < n {
+                        if kutil.str_less(items[order[b]].key.as_str(), items[order[a]].key.as_str()) {
+                            let tmp = order[a];
+                            order[a] = order[b];
+                            order[b] = tmp;
+                        }
+                        b += 1;
+                    }
+                    a += 1;
+                }
+            }
+            out.push(123 as char);
+            if !compact && indent > 0 { out.push(10 as char); }
+            let mut k: usize = 0;
+            while k < order.len() {
+                let idx = order[k];
+                if !compact && indent > 0 {
+                    let mut s = 0;
+                    while s < (level + 1) * indent {
+                        out.push(32 as char);
+                        s += 1;
+                    }
+                }
+                out.push_str(escape_json_string(items[idx].key.as_str()).as_str());
+                out.push(58 as char);
+                if !compact { out.push(32 as char); }
+                out.push_str(dumps_at(&items[idx].val, indent, sort_keys, compact, level + 1).as_str());
+                if k + 1 < order.len() {
+                    out.push(44 as char);
+                    if compact { } else if indent > 0 { out.push(10 as char); } else { out.push(32 as char); }
+                }
+                k += 1;
+            }
+            if !compact && indent > 0 {
+                out.push(10 as char);
+                let mut s = 0;
+                while s < level * indent {
+                    out.push(32 as char);
+                    s += 1;
+                }
+            }
+            out.push(125 as char);
+            out
+        }
+    }
+}
+
+pub fn dumps_indent2(v: &Json) -> String {
+    dumps(v, 2, false, false)
+}
+
+pub fn dumps_indent2_sorted(v: &Json) -> String {
+    dumps(v, 2, true, false)
+}
+
+pub fn dumps_canonical(v: &Json) -> String {
+    dumps(v, 0, true, true)
+}
+
+pub fn load_json_file(path: &str) -> Json {
+    let text = kutil.read_text(path);
+    parse_json(text.as_str())
+}

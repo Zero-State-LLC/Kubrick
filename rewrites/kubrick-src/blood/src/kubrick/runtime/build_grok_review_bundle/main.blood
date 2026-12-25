@@ -1,0 +1,96 @@
+mod kutil;
+mod kjson;
+mod kyaml;
+mod kpath;
+
+fn copy_file(src: &str, dest: &str) -> bool {
+    let text = kutil.read_text(src);
+    kutil.write_text(dest, text.as_str())
+}
+
+fn main() -> i32 {
+    let grok_path = kutil.arg_option("--grok-packet");
+    let expected_path = kutil.arg_option("--expected-state");
+    let out_arg = kutil.arg_option("--out");
+    let grok = kyaml.load_mapping_file(grok_path.as_str());
+    let expected = kyaml.load_mapping_file(expected_path.as_str());
+    let validation = kjson.object_get(&grok, "validation");
+    let vst = kjson.as_str(&kjson.object_get(&validation, "status"));
+    if !str_eq(vst.as_str(), "VALID") {
+        eprintln_str("Grok packet is not VALID");
+        return 1;
+    }
+    let graph_id = kjson.object_get(&grok, "source_graph_id");
+    let eg = kjson.object_get(&expected, "graph_id");
+    if !kpath.json_eq(&eg, &graph_id) {
+        eprintln_str("Grok packet and expected state graph identities differ");
+        return 1;
+    }
+    let out = kpath.resolve_path(out_arg.as_str());
+    if kpath.protected_write(out.as_str()) {
+        let mut msg = kutil.string_from_str("error: refusing write into protected skill path: ");
+        msg.push_str(out.as_str());
+        eprintln_str(msg.as_str());
+        return 2;
+    }
+    kutil.mkdir_p(out.as_str());
+    let grok_dest = kutil.join_path(out.as_str(), "grok-imagine-prompt-packet.yaml");
+    let expected_dest = kutil.join_path(out.as_str(), "expected-frame-state.yaml");
+    copy_file(grok_path.as_str(), grok_dest.as_str());
+    copy_file(expected_path.as_str(), expected_dest.as_str());
+    let frames = kjson.object_get(&expected, "frames");
+    let mut templates = kjson.json_array();
+    let mut i: usize = 0;
+    let n = if kjson.is_array(&frames) { kjson.array_len(&frames) } else { 0 };
+    while i < n {
+        let frame = kjson.array_get(&frames, i);
+        let mut template = kjson.json_object();
+        template = kjson.object_set(template, "schema_version", kjson.json_str("1.0.0"));
+        template = kjson.object_set(template, "observation_id", kjson.json_str("FILL_AFTER_REVIEW"));
+        template = kjson.object_set(template, "source_graph_id", kjson.clone_json(&graph_id));
+        if kjson.object_has(&frame, "frame_id") {
+            template = kjson.object_set(template, "frame_id", kjson.object_get(&frame, "frame_id"));
+        } else {
+            template = kjson.object_set(template, "frame_id", kjson.json_null());
+        }
+        let mut observed = kjson.json_object();
+        observed = kjson.object_set(observed, "geometry", kjson.json_array());
+        observed = kjson.object_set(observed, "node_states", kjson.json_object());
+        observed = kjson.object_set(observed, "motif_ownership", kjson.json_object());
+        observed = kjson.object_set(observed, "object_states", kjson.json_object());
+        observed = kjson.object_set(observed, "light_states", kjson.json_object());
+        observed = kjson.object_set(observed, "material_states", kjson.json_object());
+        observed = kjson.object_set(observed, "residue", kjson.json_array());
+        observed = kjson.object_set(observed, "convergence_sites", kjson.json_array());
+        template = kjson.object_set(template, "observed", observed);
+        template = kjson.object_set(template, "confidence", kjson.json_float(0.0));
+        template = kjson.object_set(template, "ambiguities", kjson.json_array());
+        let mut prov = kjson.json_object();
+        prov = kjson.object_set(prov, "observer", kjson.json_str("operator"));
+        prov = kjson.object_set(prov, "method", kjson.json_str("manual"));
+        prov = kjson.object_set(prov, "model", kjson.json_null());
+        template = kjson.object_set(template, "provenance", prov);
+        let mut fname = kpath.py_str(&kjson.object_get(&frame, "frame_id"));
+        fname.push_str("-observation-template.yaml");
+        let path = kutil.join_path(out.as_str(), fname.as_str());
+        kpath.write_text_bounded(path.as_str(), kyaml.dump_yaml(&template).as_str());
+        templates = kjson.array_push(templates, kjson.json_str(fname.as_str()));
+        i += 1;
+    }
+    let mut manifest = kjson.json_object();
+    manifest = kjson.object_set(manifest, "bundle_version", kjson.json_str("1.0.0"));
+    manifest = kjson.object_set(manifest, "source_graph_id", graph_id);
+    manifest = kjson.object_set(manifest, "frame_count", kjson.json_int(n as i64));
+    manifest = kjson.object_set(manifest, "generation_packet", kjson.json_str("grok-imagine-prompt-packet.yaml"));
+    manifest = kjson.object_set(manifest, "expected_state", kjson.json_str("expected-frame-state.yaml"));
+    manifest = kjson.object_set(manifest, "observation_templates", templates);
+    let mut cmds = kjson.json_array();
+    cmds = kjson.array_push(cmds, kjson.json_str("kubrick visual-compare --expected expected-frame-state.yaml --observation <filled-template> --output fidelity-report.json"));
+    cmds = kjson.array_push(cmds, kjson.json_str("kubrick visual-correct --report fidelity-report.json --adapter-packet ../model-adapter-packet.yaml --output correction-packet.yaml"));
+    cmds = kjson.array_push(cmds, kjson.json_str("kubrick correction-govern --current fidelity-report.json --iteration 1 --output iteration-receipt.yaml"));
+    manifest = kjson.object_set(manifest, "next_commands", cmds);
+    let text = kyaml.dump_yaml(&manifest);
+    kpath.write_text_bounded(kutil.join_path(out.as_str(), "workflow-manifest.yaml").as_str(), text.as_str());
+    kpath.print_yaml(text.as_str());
+    0
+}

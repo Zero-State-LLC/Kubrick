@@ -1,0 +1,393 @@
+mod kutil;
+mod kjson;
+mod kyaml;
+mod kpath;
+mod film_grammar;
+
+fn as_list(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_array(v) { kjson.clone_json(v) } else { kjson.json_array() }
+}
+fn as_map(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_object(v) { kjson.clone_json(v) } else { kjson.json_object() }
+}
+
+fn normalized_lock(text: &str) -> String {
+    let folded = kutil.to_lower_ascii(text);
+    let b = folded.as_bytes();
+    let mut out = String.new();
+    let mut i: usize = 0;
+    let mut sp = false;
+    while i < b.len() {
+        if b[i] == 32 || b[i] == 9 || b[i] == 10 || b[i] == 13 {
+            sp = true;
+        } else {
+            if sp && out.len() > 0 { out.push(32 as char); }
+            sp = false;
+            out.push(b[i] as char);
+        }
+        i += 1;
+    }
+    out
+}
+
+fn introduces(added: &str, pending: &str) -> bool {
+    let left = normalized_lock(added);
+    let right = normalized_lock(pending);
+    left.len() > 0 && right.len() > 0 && (kutil.contains_str(right.as_str(), left.as_str()) || kutil.contains_str(left.as_str(), right.as_str()))
+}
+
+fn introduced_residue(prior: &kjson.Json, added: &kjson.Json, pending: &kjson.Json) -> kjson.Json {
+    let mut fresh = kjson.json_array();
+    let addl = as_list(added);
+    let mut i: usize = 0;
+    while i < kjson.array_len(&addl) {
+        let t = kutil.trim_ascii(kpath.py_str(&kjson.array_get(&addl, i)).as_str());
+        if t.len() > 0 { fresh = kjson.array_push(fresh, kjson.json_str(t.as_str())); }
+        i += 1;
+    }
+    let mut kept = kjson.json_array();
+    let mut still = kjson.json_array();
+    i = 0;
+    while i < kjson.array_len(pending) {
+        let text = kutil.trim_ascii(kpath.py_str(&kjson.array_get(pending, i)).as_str());
+        if text.len() == 0 { i += 1; continue; }
+        let mut hit = false;
+        let mut j: usize = 0;
+        while j < kjson.array_len(&fresh) {
+            if introduces(kjson.as_str(&kjson.array_get(&fresh, j)).as_str(), text.as_str()) { hit = true; }
+            j += 1;
+        }
+        if hit { kept = kjson.array_push(kept, kjson.json_str(text.as_str())); }
+        else { still = kjson.array_push(still, kjson.json_str(text.as_str())); }
+        i += 1;
+    }
+    let mut residue = kjson.json_array();
+    let mut seen: Vec<String> = Vec.new();
+    let lists_a = prior;
+    // dict.fromkeys of prior + fresh + kept
+    let mut parts: Vec<kjson.Json> = Vec.new();
+    i = 0; while i < kjson.array_len(lists_a) { parts.push(kjson.array_get(lists_a, i)); i += 1; }
+    i = 0; while i < kjson.array_len(&fresh) { parts.push(kjson.array_get(&fresh, i)); i += 1; }
+    i = 0; while i < kjson.array_len(&kept) { parts.push(kjson.array_get(&kept, i)); i += 1; }
+    i = 0;
+    while i < parts.len() {
+        let s = kpath.py_str(&parts[i]);
+        let mut found = false;
+        let mut j: usize = 0;
+        while j < seen.len() { if str_eq(seen[j].as_str(), s.as_str()) { found = true; } j += 1; }
+        if !found {
+            seen.push(kutil.string_from_str(s.as_str()));
+            residue = kjson.array_push(residue, kjson.json_str(s.as_str()));
+        }
+        i += 1;
+    }
+    let mut pair = kjson.json_object();
+    pair = kjson.object_set(pair, "residue", residue);
+    pair = kjson.object_set(pair, "pending", still);
+    pair
+}
+
+fn optional_frame_fields(spec: &kjson.Json) -> kjson.Json {
+    let mut extra = kjson.json_object();
+    let keys = ["duration_seconds", "title", "scene", "sound", "speech_lines"];
+    let mut i: usize = 0;
+    while i < 5 {
+        if kjson.object_has(spec, keys[i]) {
+            let v = kjson.object_get(spec, keys[i]);
+            let skip = kjson.is_null(&v) || (kjson.is_str(&v) && kjson.as_str(&v).len() == 0);
+            if !skip {
+                if str_eq(keys[i], "speech_lines") && kjson.is_str(&v) && kutil.trim_ascii(kjson.as_str(&v).as_str()).len() > 0 {
+                    let mut arr = kjson.json_array();
+                    arr = kjson.array_push(arr, kjson.json_str(kutil.trim_ascii(kjson.as_str(&v).as_str()).as_str()));
+                    extra = kjson.object_set(extra, keys[i], arr);
+                } else {
+                    extra = kjson.object_set(extra, keys[i], v);
+                }
+            }
+        }
+        i += 1;
+    }
+    extra
+}
+
+fn text_value(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_str(v) {
+        let t = kutil.trim_ascii(kjson.as_str(v).as_str());
+        if t.len() == 0 { return kjson.json_null(); }
+        return kjson.json_str(t.as_str());
+    }
+    if kjson.is_array(v) {
+        let mut items = kjson.json_array();
+        let mut i: usize = 0;
+        let mut all = true;
+        while i < kjson.array_len(v) {
+            let it = kjson.array_get(v, i);
+            if kjson.is_str(&it) && kutil.trim_ascii(kjson.as_str(&it).as_str()).len() > 0 {
+                items = kjson.array_push(items, kjson.json_str(kutil.trim_ascii(kjson.as_str(&it).as_str()).as_str()));
+            } else {
+                all = false;
+            }
+            i += 1;
+        }
+        if all && kjson.array_len(&items) > 0 && kjson.array_len(&items) == kjson.array_len(v) {
+            return items;
+        }
+    }
+    kjson.json_null()
+}
+
+fn carried_camera(v: &kjson.Json) -> kjson.Json {
+    if !kjson.is_object(v) { return kjson.json_null(); }
+    let mut kept = kjson.json_object();
+    let keys = ["size", "angle", "move", "focus"];
+    let mut i: usize = 0;
+    while i < 4 {
+        if kjson.object_has(v, keys[i]) && !kjson.is_null(&kjson.object_get(v, keys[i])) {
+            let tv = text_value(&kjson.object_get(v, keys[i]));
+            if !kjson.is_null(&tv) { kept = kjson.object_set(kept, keys[i], tv); }
+        }
+        i += 1;
+    }
+    if kjson.object_has(v, "lens_mm") && !kjson.is_null(&kjson.object_get(v, "lens_mm")) {
+        let lv = kjson.object_get(v, "lens_mm");
+        if kjson.is_number(&lv) || kjson.is_str(&lv) {
+            if !kjson.is_bool(&lv) {
+                let n = kjson.as_f64(&lv);
+                if n > 0.0 {
+                    let ip = n as i64;
+                    if (n - (ip as f64)) == 0.0 { kept = kjson.object_set(kept, "lens_mm", kjson.json_int(ip)); }
+                    else { kept = kjson.object_set(kept, "lens_mm", kjson.json_float(n)); }
+                }
+            }
+        }
+    }
+    if kjson.object_keys(&kept).len() == 0 { kjson.json_null() } else { kept }
+}
+
+fn planning_frame_fields(spec: &kjson.Json) -> kjson.Json {
+    let mut found = kjson.json_object();
+    let keys = ["join","opens_with","prop_states","characters","wardrobe","apply_techniques","action","reference_images","cast","start_frame","counts","shot_id","screen_side","axis_change","light_states","object_states","keep","cut","framing","end_framing","continuity","location_ref"];
+    let mut i: usize = 0;
+    while i < 22 {
+        if kjson.object_has(spec, keys[i]) && !kjson.is_null(&kjson.object_get(spec, keys[i])) {
+            found = kjson.object_set(found, keys[i], kjson.object_get(spec, keys[i]));
+        }
+        i += 1;
+    }
+    let cam = carried_camera(&kjson.object_get(spec, "camera"));
+    if !kjson.is_null(&cam) { found = kjson.object_set(found, "camera", cam); }
+    found
+}
+
+fn planning_root_fields(plan: &kjson.Json) -> kjson.Json {
+    let mut found = kjson.json_object();
+    let keys = ["props","characters","short_beat_threshold_seconds","location","counts","locks","keep","delivery","audio_strategy","budget_cap_credits","model","input_mode","as_of","drift_max_age_days","capability_max_age_days"];
+    let mut i: usize = 0;
+    while i < 15 {
+        if kjson.object_has(plan, keys[i]) && !kjson.is_null(&kjson.object_get(plan, keys[i])) {
+            found = kjson.object_set(found, keys[i], kjson.object_get(plan, keys[i]));
+        }
+        i += 1;
+    }
+    found
+}
+
+fn merge_obj(base: kjson.Json, extra: &kjson.Json) -> kjson.Json {
+    let mut out = base;
+    let keys = kjson.object_keys(extra);
+    let mut i: usize = 0;
+    while i < keys.len() {
+        out = kjson.object_set(out, keys[i].as_str(), kjson.object_get(extra, keys[i].as_str()));
+        i += 1;
+    }
+    out
+}
+
+fn propagate(graph: &kjson.Json, plan: &kjson.Json) -> kjson.Json {
+    let mut errors = kjson.json_array();
+    let mut warnings = kjson.json_array();
+    let mut frames = kjson.json_array();
+    let nodes_arr = as_list(&kjson.object_get(graph, "nodes"));
+    let mut nodes = kjson.json_object();
+    let mut i: usize = 0;
+    while i < kjson.array_len(&nodes_arr) {
+        let n = kjson.array_get(&nodes_arr, i);
+        nodes = kjson.object_set(nodes, kpath.py_str(&kjson.object_get(&n, "id")).as_str(), n);
+        i += 1;
+    }
+    let vst = kjson.as_str(&kjson.object_get(&kjson.object_get(graph, "validation"), "status"));
+    if !str_eq(vst.as_str(), "VALID") {
+        errors = kjson.array_push(errors, kjson.json_str("source graph is not VALID"));
+    }
+    let nkeys = kjson.object_keys(&nodes);
+    let mut prior_states = kjson.json_object();
+    let mut prior_owners = kjson.json_object();
+    i = 0;
+    while i < nkeys.len() {
+        let node = kjson.object_get(&nodes, nkeys[i].as_str());
+        if kjson.object_has(&node, "initial_state") {
+            prior_states = kjson.object_set(prior_states, nkeys[i].as_str(), kjson.object_get(&node, "initial_state"));
+        } else {
+            prior_states = kjson.object_set(prior_states, nkeys[i].as_str(), kjson.json_str("present"));
+        }
+        prior_owners = kjson.object_set(prior_owners, nkeys[i].as_str(), kjson.json_null());
+        i += 1;
+    }
+    let mut pending = kjson.json_array();
+    let gres = as_list(&kjson.object_get(graph, "residue"));
+    i = 0;
+    while i < kjson.array_len(&gres) {
+        let t = kutil.trim_ascii(kpath.py_str(&kjson.array_get(&gres, i)).as_str());
+        if t.len() > 0 { pending = kjson.array_push(pending, kjson.json_str(t.as_str())); }
+        i += 1;
+    }
+    let mut prior_residue = kjson.json_array();
+    let plan_frames = as_list(&kjson.object_get(plan, "frames"));
+    i = 0;
+    while i < kjson.array_len(&plan_frames) {
+        let spec = kjson.array_get(&plan_frames, i);
+        let ordinal = (i as i64) + 1;
+        let mut states = kjson.clone_json(&prior_states);
+        states = merge_obj(states, &as_map(&kjson.object_get(&spec, "node_states")));
+        let mut owners = kjson.clone_json(&prior_owners);
+        owners = merge_obj(owners, &as_map(&kjson.object_get(&spec, "motif_ownership")));
+        let added = kjson.object_get(&spec, "residue_add");
+        let added_list = if kjson.is_null(&added) { kjson.json_array() } else { added };
+        let intro = introduced_residue(&prior_residue, &added_list, &pending);
+        let residue = kjson.object_get(&intro, "residue");
+        pending = kjson.object_get(&intro, "pending");
+        let mut resets = kjson.json_array();
+        let sk = kjson.object_keys(&states);
+        let mut s: usize = 0;
+        while s < sk.len() {
+            let value = kjson.object_get(&states, sk[s].as_str());
+            let node = kjson.object_get(&nodes, sk[s].as_str());
+            let initial = kjson.object_get(&node, "initial_state");
+            let changed = kjson.object_has(&prior_states, sk[s].as_str()) && !kpath.json_eq(&kjson.object_get(&prior_states, sk[s].as_str()), &value);
+            if changed && kpath.json_eq(&value, &initial) {
+                let mut item = kutil.string_from_str(sk[s].as_str());
+                item.push_str(":reset-to-initial");
+                resets = kjson.array_push(resets, kjson.json_str(item.as_str()));
+            }
+            s += 1;
+        }
+        let evidenced = kjson.dumps(&spec, 0, true, false);
+        let req = as_list(&kjson.object_get(&spec, "required_mutations"));
+        s = 0;
+        while s < kjson.array_len(&req) {
+            let item = kpath.py_str(&kjson.array_get(&req, s));
+            if !kutil.contains_str(evidenced.as_str(), item.as_str()) {
+                let mut w = kutil.string_from_str("frame ");
+                w.push_str(kutil.i64_to_string(ordinal).as_str());
+                w.push_str(" required mutation not evidenced: ");
+                w.push_str(item.as_str());
+                warnings = kjson.array_push(warnings, kjson.json_str(w.as_str()));
+            }
+            s += 1;
+        }
+        let mut frame = kjson.json_object();
+        if kjson.object_has(&spec, "frame_id") {
+            frame = kjson.object_set(frame, "frame_id", kjson.object_get(&spec, "frame_id"));
+        } else {
+            let mut fid = kutil.string_from_str("frame-");
+            if ordinal < 10 { fid.push(48 as char); fid.push(48 as char); }
+            else if ordinal < 100 { fid.push(48 as char); }
+            fid.push_str(kutil.i64_to_string(ordinal).as_str());
+            frame = kjson.object_set(frame, "frame_id", kjson.json_str(fid.as_str()));
+        }
+        frame = kjson.object_set(frame, "ordinal", kjson.json_int(ordinal));
+        frame = kjson.object_set(frame, "node_states", states);
+        frame = kjson.object_set(frame, "motif_ownership", owners);
+        if kjson.object_has(&spec, "object_states") { frame = kjson.object_set(frame, "object_states", kjson.object_get(&spec, "object_states")); }
+        else { frame = kjson.object_set(frame, "object_states", kjson.json_object()); }
+        if kjson.object_has(&spec, "light_states") { frame = kjson.object_set(frame, "light_states", kjson.object_get(&spec, "light_states")); }
+        else { frame = kjson.object_set(frame, "light_states", kjson.json_object()); }
+        if kjson.object_has(&spec, "material_states") { frame = kjson.object_set(frame, "material_states", kjson.object_get(&spec, "material_states")); }
+        else { frame = kjson.object_set(frame, "material_states", kjson.json_object()); }
+        frame = kjson.object_set(frame, "residue", residue);
+        if kjson.object_has(&spec, "convergence_sites") {
+            frame = kjson.object_set(frame, "convergence_sites", kjson.object_get(&spec, "convergence_sites"));
+        } else {
+            let sites = as_list(&kjson.object_get(graph, "convergence_sites"));
+            let mut ids = kjson.json_array();
+            s = 0;
+            while s < kjson.array_len(&sites) {
+                ids = kjson.array_push(ids, kjson.object_get(&kjson.array_get(&sites, s), "site_id"));
+                s += 1;
+            }
+            frame = kjson.object_set(frame, "convergence_sites", ids);
+        }
+        if kjson.object_has(&spec, "required_mutations") {
+            frame = kjson.object_set(frame, "required_mutations", kjson.object_get(&spec, "required_mutations"));
+        } else {
+            frame = kjson.object_set(frame, "required_mutations", kjson.json_array());
+        }
+        frame = kjson.object_set(frame, "prohibited_resets", resets);
+        frame = merge_obj(frame, &optional_frame_fields(&spec));
+        frame = merge_obj(frame, &planning_frame_fields(&spec));
+        frames = kjson.array_push(frames, frame);
+        let allow = kjson.object_get(&spec, "allow_resets");
+        let allow_ok = kjson.is_bool(&allow) && kjson.as_str(&allow).len() > 0 && {
+            match allow { kjson.Json.Bool(b) => b, kjson.Json.Null => false, kjson.Json.Int(_) => false, kjson.Json.Float(_) => false, kjson.Json.Str(_) => false, kjson.Json.Array(_) => false, kjson.Json.Object(_) => false }
+        };
+        if kjson.array_len(&resets) > 0 && !allow_ok {
+            s = 0;
+            while s < kjson.array_len(&resets) {
+                let mut e = kutil.string_from_str("frame ");
+                e.push_str(kutil.i64_to_string(ordinal).as_str());
+                e.push_str(" prohibited reset: ");
+                e.push_str(kjson.as_str(&kjson.array_get(&resets, s)).as_str());
+                errors = kjson.array_push(errors, kjson.json_str(e.as_str()));
+                s += 1;
+            }
+        }
+        prior_states = kjson.object_get(&kjson.array_get(&frames, kjson.array_len(&frames) - 1), "node_states");
+        prior_owners = kjson.object_get(&kjson.array_get(&frames, kjson.array_len(&frames) - 1), "motif_ownership");
+        prior_residue = residue;
+        i += 1;
+    }
+    let gram = film_grammar.storyboard_warning_lines(&as_list(&kjson.object_get(plan, "frames")));
+    i = 0;
+    while i < kjson.array_len(&gram) {
+        warnings = kjson.array_push(warnings, kjson.array_get(&gram, i));
+        i += 1;
+    }
+    if kjson.array_len(&frames) < 2 {
+        errors = kjson.array_push(errors, kjson.json_str("at least two frames are required"));
+    }
+    let mut result = kjson.json_object();
+    result = kjson.object_set(result, "schema_version", kjson.json_str("1.0.0"));
+    if kjson.object_has(plan, "storyboard_id") { result = kjson.object_set(result, "storyboard_id", kjson.object_get(plan, "storyboard_id")); }
+    else { result = kjson.object_set(result, "storyboard_id", kjson.json_str("kubrick-storyboard")); }
+    if kjson.object_has(graph, "graph_id") { result = kjson.object_set(result, "graph_id", kjson.object_get(graph, "graph_id")); }
+    else { result = kjson.object_set(result, "graph_id", kjson.json_str("unknown")); }
+    result = kjson.object_set(result, "frames", frames);
+    let mut validation = kjson.json_object();
+    if kjson.array_len(&errors) == 0 { validation = kjson.object_set(validation, "status", kjson.json_str("VALID")); }
+    else { validation = kjson.object_set(validation, "status", kjson.json_str("INVALID")); }
+    validation = kjson.object_set(validation, "errors", errors);
+    validation = kjson.object_set(validation, "warnings", warnings);
+    validation = kjson.object_set(validation, "frame_count", kjson.json_int(kjson.array_len(&kjson.object_get(&result, "frames")) as i64));
+    result = kjson.object_set(result, "validation", validation);
+    result = merge_obj(result, &planning_root_fields(plan));
+    result
+}
+
+fn main() -> i32 {
+    if kutil.arg_flag("--help") || kutil.arg_flag("-h") {
+        print_str("usage: propagate_graph_state.py [-h] --graph GRAPH --plan PLAN\n                                [--output OUTPUT]\n\noptions:\n  -h, --help       show this help message and exit\n  --graph GRAPH\n  --plan PLAN\n  --output OUTPUT\n");
+        return 0;
+    }
+    let graph = kyaml.load_mapping_file(kutil.arg_option("--graph").as_str());
+    let plan = kyaml.load_mapping_file(kutil.arg_option("--plan").as_str());
+    let output = kutil.arg_option("--output");
+    let result = propagate(&graph, &plan);
+    let text = kyaml.dump_yaml(&result);
+    if output.len() > 0 {
+        kpath.write_text_bounded(output.as_str(), text.as_str());
+    } else {
+        kpath.print_yaml(text.as_str());
+    }
+    let st = kjson.as_str(&kjson.object_get(&kjson.object_get(&result, "validation"), "status"));
+    if str_eq(st.as_str(), "VALID") { 0 } else { 1 }
+}

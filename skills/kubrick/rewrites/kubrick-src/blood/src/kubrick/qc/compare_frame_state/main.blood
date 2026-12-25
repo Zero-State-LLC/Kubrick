@@ -1,0 +1,222 @@
+mod kutil;
+mod kjson;
+mod kyaml;
+
+fn mapping_or_empty(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_object(v) { kjson.clone_json(v) } else { kjson.json_object() }
+}
+
+fn strings_of(v: &kjson.Json) -> Vec<String> {
+    let mut out: Vec<String> = Vec.new();
+    if !kjson.is_array(v) { return out; }
+    let mut i: usize = 0;
+    while i < kjson.array_len(v) {
+        out.push(kjson.as_str(&kjson.array_get(v, i)));
+        i += 1;
+    }
+    out
+}
+
+fn py_list_repr(items: &Vec<String>) -> String {
+    let mut out = String.new();
+    out.push(91 as char);
+    let mut i: usize = 0;
+    while i < items.len() {
+        if i > 0 { out.push_str(", "); }
+        out.push(39 as char);
+        out.push_str(items[i].as_str());
+        out.push(39 as char);
+        i += 1;
+    }
+    out.push(93 as char);
+    out
+}
+
+fn load_doc(path: &str) -> kjson.Json {
+    kyaml.load_mapping_file(path)
+}
+
+fn main() -> i32 {
+    let storyboard_path = kutil.arg_option("--storyboard");
+    let output = kutil.arg_option("--output");
+    let document = load_doc(storyboard_path.as_str());
+    let storyboard = mapping_or_empty(&document);
+    let frames_v = kjson.object_get(&storyboard, "frames");
+    let mut errors: Vec<String> = Vec.new();
+    if !kjson.is_object(&document) {
+        errors.push(kutil.string_from_str("storyboard is not a mapping"));
+    } else {
+        let mut i: usize = 0;
+        let n = if kjson.is_array(&frames_v) { kjson.array_len(&frames_v) } else { 0 };
+        while i < n {
+            let frame = mapping_or_empty(&kjson.array_get(&frames_v, i));
+            let ident = kjson.object_get(&frame, "frame_id");
+            let ok = kjson.is_str(&ident) && kutil.trim_ascii(kjson.as_str(&ident).as_str()).len() > 0;
+            if !ok {
+                let mut msg = String.new();
+                msg.push_str("frame ");
+                msg.push_str(kutil.i64_to_string((i + 1) as i64).as_str());
+                msg.push_str(" lacks a non-empty string frame_id");
+                errors.push(msg);
+            }
+            i += 1;
+        }
+    }
+    let mut transitions = kjson.json_array();
+    let mut status = kutil.string_from_str("VALID");
+    if errors.len() > 0 {
+        status = kutil.string_from_str("NOT_COMPUTABLE");
+    } else {
+        let n = if kjson.is_array(&frames_v) { kjson.array_len(&frames_v) } else { 0 };
+        let mut i: usize = 0;
+        while i + 1 < n {
+            let left = mapping_or_empty(&kjson.array_get(&frames_v, i));
+            let right = mapping_or_empty(&kjson.array_get(&frames_v, i + 1));
+            let a = kjson.as_str(&kjson.object_get(&left, "frame_id"));
+            let b = kjson.as_str(&kjson.object_get(&right, "frame_id"));
+            let left_res = strings_of(&kjson.object_get(&left, "residue"));
+            let right_res = strings_of(&kjson.object_get(&right, "residue"));
+            let mut lost_r: Vec<String> = Vec.new();
+            let mut ri: usize = 0;
+            while ri < left_res.len() {
+                let mut found = false;
+                let mut rj: usize = 0;
+                while rj < right_res.len() {
+                    if str_eq(left_res[ri].as_str(), right_res[rj].as_str()) { found = true; }
+                    rj += 1;
+                }
+                if !found { lost_r.push(kutil.string_from_str(left_res[ri].as_str())); }
+                ri += 1;
+            }
+            kutil.sort_strings(&mut lost_r);
+            let left_c = strings_of(&kjson.object_get(&left, "convergence_sites"));
+            let right_c = strings_of(&kjson.object_get(&right, "convergence_sites"));
+            let mut lost_c: Vec<String> = Vec.new();
+            ri = 0;
+            while ri < left_c.len() {
+                let mut found = false;
+                let mut rj: usize = 0;
+                while rj < right_c.len() {
+                    if str_eq(left_c[ri].as_str(), right_c[rj].as_str()) { found = true; }
+                    rj += 1;
+                }
+                if !found { lost_c.push(kutil.string_from_str(left_c[ri].as_str())); }
+                ri += 1;
+            }
+            kutil.sort_strings(&mut lost_c);
+            let resets = strings_of(&kjson.object_get(&right, "prohibited_resets"));
+            if lost_r.len() > 0 {
+                let mut msg = String.new();
+                msg.push_str(a.as_str()); msg.push_str("->"); msg.push_str(b.as_str());
+                msg.push_str(" lost residue: "); msg.push_str(py_list_repr(&lost_r).as_str());
+                errors.push(msg);
+            }
+            if lost_c.len() > 0 {
+                let mut msg = String.new();
+                msg.push_str(a.as_str()); msg.push_str("->"); msg.push_str(b.as_str());
+                msg.push_str(" lost convergence: "); msg.push_str(py_list_repr(&lost_c).as_str());
+                errors.push(msg);
+            }
+            if resets.len() > 0 {
+                let mut msg = String.new();
+                msg.push_str(b.as_str());
+                msg.push_str(" contains prohibited resets: ");
+                msg.push_str(py_list_repr(&resets).as_str());
+                errors.push(msg);
+            }
+            let mut deltas = kjson.json_object();
+            let fields: Vec<String> = {
+                let mut f: Vec<String> = Vec.new();
+                f.push(kutil.string_from_str("node_states"));
+                f.push(kutil.string_from_str("motif_ownership"));
+                f.push(kutil.string_from_str("object_states"));
+                f.push(kutil.string_from_str("light_states"));
+                f.push(kutil.string_from_str("material_states"));
+                f
+            };
+            let mut fi: usize = 0;
+            while fi < fields.len() {
+                let am = mapping_or_empty(&kjson.object_get(&left, fields[fi].as_str()));
+                let bm = mapping_or_empty(&kjson.object_get(&right, fields[fi].as_str()));
+                let mut keys: Vec<String> = kjson.object_keys(&am);
+                let bk = kjson.object_keys(&bm);
+                let mut bi: usize = 0;
+                while bi < bk.len() {
+                    let mut seen = false;
+                    let mut ki: usize = 0;
+                    while ki < keys.len() {
+                        if str_eq(keys[ki].as_str(), bk[bi].as_str()) { seen = true; }
+                        ki += 1;
+                    }
+                    if !seen { keys.push(kutil.string_from_str(bk[bi].as_str())); }
+                    bi += 1;
+                }
+                kutil.sort_strings(&mut keys);
+                let mut changed = kjson.json_object();
+                let mut any = false;
+                let mut ki: usize = 0;
+                while ki < keys.len() {
+                    let av = kjson.object_get(&am, keys[ki].as_str());
+                    let bv = kjson.object_get(&bm, keys[ki].as_str());
+                    if !str_eq(kjson.dumps(&av, 0, true, true).as_str(), kjson.dumps(&bv, 0, true, true).as_str()) {
+                        let mut pair = kjson.json_object();
+                        pair = kjson.object_set(pair, "from", av);
+                        pair = kjson.object_set(pair, "to", bv);
+                        changed = kjson.object_set(changed, keys[ki].as_str(), pair);
+                        any = true;
+                    }
+                    ki += 1;
+                }
+                if any {
+                    deltas = kjson.object_set(deltas, fields[fi].as_str(), changed);
+                }
+                fi += 1;
+            }
+            let mut tr = kjson.json_object();
+            tr = kjson.object_set(tr, "from", kjson.json_str(a.as_str()));
+            tr = kjson.object_set(tr, "to", kjson.json_str(b.as_str()));
+            tr = kjson.object_set(tr, "deltas", deltas);
+            let mut lr = kjson.json_array();
+            ri = 0;
+            while ri < lost_r.len() { lr = kjson.array_push(lr, kjson.json_str(lost_r[ri].as_str())); ri += 1; }
+            let mut lc = kjson.json_array();
+            ri = 0;
+            while ri < lost_c.len() { lc = kjson.array_push(lc, kjson.json_str(lost_c[ri].as_str())); ri += 1; }
+            tr = kjson.object_set(tr, "residue_lost", lr);
+            tr = kjson.object_set(tr, "convergence_lost", lc);
+            let mut req = kjson.json_array();
+            let reqs = strings_of(&kjson.object_get(&right, "required_mutations"));
+            ri = 0;
+            while ri < reqs.len() { req = kjson.array_push(req, kjson.json_str(reqs[ri].as_str())); ri += 1; }
+            tr = kjson.object_set(tr, "required_mutations", req);
+            if lost_r.len() > 0 || lost_c.len() > 0 || resets.len() > 0 {
+                tr = kjson.object_set(tr, "status", kjson.json_str("INVALID"));
+            } else {
+                tr = kjson.object_set(tr, "status", kjson.json_str("VALID"));
+            }
+            transitions = kjson.array_push(transitions, tr);
+            i += 1;
+        }
+        if errors.len() > 0 { status = kutil.string_from_str("INVALID"); }
+    }
+    let mut result = kjson.json_object();
+    result = kjson.object_set(result, "storyboard_id", kjson.object_get(&storyboard, "storyboard_id"));
+    result = kjson.object_set(result, "transition_count", kjson.json_int(kjson.array_len(&transitions) as i64));
+    result = kjson.object_set(result, "transitions", transitions);
+    result = kjson.object_set(result, "status", kjson.json_str(status.as_str()));
+    let mut errj = kjson.json_array();
+    let mut ei: usize = 0;
+    while ei < errors.len() {
+        errj = kjson.array_push(errj, kjson.json_str(errors[ei].as_str()));
+        ei += 1;
+    }
+    result = kjson.object_set(result, "errors", errj);
+    let text = kjson.dumps_indent2(&result);
+    if output.len() > 0 {
+        let parent = kutil.parent_dir(output.as_str());
+        if parent.len() > 0 { kutil.mkdir_p(parent.as_str()); }
+        kutil.write_text(output.as_str(), text.as_str());
+    }
+    println_str(text.as_str());
+    if str_eq(status.as_str(), "VALID") { 0 } else if str_eq(status.as_str(), "INVALID") { 1 } else { 4 }
+}

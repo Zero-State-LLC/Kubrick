@@ -1,0 +1,200 @@
+// Bounded writes and diagnostics matching Kubrick io_safety / diagnostics.
+mod kutil;
+mod kjson;
+
+pub fn skill_root() -> String {
+    kutil.find_skill_root()
+}
+
+pub fn is_abs(path: &str) -> bool {
+    path.len() > 0 && path.as_bytes()[0] == 47
+}
+
+pub fn resolve_path(path: &str) -> String {
+    if path.len() == 0 {
+        return kutil.string_from_str("");
+    }
+    let mut candidate = kutil.string_from_str(path);
+    if !is_abs(path) {
+        candidate = kutil.join_path(kutil.cwd().as_str(), path);
+    }
+    kutil.realpath_of(candidate.as_str())
+}
+
+pub fn rel_to(path: &str, root: &str) -> String {
+    if str_eq(path, root) {
+        return kutil.string_from_str("");
+    }
+    let prefix = {
+        let mut p = kutil.string_from_str(root);
+        if !kutil.ends_with_str(root, "/") {
+            p.push(47 as char);
+        }
+        p
+    };
+    if kutil.starts_with_str(path, prefix.as_str()) {
+        return kutil.slice_str(path, prefix.len(), path.len());
+    }
+    kutil.string_from_str("")
+}
+
+pub fn under(path: &str, root: &str) -> bool {
+    str_eq(path, root) || kutil.starts_with_str(path, {
+        let mut p = kutil.string_from_str(root);
+        if !kutil.ends_with_str(root, "/") { p.push(47 as char); }
+        p.as_str()
+    })
+}
+
+pub fn protected_write(path: &str) -> bool {
+    let root = skill_root();
+    let resolved_root = kutil.realpath_of(root.as_str());
+    if !under(path, resolved_root.as_str()) {
+        return false;
+    }
+    let rel = rel_to(path, resolved_root.as_str());
+    if str_eq(rel.as_str(), "out") || kutil.starts_with_str(rel.as_str(), "out/") {
+        return false;
+    }
+    let prefs = ["references", "schemas", "scripts", "skills", "evals", ".git", ".github", "assets"];
+    let mut i = 0;
+    while i < 8 {
+        if str_eq(rel.as_str(), prefs[i]) || kutil.starts_with_str(rel.as_str(), {
+            let mut p = kutil.string_from_str(prefs[i]);
+            p.push(47 as char);
+            p.as_str()
+        }) {
+            return true;
+        }
+        i += 1;
+    }
+    str_eq(rel.as_str(), "SKILL.md") || str_eq(rel.as_str(), "kubrick.manifest.yaml") || str_eq(rel.as_str(), "VERSION") || str_eq(rel.as_str(), "LICENSE") || str_eq(rel.as_str(), "pyproject.toml") || str_eq(rel.as_str(), "install.sh") || str_eq(rel.as_str(), "install.ps1")
+}
+
+pub fn write_text_bounded(path: &str, text: &str) -> String {
+    if kutil.trim_ascii(path).len() == 0 {
+        return kutil.string_from_str("empty path");
+    }
+    let resolved = resolve_path(path);
+    if protected_write(resolved.as_str()) {
+        let mut msg = kutil.string_from_str("refusing write into protected skill path: ");
+        msg.push_str(resolved.as_str());
+        return msg;
+    }
+    let parent = kutil.parent_dir(resolved.as_str());
+    if parent.len() > 0 {
+        kutil.mkdir_p(parent.as_str());
+    }
+    kutil.write_text(resolved.as_str(), text);
+    kutil.string_from_str("")
+}
+
+pub fn wants_json() -> bool {
+    let v = kutil.to_lower_ascii(env_get("KUBRICK_DIAGNOSTICS"));
+    str_eq(v.as_str(), "json") || str_eq(v.as_str(), "1") || str_eq(v.as_str(), "true")
+}
+
+pub fn abort_diag(status: &str, code: &str, exit_code: i32, message: &str, ctx_key: &str, ctx_val: &str) -> i32 {
+    if wants_json() {
+        let mut payload = kjson.json_object();
+        payload = kjson.object_set(payload, "schema_version", kjson.json_str("1.0.0"));
+        payload = kjson.object_set(payload, "status", kjson.json_str(status));
+        payload = kjson.object_set(payload, "code", kjson.json_str(code));
+        payload = kjson.object_set(payload, "exit_code", kjson.json_int(exit_code as i64));
+        payload = kjson.object_set(payload, "message", kjson.json_str(message));
+        let mut rv = kjson.json_array();
+        rv = kjson.array_push(rv, kjson.json_str(code));
+        payload = kjson.object_set(payload, "reason_vector", rv);
+        let mut ctx = kjson.json_object();
+        if ctx_key.len() > 0 {
+            ctx = kjson.object_set(ctx, ctx_key, kjson.json_str(ctx_val));
+        }
+        payload = kjson.object_set(payload, "context", ctx);
+        payload = kjson.object_set(payload, "recoverable", kjson.json_bool(true));
+        eprintln_str(kjson.dumps(&payload, 0, true, true).as_str());
+    } else {
+        eprintln_str(message);
+    }
+    exit_code
+}
+
+pub fn print_yaml(text: &str) {
+    print_str(text);
+    println_str("");
+}
+
+pub fn json_eq(a: &kjson.Json, b: &kjson.Json) -> bool {
+    str_eq(kjson.dumps(a, 0, true, true).as_str(), kjson.dumps(b, 0, true, true).as_str())
+}
+
+pub fn py_str(v: &kjson.Json) -> String {
+    match v {
+        kjson.Json.Null => kutil.string_from_str("None"),
+        kjson.Json.Bool(b) => if b { kutil.string_from_str("True") } else { kutil.string_from_str("False") },
+        kjson.Json.Int(n) => kutil.i64_to_string(n),
+        kjson.Json.Float(n) => kjson.dump_float(n),
+        kjson.Json.Str(s) => kutil.string_from_str(s.as_str()),
+        kjson.Json.Array(_) => py_repr(v),
+        kjson.Json.Object(_) => py_repr(v),
+    }
+}
+
+pub fn py_repr(v: &kjson.Json) -> String {
+    match v {
+        kjson.Json.Null => kutil.string_from_str("None"),
+        kjson.Json.Bool(b) => if b { kutil.string_from_str("True") } else { kutil.string_from_str("False") },
+        kjson.Json.Int(n) => kutil.i64_to_string(n),
+        kjson.Json.Float(n) => kjson.dump_float(n),
+        kjson.Json.Str(s) => {
+            let mut o = String.new();
+            let has_single = kutil.contains_str(s.as_str(), "'");
+            let q = if has_single { 34 } else { 39 };
+            o.push(q as char);
+            o.push_str(s.as_str());
+            o.push(q as char);
+            o
+        }
+        kjson.Json.Array(items) => {
+            let mut o = String.new();
+            o.push(91 as char);
+            let mut i: usize = 0;
+            while i < items.len() {
+                if i > 0 { o.push_str(", "); }
+                o.push_str(py_repr(&items[i]).as_str());
+                i += 1;
+            }
+            o.push(93 as char);
+            o
+        }
+        kjson.Json.Object(items) => {
+            let mut o = String.new();
+            o.push(123 as char);
+            let mut i: usize = 0;
+            while i < items.len() {
+                if i > 0 { o.push_str(", "); }
+                o.push_str(py_repr(&kjson.json_str(items[i].key.as_str())).as_str());
+                o.push_str(": ");
+                o.push_str(py_repr(&items[i].val).as_str());
+                i += 1;
+            }
+            o.push(125 as char);
+            o
+        }
+    }
+}
+
+pub fn round4(n: f64) -> f64 {
+    let scaled = n * 10000.0;
+    let mut r = scaled;
+    if scaled >= 0.0 {
+        r = (scaled + 0.5) as i64 as f64;
+        let frac = scaled - (scaled as i64 as f64);
+        if frac == 0.5 {
+            let ip = scaled as i64;
+            if ip % 2 != 0 { r = (ip + 1) as f64; } else { r = ip as f64; }
+        }
+    } else {
+        r = (scaled - 0.5) as i64 as f64;
+    }
+    r / 10000.0
+}

@@ -1,0 +1,92 @@
+mod kutil;
+mod kjson;
+mod ksha256;
+mod kyaml;
+
+fn list_or_empty(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_array(v) { kjson.clone_json(v) } else { kjson.json_array() }
+}
+
+fn map_or_empty(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_object(v) { kjson.clone_json(v) } else { kjson.json_object() }
+}
+
+fn get_or(obj: &kjson.Json, a: &str, b: &str) -> kjson.Json {
+    if kjson.object_has(obj, a) {
+        kjson.object_get(obj, a)
+    } else {
+        kjson.object_get(obj, b)
+    }
+}
+
+fn main() -> i32 {
+    let input = kutil.arg_option("--input");
+    let source_graph_id = kutil.arg_option("--source-graph-id");
+    let frame_id = kutil.arg_option("--frame-id");
+    let mut observer = kutil.arg_option("--observer");
+    if observer.len() == 0 { observer = kutil.string_from_str("human"); }
+    let mut method = kutil.arg_option("--method");
+    if method.len() == 0 { method = kutil.string_from_str("manual"); }
+    let model = kutil.arg_option("--model");
+    let mut conf_s = kutil.arg_option("--confidence");
+    let mut confidence: f64 = 1.0;
+    if conf_s.len() > 0 { confidence = kutil.parse_f64(conf_s.as_str()); }
+    // Python max(0, min(1, confidence)): equal compares keep the int bound.
+    let mut confidence_json = kjson.json_float(confidence);
+    if confidence < 0.0 {
+        confidence_json = kjson.json_int(0);
+    } else if confidence > 1.0 {
+        confidence_json = kjson.json_int(1);
+    } else if confidence == 0.0 {
+        confidence_json = kjson.json_int(0);
+    } else if confidence == 1.0 {
+        confidence_json = kjson.json_int(1);
+    }
+    let output = kutil.arg_option("--output");
+
+    let packet = kyaml.load_mapping_file(input.as_str());
+    let mut observed_src = kjson.object_get(&packet, "observed");
+    if kjson.is_null(&observed_src) {
+        observed_src = kjson.clone_json(&packet);
+    }
+    let mut normalized = kjson.json_object();
+    normalized = kjson.object_set(normalized, "geometry", list_or_empty(&kjson.object_get(&observed_src, "geometry")));
+    normalized = kjson.object_set(normalized, "node_states", map_or_empty(&get_or(&observed_src, "node_states", "states")));
+    normalized = kjson.object_set(normalized, "motif_ownership", map_or_empty(&get_or(&observed_src, "motif_ownership", "ownership")));
+    normalized = kjson.object_set(normalized, "object_states", map_or_empty(&get_or(&observed_src, "object_states", "objects")));
+    normalized = kjson.object_set(normalized, "light_states", map_or_empty(&get_or(&observed_src, "light_states", "lighting")));
+    normalized = kjson.object_set(normalized, "material_states", map_or_empty(&get_or(&observed_src, "material_states", "materials")));
+    normalized = kjson.object_set(normalized, "residue", list_or_empty(&kjson.object_get(&observed_src, "residue")));
+    normalized = kjson.object_set(normalized, "convergence_sites", list_or_empty(&get_or(&observed_src, "convergence_sites", "convergence")));
+
+    let mut payload = kjson.json_object();
+    payload = kjson.object_set(payload, "schema_version", kjson.json_str("1.0.0"));
+    payload = kjson.object_set(payload, "source_graph_id", kjson.json_str(source_graph_id.as_str()));
+    payload = kjson.object_set(payload, "frame_id", kjson.json_str(frame_id.as_str()));
+    payload = kjson.object_set(payload, "observed", normalized);
+    payload = kjson.object_set(payload, "confidence", confidence_json);
+    if kjson.object_has(&packet, "ambiguities") {
+        payload = kjson.object_set(payload, "ambiguities", list_or_empty(&kjson.object_get(&packet, "ambiguities")));
+    } else {
+        payload = kjson.object_set(payload, "ambiguities", kjson.json_array());
+    }
+    let mut prov = kjson.json_object();
+    prov = kjson.object_set(prov, "observer", kjson.json_str(observer.as_str()));
+    prov = kjson.object_set(prov, "method", kjson.json_str(method.as_str()));
+    if model.len() == 0 && !kutil.arg_flag("--model") {
+        prov = kjson.object_set(prov, "model", kjson.json_null());
+    } else {
+        prov = kjson.object_set(prov, "model", kjson.json_str(model.as_str()));
+    }
+    payload = kjson.object_set(payload, "provenance", prov);
+    let canon = kjson.dumps(&payload, 0, true, false);
+    let digest = ksha256.sha256_hex(canon.as_str());
+    payload = kjson.object_set(payload, "observation_id", kjson.json_str(kutil.slice_str(digest.as_str(), 0, 16).as_str()));
+    let text = kyaml.dump_yaml(&payload);
+    let parent = kutil.parent_dir(output.as_str());
+    if parent.len() > 0 { kutil.mkdir_p(parent.as_str()); }
+    kutil.write_text(output.as_str(), text.as_str());
+    print_str(text.as_str());
+    println_str("");
+    0
+}

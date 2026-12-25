@@ -1,0 +1,161 @@
+mod kutil;
+mod kjson;
+mod kyaml;
+
+fn join_semi(items: &kjson.Json) -> String {
+    let mut out = String.new();
+    let mut i: usize = 0;
+    while i < kjson.array_len(items) {
+        if i > 0 { out.push_str("; "); }
+        out.push_str(kjson.as_str(&kjson.array_get(items, i)).as_str());
+        i += 1;
+    }
+    out
+}
+
+fn main() -> i32 {
+    let graph_path = kutil.arg_option("--graph");
+    let mut mode = kutil.arg_option("--mode");
+    if mode.len() == 0 { mode = kutil.string_from_str("single-frame"); }
+    let output = kutil.arg_option("--output");
+    let graph = kyaml.load_mapping_file(graph_path.as_str());
+    let validation = kjson.object_get(&graph, "validation");
+    let vstat = kjson.as_str(&kjson.object_get(&validation, "status"));
+    let mut result = kjson.json_object();
+    if !str_eq(vstat.as_str(), "VALID") {
+        result = kjson.object_set(result, "status", kjson.json_str("NOT_COMPUTABLE"));
+        let mut rv = kjson.json_array();
+        rv = kjson.array_push(rv, kjson.json_str("GRAPH_NOT_VALID"));
+        result = kjson.object_set(result, "reason_vector", rv);
+        result = kjson.object_set(result, "validation", validation);
+    } else {
+        let nodes = kjson.object_get(&graph, "nodes");
+        let layers = kjson.object_get(&graph, "layers");
+        let geometry = kjson.object_get(&layers, "layout_geometry");
+        let semantics = kjson.object_get(&layers, "semantics_function");
+        let attributes = kjson.object_get(&layers, "attributes_states");
+        let sites = kjson.object_get(&graph, "convergence_sites");
+        // sort sites by -mask_priority, stable enough for equal keys via original order
+        let mut order: Vec<usize> = Vec.new();
+        let mut i: usize = 0;
+        while i < kjson.array_len(&sites) { order.push(i); i += 1; }
+        let mut a: usize = 0;
+        while a < order.len() {
+            let mut b = a + 1;
+            while b < order.len() {
+                let pa = kjson.as_f64(&kjson.object_get(&kjson.array_get(&sites, order[a]), "mask_priority"));
+                let pb = kjson.as_f64(&kjson.object_get(&kjson.array_get(&sites, order[b]), "mask_priority"));
+                if pb > pa {
+                    let tmp = order[a]; order[a] = order[b]; order[b] = tmp;
+                }
+                b += 1;
+            }
+            a += 1;
+        }
+        let mut convergence = kjson.json_array();
+        i = 0;
+        while i < order.len() {
+            let site = kjson.array_get(&sites, order[i]);
+            let ids = kjson.object_get(&site, "node_ids");
+            let mut forms = String.new();
+            let mut fi: usize = 0;
+            let mut first = true;
+            while fi < kjson.array_len(&ids) {
+                let nid = kjson.as_str(&kjson.array_get(&ids, fi));
+                let mut ni: usize = 0;
+                while ni < kjson.array_len(&nodes) {
+                    let node = kjson.array_get(&nodes, ni);
+                    if str_eq(kjson.as_str(&kjson.object_get(&node, "id")).as_str(), nid.as_str()) {
+                        if !first { forms.push_str(" / "); }
+                        forms.push_str(kjson.as_str(&kjson.object_get(&node, "observed_form")).as_str());
+                        first = false;
+                    }
+                    ni += 1;
+                }
+                fi += 1;
+            }
+            let mut line = String.new();
+            line.push_str(kjson.as_str(&kjson.object_get(&site, "observable_effect")).as_str());
+            line.push_str(": ");
+            line.push_str(forms.as_str());
+            convergence = kjson.array_push(convergence, kjson.json_str(line.as_str()));
+            i += 1;
+        }
+        let mut diffs = kjson.json_array();
+        i = 0;
+        while i < kjson.array_len(&nodes) {
+            let node = kjson.array_get(&nodes, i);
+            let mut line = String.new();
+            line.push_str(kjson.as_str(&kjson.object_get(&node, "observed_form")).as_str());
+            line.push_str(": ");
+            line.push_str(kjson.as_str(&kjson.object_get(&node, "initial_state")).as_str());
+            line.push_str(" -> ");
+            line.push_str(kjson.as_str(&kjson.object_get(&node, "target_state")).as_str());
+            diffs = kjson.array_push(diffs, kjson.json_str(line.as_str()));
+            i += 1;
+        }
+        let mut light = kjson.json_array();
+        let mut material = kjson.json_array();
+        i = 0;
+        while i < kjson.array_len(&attributes) {
+            let x = kjson.as_str(&kjson.array_get(&attributes, i));
+            let low = kutil.to_lower_ascii(x.as_str());
+            let is_light = kutil.contains_str(low.as_str(), "light") || kutil.contains_str(low.as_str(), "shadow") || kutil.contains_str(low.as_str(), "glow") || kutil.contains_str(low.as_str(), "exposure") || kutil.contains_str(low.as_str(), "color");
+            if is_light { light = kjson.array_push(light, kjson.json_str(x.as_str())); }
+            else { material = kjson.array_push(material, kjson.json_str(x.as_str())); }
+            i += 1;
+        }
+        let mut prompt = String.new();
+        let mut parts = 0;
+        if kjson.array_len(&geometry) > 0 {
+            prompt.push_str("Geometry: "); prompt.push_str(join_semi(&geometry).as_str()); parts += 1;
+        }
+        if kjson.array_len(&light) > 0 {
+            if parts > 0 { prompt.push_str(". "); }
+            prompt.push_str("Light: "); prompt.push_str(join_semi(&light).as_str()); parts += 1;
+        }
+        if kjson.array_len(&material) > 0 {
+            if parts > 0 { prompt.push_str(". "); }
+            prompt.push_str("Material/state: "); prompt.push_str(join_semi(&material).as_str()); parts += 1;
+        }
+        if kjson.array_len(&convergence) > 0 {
+            if parts > 0 { prompt.push_str(". "); }
+            prompt.push_str("Convergence: "); prompt.push_str(join_semi(&convergence).as_str()); parts += 1;
+        }
+        let residue = kjson.object_get(&graph, "residue");
+        if kjson.array_len(&residue) > 0 {
+            if parts > 0 { prompt.push_str(". "); }
+            prompt.push_str("Residue: "); prompt.push_str(join_semi(&residue).as_str());
+        }
+        result = kjson.object_set(result, "status", kjson.json_str("TRANSLATED"));
+        result = kjson.object_set(result, "mode", kjson.json_str(mode.as_str()));
+        result = kjson.object_set(result, "graph_id", kjson.object_get(&graph, "graph_id"));
+        result = kjson.object_set(result, "audience_prompt", kjson.json_str(prompt.as_str()));
+        result = kjson.object_set(result, "geometry", geometry);
+        result = kjson.object_set(result, "light", light);
+        result = kjson.object_set(result, "material", material);
+        result = kjson.object_set(result, "state_differentials", diffs);
+        result = kjson.object_set(result, "convergence", convergence);
+        if kjson.object_has(&graph, "residue") {
+            result = kjson.object_set(result, "residue", residue);
+        } else {
+            result = kjson.object_set(result, "residue", kjson.json_array());
+        }
+        if str_eq(mode.as_str(), "diagnostic") {
+            result = kjson.object_set(result, "private_semantics", semantics);
+        } else {
+            result = kjson.object_set(result, "private_semantics", kjson.json_array());
+        }
+    }
+    let text = kyaml.dump_yaml(&result);
+    if output.len() > 0 {
+        let parent = kutil.parent_dir(output.as_str());
+        if parent.len() > 0 { kutil.mkdir_p(parent.as_str()); }
+        kutil.write_text(output.as_str(), text.as_str());
+    } else {
+        print_str(text.as_str());
+        println_str("");
+    }
+    let st = kjson.as_str(&kjson.object_get(&result, "status"));
+    if str_eq(st.as_str(), "TRANSLATED") { 0 } else { 1 }
+}

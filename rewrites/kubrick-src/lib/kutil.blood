@@ -1,0 +1,752 @@
+// Shared helpers for Kubrick Blood ports.
+
+bridge "C" libc {
+    fn malloc(size: usize) -> *mut u8;
+    fn free(ptr: *mut u8) -> ();
+    fn mkdir(path: *const u8, mode: u32) -> i32;
+    fn opendir(name: *const u8) -> *mut u8;
+    fn readdir(dir: *mut u8) -> *mut u8;
+    fn closedir(dir: *mut u8) -> i32;
+    fn popen(command: *const u8, mode: *const u8) -> *mut u8;
+    fn pclose(stream: *mut u8) -> i32;
+    fn fread(ptr: *mut u8, size: usize, nmemb: usize, stream: *mut u8) -> usize;
+    fn realpath(path: *const u8, resolved: *mut u8) -> *mut u8;
+    fn getcwd(buf: *mut u8, size: usize) -> *mut u8;
+    fn chdir(path: *const u8) -> i32;
+    fn access(path: *const u8, mode: i32) -> i32;
+    fn unlink(path: *const u8) -> i32;
+    fn fork() -> i32;
+    fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+    fn execvp(file: *const u8, argv: *mut *mut u8) -> i32;
+    fn _exit(code: i32) -> ();
+}
+
+pub fn cstr(s: &str) -> *mut u8 {
+    let bytes = s.as_bytes();
+    let n = bytes.len();
+    let ptr: *mut u8 = libc.malloc(n + 1);
+    let mut i: usize = 0;
+    while i < n {
+        @unsafe {
+            *((ptr as usize + i) as *mut u8) = bytes[i];
+        }
+        i += 1;
+    }
+    @unsafe {
+        *((ptr as usize + n) as *mut u8) = 0;
+    }
+    ptr
+}
+
+pub fn cstr_to_string(ptr: *const u8) -> String {
+    let mut out = String.new();
+    if (@unsafe { ptr as usize }) == 0 {
+        return out;
+    }
+    let mut i: usize = 0;
+    loop {
+        let b: u8 = @unsafe { *((ptr as usize + i) as *const u8) };
+        if b == 0 {
+            break;
+        }
+        out.push(b as char);
+        i += 1;
+        if i > 1000000 {
+            break;
+        }
+    }
+    out
+}
+
+pub fn str_from_string(s: &String) -> String {
+    let mut out = String.new();
+    out.push_str(s.as_str());
+    out
+}
+
+pub fn string_from_str(s: &str) -> String {
+    let mut out = String.new();
+    out.push_str(s);
+    out
+}
+
+pub fn read_text(path: &str) -> String {
+    let content: &str = file_read_to_string(path);
+    string_from_str(content)
+}
+
+pub fn write_text(path: &str, content: &str) -> bool {
+    file_write_string(path, content)
+}
+
+pub fn path_exists_str(path: &str) -> bool {
+    file_exists(path)
+}
+
+pub fn is_dir(path: &str) -> bool {
+    let p = cstr(path);
+    let pc: *const u8 = @unsafe { p as *const u8 };
+    let dir = libc.opendir(pc);
+    libc.free(p);
+    let u: usize = @unsafe { dir as usize };
+    if u == 0 {
+        return false;
+    }
+    libc.closedir(dir);
+    true
+}
+
+pub fn mkdir_p(path: &str) -> bool {
+    if path.len() == 0 {
+        return true;
+    }
+    if is_dir(path) {
+        return true;
+    }
+    let bytes = path.as_bytes();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if bytes[i] == 47 && i > 0 {
+            let mut prefix = String.new();
+            let mut j: usize = 0;
+            while j < i {
+                prefix.push(bytes[j] as char);
+                j += 1;
+            }
+            if !is_dir(prefix.as_str()) {
+                let p = cstr(prefix.as_str());
+                let pc: *const u8 = @unsafe { p as *const u8 };
+                libc.mkdir(pc, 493);
+                libc.free(p);
+            }
+        }
+        i += 1;
+    }
+    if !is_dir(path) {
+        let p = cstr(path);
+        let pc: *const u8 = @unsafe { p as *const u8 };
+        libc.mkdir(pc, 493);
+        libc.free(p);
+    }
+    is_dir(path)
+}
+
+pub fn parent_dir(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut last: i64 = 0 - 1;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if bytes[i] == 47 {
+            last = i as i64;
+        }
+        i += 1;
+    }
+    let mut out = String.new();
+    if last <= 0 {
+        if last == 0 {
+            out.push_str("/");
+        }
+        return out;
+    }
+    let mut j: usize = 0;
+    while j < last as usize {
+        out.push(bytes[j] as char);
+        j += 1;
+    }
+    out
+}
+
+pub fn basename_of(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut last: i64 = 0 - 1;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if bytes[i] == 47 {
+            last = i as i64;
+        }
+        i += 1;
+    }
+    let mut out = String.new();
+    let start = (last + 1) as usize;
+    let mut j = start;
+    while j < bytes.len() {
+        out.push(bytes[j] as char);
+        j += 1;
+    }
+    out
+}
+
+pub fn stem_of(path: &str) -> String {
+    let base = basename_of(path);
+    let bytes = base.as_bytes();
+    let mut last: i64 = 0 - 1;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if bytes[i] == 46 {
+            last = i as i64;
+        }
+        i += 1;
+    }
+    if last <= 0 {
+        return base;
+    }
+    let mut out = String.new();
+    let mut j: usize = 0;
+    while j < last as usize {
+        out.push(bytes[j] as char);
+        j += 1;
+    }
+    out
+}
+
+pub fn suffix_of(path: &str) -> String {
+    let base = basename_of(path);
+    let bytes = base.as_bytes();
+    let mut last: i64 = 0 - 1;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if bytes[i] == 46 {
+            last = i as i64;
+        }
+        i += 1;
+    }
+    let mut out = String.new();
+    if last < 0 {
+        return out;
+    }
+    let mut j = last as usize;
+    while j < bytes.len() {
+        out.push(bytes[j] as char);
+        j += 1;
+    }
+    out
+}
+
+pub fn join_path(a: &str, b: &str) -> String {
+    let mut out = String.new();
+    out.push_str(a);
+    if a.len() > 0 {
+        let bytes = a.as_bytes();
+        if bytes[a.len() - 1] != 47 {
+            out.push(47 as char);
+        }
+    }
+    out.push_str(b);
+    out
+}
+
+pub fn listdir(path: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec.new();
+    let p = cstr(path);
+    let pc: *const u8 = @unsafe { p as *const u8 };
+    let dir = libc.opendir(pc);
+    libc.free(p);
+    let u: usize = @unsafe { dir as usize };
+    if u == 0 {
+        return names;
+    }
+    loop {
+        let ent = libc.readdir(dir);
+        let eu: usize = @unsafe { ent as usize };
+        if eu == 0 {
+            break;
+        }
+        let mut name = String.new();
+        let mut i: usize = 0;
+        loop {
+            let b: u8 = @unsafe { *((ent as usize + 19 + i) as *const u8) };
+            if b == 0 {
+                break;
+            }
+            name.push(b as char);
+            i += 1;
+            if i > 255 {
+                break;
+            }
+        }
+        if !(str_eq(name.as_str(), ".") || str_eq(name.as_str(), "..")) {
+            names.push(name);
+        }
+    }
+    libc.closedir(dir);
+    names
+}
+
+pub fn sort_strings(names: &mut Vec<String>) {
+    let n = names.len();
+    let mut i: usize = 0;
+    while i < n {
+        let mut j: usize = i + 1;
+        while j < n {
+            if str_less(names[j].as_str(), names[i].as_str()) {
+                let tmp = string_from_str(names[i].as_str());
+                names[i] = string_from_str(names[j].as_str());
+                names[j] = tmp;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+}
+
+pub fn str_less(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() };
+    let mut i: usize = 0;
+    while i < n {
+        if ab[i] < bb[i] {
+            return true;
+        }
+        if ab[i] > bb[i] {
+            return false;
+        }
+        i += 1;
+    }
+    ab.len() < bb.len()
+}
+
+pub fn str_eq_owned(a: &String, b: &str) -> bool {
+    str_eq(a.as_str(), b)
+}
+
+pub fn contains_str(hay: &str, needle: &str) -> bool {
+    index_of_str(hay, needle) >= 0
+}
+
+pub fn index_of_str(hay: &str, needle: &str) -> i64 {
+    let hb = hay.as_bytes();
+    let nb = needle.as_bytes();
+    if nb.len() == 0 {
+        return 0;
+    }
+    if nb.len() > hb.len() {
+        return 0 - 1;
+    }
+    let mut i: usize = 0;
+    while i + nb.len() <= hb.len() {
+        let mut ok = true;
+        let mut j: usize = 0;
+        while j < nb.len() {
+            if hb[i + j] != nb[j] {
+                ok = false;
+                break;
+            }
+            j += 1;
+        }
+        if ok {
+            return i as i64;
+        }
+        i += 1;
+    }
+    0 - 1
+}
+
+pub fn starts_with_str(s: &str, prefix: &str) -> bool {
+    let sb = s.as_bytes();
+    let pb = prefix.as_bytes();
+    if pb.len() > sb.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < pb.len() {
+        if sb[i] != pb[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn ends_with_str(s: &str, suffix: &str) -> bool {
+    let sb = s.as_bytes();
+    let pb = suffix.as_bytes();
+    if pb.len() > sb.len() {
+        return false;
+    }
+    let off = sb.len() - pb.len();
+    let mut i: usize = 0;
+    while i < pb.len() {
+        if sb[off + i] != pb[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn push_utf8_byte_run(out: &mut String, bytes: &[u8], start: usize, end: usize) {
+    let stop = if end > bytes.len() { bytes.len() } else { end };
+    let mut i = start;
+    while i < stop {
+        let b = bytes[i];
+        if b < 128 {
+            out.push(b as char);
+            i += 1;
+        } else {
+            let mut cp: i32 = 0;
+            let mut extra: i32 = 0;
+            if b >= 240 {
+                cp = (b & 7) as i32;
+                extra = 3;
+            } else if b >= 224 {
+                cp = (b & 15) as i32;
+                extra = 2;
+            } else if b >= 192 {
+                cp = (b & 31) as i32;
+                extra = 1;
+            } else {
+                out.push(b as char);
+                i += 1;
+                continue;
+            }
+            let mut k: i32 = 0;
+            while k < extra && i + 1 < stop {
+                i += 1;
+                cp = (cp * 64) + (bytes[i] & 63) as i32;
+                k += 1;
+            }
+            out.push(cp as char);
+            i += 1;
+        }
+    }
+}
+
+pub fn slice_str(s: &str, start: usize, end: usize) -> String {
+    let bytes = s.as_bytes();
+    let mut out = String.new();
+    push_utf8_byte_run(&mut out, bytes, start, end);
+    out
+}
+
+pub fn to_lower_ascii(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = String.new();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b >= 65 && b <= 90 {
+            out.push((b + 32) as char);
+        } else {
+            out.push(b as char);
+        }
+        i += 1;
+    }
+    out
+}
+
+pub fn trim_ascii(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut start: usize = 0;
+    let mut end: usize = bytes.len();
+    while start < end && (bytes[start] == 32 || bytes[start] == 9 || bytes[start] == 10 || bytes[start] == 13) {
+        start += 1;
+    }
+    while end > start && (bytes[end - 1] == 32 || bytes[end - 1] == 9 || bytes[end - 1] == 10 || bytes[end - 1] == 13) {
+        end -= 1;
+    }
+    slice_str(s, start, end)
+}
+
+pub fn replace_all(s: &str, from: &str, to: &str) -> String {
+    let mut out = String.new();
+    if from.len() == 0 {
+        out.push_str(s);
+        return out;
+    }
+    let mut i: usize = 0;
+    let hb = s.as_bytes();
+    while i < hb.len() {
+        let rest = slice_str(s, i, hb.len());
+        if starts_with_str(rest.as_str(), from) {
+            out.push_str(to);
+            i += from.len();
+        } else {
+            out.push(hb[i] as char);
+            i += 1;
+        }
+    }
+    out
+}
+
+pub fn split_lines_str(s: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec.new();
+    let bytes = s.as_bytes();
+    let mut start: usize = 0;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if bytes[i] == 10 {
+            lines.push(slice_str(s, start, i));
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if start < bytes.len() || (bytes.len() > 0 && bytes[bytes.len() - 1] != 10) {
+        if start <= bytes.len() {
+            if start < bytes.len() || lines.len() == 0 {
+                lines.push(slice_str(s, start, bytes.len()));
+            }
+        }
+    }
+    lines
+}
+
+pub fn cwd() -> String {
+    let buf: *mut u8 = libc.malloc(4096);
+    let got = libc.getcwd(buf, 4096);
+    let out = cstr_to_string(@unsafe { got as *const u8 });
+    libc.free(buf);
+    out
+}
+
+pub fn realpath_of(path: &str) -> String {
+    let p = cstr(path);
+    let pc: *const u8 = @unsafe { p as *const u8 };
+    let resolved = libc.realpath(pc, @unsafe { 0 as *mut u8 });
+    libc.free(p);
+    let u: usize = @unsafe { resolved as usize };
+    if u == 0 {
+        return string_from_str(path);
+    }
+    let out = cstr_to_string(@unsafe { resolved as *const u8 });
+    libc.free(resolved);
+    out
+}
+
+pub fn find_skill_root() -> String {
+    let envr: &str = env_get("KUBRICK_REWRITE_ROOT");
+    if envr.len() > 0 {
+        return string_from_str(envr);
+    }
+    let mut cur = cwd();
+    loop {
+        let skill = join_path(cur.as_str(), "SKILL.md");
+        let src = join_path(cur.as_str(), "src/kubrick");
+        if file_exists(skill.as_str()) && is_dir(src.as_str()) {
+            return cur;
+        }
+        let parent = parent_dir(cur.as_str());
+        if parent.len() == 0 || str_eq(parent.as_str(), cur.as_str()) {
+            break;
+        }
+        cur = parent;
+    }
+    cwd()
+}
+
+pub fn arg_flag(name: &str) -> bool {
+    let n = args_count();
+    let mut i = 1;
+    while i < n {
+        if str_eq(args_get(i), name) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn arg_option(name: &str) -> String {
+    let n = args_count();
+    let mut i = 1;
+    while i < n {
+        let a = args_get(i);
+        if str_eq(a, name) {
+            if i + 1 < n {
+                return string_from_str(args_get(i + 1));
+            }
+            return String.new();
+        }
+        let prefix = {
+            let mut p = String.new();
+            p.push_str(name);
+            p.push_str("=");
+            p
+        };
+        if starts_with_str(a, prefix.as_str()) {
+            return slice_str(a, prefix.len(), a.len());
+        }
+        i += 1;
+    }
+    String.new()
+}
+
+pub fn arg_option_all(name: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec.new();
+    let n = args_count();
+    let mut i = 1;
+    while i < n {
+        if str_eq(args_get(i), name) {
+            if i + 1 < n {
+                out.push(string_from_str(args_get(i + 1)));
+                i += 1;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+pub fn has_required(name: &str) -> bool {
+    arg_option(name).len() > 0 || arg_flag(name)
+}
+
+pub fn capture_command(cmd: &str) -> String {
+    let c = cstr(cmd);
+    let m = cstr("r");
+    let cc: *const u8 = @unsafe { c as *const u8 };
+    let mc: *const u8 = @unsafe { m as *const u8 };
+    let fp = libc.popen(cc, mc);
+    libc.free(c);
+    libc.free(m);
+    let mut out = String.new();
+    let fu: usize = @unsafe { fp as usize };
+    if fu == 0 {
+        return out;
+    }
+    let buf: *mut u8 = libc.malloc(4096);
+    loop {
+        let n = libc.fread(buf, 1, 4095, fp);
+        if n == 0 {
+            break;
+        }
+        let mut chunk: Vec<u8> = Vec.new();
+        let mut i: usize = 0;
+        while i < n {
+            let b: u8 = @unsafe { *((buf as usize + i) as *const u8) };
+            chunk.push(b);
+            i += 1;
+        }
+        // Preserve UTF-8 across fread chunks by decoding the chunk as a unit when complete.
+        // Incomplete trailing sequences are rare for command output; decode what we can.
+        let mut tmp = String.new();
+        let mut j: usize = 0;
+        while j < chunk.len() {
+            let b = chunk[j];
+            if b < 128 {
+                tmp.push(b as char);
+                j += 1;
+            } else {
+                let mut cp: i32 = 0;
+                let mut extra: i32 = 0;
+                if b >= 240 { cp = (b & 7) as i32; extra = 3; }
+                else if b >= 224 { cp = (b & 15) as i32; extra = 2; }
+                else { cp = (b & 31) as i32; extra = 1; }
+                let mut k: i32 = 0;
+                while k < extra && j + 1 < chunk.len() {
+                    j += 1;
+                    cp = (cp * 64) + (chunk[j] & 63) as i32;
+                    k += 1;
+                }
+                tmp.push(cp as char);
+                j += 1;
+            }
+        }
+        out.push_str(tmp.as_str());
+    }
+    libc.free(buf);
+    libc.pclose(fp);
+    out
+}
+
+pub fn run_command(cmd: &str) -> i32 {
+    let c = cstr(cmd);
+    let m = cstr("r");
+    let cc: *const u8 = @unsafe { c as *const u8 };
+    let mc: *const u8 = @unsafe { m as *const u8 };
+    let fp = libc.popen(cc, mc);
+    libc.free(c);
+    libc.free(m);
+    let fu: usize = @unsafe { fp as usize };
+    if fu == 0 {
+        return 127;
+    }
+    let buf: *mut u8 = libc.malloc(4096);
+    loop {
+        let n = libc.fread(buf, 1, 4095, fp);
+        if n == 0 {
+            break;
+        }
+    }
+    libc.free(buf);
+    let status = libc.pclose(fp);
+    (status / 256) % 256
+}
+
+pub fn i64_to_string(n: i64) -> String {
+    let mut out = String.new();
+    if n == 0 {
+        out.push(48 as char);
+        return out;
+    }
+    let mut neg = false;
+    let mut v = n;
+    if v < 0 {
+        neg = true;
+        v = 0 - v;
+    }
+    let mut digits: Vec<u8> = Vec.new();
+    while v > 0 {
+        digits.push((v % 10) as u8);
+        v = v / 10;
+    }
+    if neg {
+        out.push(45 as char);
+    }
+    let mut i = digits.len();
+    while i > 0 {
+        i -= 1;
+        out.push((digits[i] + 48) as char);
+    }
+    out
+}
+
+pub fn parse_i64(s: &str) -> i64 {
+    let bytes = s.as_bytes();
+    let mut i: usize = 0;
+    let mut neg = false;
+    if bytes.len() > 0 && bytes[0] == 45 {
+        neg = true;
+        i = 1;
+    }
+    let mut v: i64 = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b < 48 || b > 57 {
+            break;
+        }
+        v = v * 10 + (b - 48) as i64;
+        i += 1;
+    }
+    if neg { 0 - v } else { v }
+}
+
+pub fn parse_f64(s: &str) -> f64 {
+    let bytes = s.as_bytes();
+    let mut i: usize = 0;
+    let mut neg = false;
+    if bytes.len() > 0 && bytes[0] == 45 {
+        neg = true;
+        i = 1;
+    }
+    let mut v: f64 = 0.0;
+    while i < bytes.len() && bytes[i] >= 48 && bytes[i] <= 57 {
+        v = v * 10.0 + (bytes[i] - 48) as f64;
+        i += 1;
+    }
+    if i < bytes.len() && bytes[i] == 46 {
+        i += 1;
+        let mut place: f64 = 0.1;
+        while i < bytes.len() && bytes[i] >= 48 && bytes[i] <= 57 {
+            v = v + (bytes[i] - 48) as f64 * place;
+            place = place * 0.1;
+            i += 1;
+        }
+    }
+    if neg { 0.0 - v } else { v }
+}
+
+pub fn f64_eq(a: f64, b: f64) -> bool {
+    let d = a - b;
+    d < 0.0000001 && d > (0.0 - 0.0000001)
+}

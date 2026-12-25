@@ -1,0 +1,261 @@
+mod kutil;
+mod kjson;
+mod kyaml;
+
+fn as_text(v: &kjson.Json) -> String {
+    if kjson.is_str(v) {
+        return kjson.as_str(v);
+    }
+    if kjson.is_null(v) {
+        return kutil.string_from_str("None");
+    }
+    kjson.as_str(v)
+}
+
+fn strip_lower(s: &str) -> String {
+    let t = kutil.trim_ascii(s);
+    kutil.to_lower_ascii(t.as_str())
+}
+
+fn violation(gate: &str, code: &str, evidence: kjson.Json, repair: &str) -> kjson.Json {
+    let mut v = kjson.json_object();
+    v = kjson.object_set(v, "gate", kjson.json_str(gate));
+    v = kjson.object_set(v, "code", kjson.json_str(code));
+    v = kjson.object_set(v, "evidence", evidence);
+    v = kjson.object_set(v, "repair", kjson.json_str(repair));
+    v
+}
+
+fn load_input(path: &str) -> kjson.Json {
+    kyaml.load_mapping_file(path)
+}
+
+fn audit(packet: &kjson.Json) -> kjson.Json {
+    let mut violations = kjson.json_array();
+    let motifs = kjson.object_get(packet, "motifs");
+    let channels = kjson.object_get(packet, "channels");
+    let sites = kjson.object_get(packet, "convergence_sites");
+    let cultural = kjson.object_get(packet, "cultural_sources");
+    let actions = kjson.object_get(packet, "causal_actions");
+    let claims = kjson.object_get(packet, "interpretation_claims");
+
+    if kjson.array_len(&actions) == 0 {
+        let mut ev = kjson.json_array();
+        violations = kjson.array_push(violations, violation("U", "NO_CAUSAL_ACTION", ev, "Add at least one observable action whose consequence changes later behavior."));
+    }
+
+    let mut mi: usize = 0;
+    while mi < kjson.array_len(&motifs) {
+        let motif = kjson.array_get(&motifs, mi);
+        let df = strip_lower(as_text(&kjson.object_get(&motif, "dramatic_function")).as_str());
+        // Python: not str(...).strip()
+        let df_raw = kutil.trim_ascii(as_text(&kjson.object_get(&motif, "dramatic_function")).as_str());
+        if df_raw.len() == 0 {
+            let mut ev = kjson.json_array();
+            ev = kjson.array_push(ev, kjson.object_get(&motif, "motif_id"));
+            violations = kjson.array_push(violations, violation("U", "MOTIF_WITHOUT_DRAMATIC_FUNCTION", ev, "Assign a causal dramatic function or remove the motif."));
+        }
+        let recurrences = kjson.object_get(&motif, "recurrences");
+        let mut ri: usize = 1;
+        while ri < kjson.array_len(&recurrences) {
+            let recurrence = kjson.array_get(&recurrences, ri);
+            let mutation = strip_lower(as_text(&kjson.object_get(&recurrence, "mutation")).as_str());
+            if mutation.len() == 0 || str_eq(mutation.as_str(), "none") || str_eq(mutation.as_str(), "unchanged") || str_eq(mutation.as_str(), "same") {
+                let mut ev = kjson.json_array();
+                ev = kjson.array_push(ev, kjson.object_get(&motif, "motif_id"));
+                ev = kjson.array_push(ev, kjson.json_int((ri + 1) as i64));
+                violations = kjson.array_push(violations, violation("Q", "RECURRENCE_WITHOUT_MUTATION", ev, "Mutate ownership, scale, rhythm, state, function, or consequence."));
+            }
+            ri += 1;
+        }
+        mi += 1;
+    }
+
+    // nonempty channels
+    let keys = kjson.object_keys(&channels);
+    let mut nonempty_names: Vec<String> = Vec.new();
+    let mut nonempty_vals: Vec<kjson.Json> = Vec.new();
+    let mut ki: usize = 0;
+    while ki < keys.len() {
+        let vals = kjson.object_get(&channels, keys[ki].as_str());
+        if kjson.array_len(&vals) > 0 {
+            nonempty_names.push(kutil.string_from_str(keys[ki].as_str()));
+            // norm set as sorted unique lower strings
+            let mut norms: Vec<String> = Vec.new();
+            let mut vi: usize = 0;
+            while vi < kjson.array_len(&vals) {
+                let s = strip_lower(as_text(&kjson.array_get(&vals, vi)).as_str());
+                if s.len() > 0 {
+                    let mut seen = false;
+                    let mut n: usize = 0;
+                    while n < norms.len() {
+                        if str_eq(norms[n].as_str(), s.as_str()) { seen = true; }
+                        n += 1;
+                    }
+                    if !seen { norms.push(s); }
+                }
+                vi += 1;
+            }
+            kutil.sort_strings(&mut norms);
+            let mut arr = kjson.json_array();
+            let mut ni: usize = 0;
+            while ni < norms.len() {
+                arr = kjson.array_push(arr, kjson.json_str(norms[ni].as_str()));
+                ni += 1;
+            }
+            nonempty_vals.push(arr);
+        }
+        ki += 1;
+    }
+    kutil.sort_strings(&mut nonempty_names);
+    // rebuild nonempty_vals in sorted name order
+    let mut ordered_vals: Vec<kjson.Json> = Vec.new();
+    ki = 0;
+    while ki < nonempty_names.len() {
+        // find original
+        let mut found = kjson.json_array();
+        let keys2 = kjson.object_keys(&channels);
+        let mut k2: usize = 0;
+        // recompute for this name
+        let vals = kjson.object_get(&channels, nonempty_names[ki].as_str());
+        let mut norms: Vec<String> = Vec.new();
+        let mut vi: usize = 0;
+        while vi < kjson.array_len(&vals) {
+            let s = strip_lower(as_text(&kjson.array_get(&vals, vi)).as_str());
+            if s.len() > 0 {
+                let mut seen = false;
+                let mut n: usize = 0;
+                while n < norms.len() {
+                    if str_eq(norms[n].as_str(), s.as_str()) { seen = true; }
+                    n += 1;
+                }
+                if !seen { norms.push(s); }
+            }
+            vi += 1;
+        }
+        kutil.sort_strings(&mut norms);
+        let mut arr = kjson.json_array();
+        let mut n: usize = 0;
+        while n < norms.len() {
+            arr = kjson.array_push(arr, kjson.json_str(norms[n].as_str()));
+            n += 1;
+        }
+        ordered_vals.push(arr);
+        ki += 1;
+    }
+
+    let mut i: usize = 0;
+    while i < nonempty_names.len() {
+        let mut j = i + 1;
+        while j < nonempty_names.len() {
+            let mut shared: Vec<String> = Vec.new();
+            let left = &ordered_vals[i];
+            let right = &ordered_vals[j];
+            let mut a: usize = 0;
+            while a < kjson.array_len(left) {
+                let lv = kjson.as_str(&kjson.array_get(left, a));
+                let mut b: usize = 0;
+                while b < kjson.array_len(right) {
+                    if str_eq(lv.as_str(), kjson.as_str(&kjson.array_get(right, b)).as_str()) {
+                        shared.push(lv);
+                    }
+                    b += 1;
+                }
+                a += 1;
+            }
+            if shared.len() > 0 {
+                kutil.sort_strings(&mut shared);
+                let mut ev = kjson.json_array();
+                ev = kjson.array_push(ev, kjson.json_str(nonempty_names[i].as_str()));
+                ev = kjson.array_push(ev, kjson.json_str(nonempty_names[j].as_str()));
+                let mut sh = kjson.json_array();
+                let mut s: usize = 0;
+                while s < shared.len() {
+                    sh = kjson.array_push(sh, kjson.json_str(shared[s].as_str()));
+                    s += 1;
+                }
+                ev = kjson.array_push(ev, sh);
+                violations = kjson.array_push(violations, violation("O", "CHANNEL_REDUNDANCY", ev, "Move one channel into counterpoint, mutation, or silence."));
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+
+    if kjson.array_len(&sites) > 2 {
+        let mut ev = kjson.json_array();
+        ev = kjson.array_push(ev, kjson.json_int(kjson.array_len(&sites) as i64));
+        violations = kjson.array_push(violations, violation("U", "CONVERGENCE_OVERLOAD", ev, "Reduce to one primary convergence site and at most one distinct secondary site."));
+    }
+    let mut si: usize = 0;
+    while si < kjson.array_len(&sites) {
+        let site = kjson.array_get(&sites, si);
+        let funcs = kjson.object_get(&site, "functions");
+        if kjson.array_len(&funcs) < 2 {
+            let mut ev = kjson.json_array();
+            ev = kjson.array_push(ev, kjson.object_get(&site, "site_id"));
+            violations = kjson.array_push(violations, violation("O", "WEAK_CONVERGENCE", ev, "Require at least two independently legible functions at the site."));
+        }
+        si += 1;
+    }
+
+    let mut ci: usize = 0;
+    while ci < kjson.array_len(&cultural) {
+        let source = kjson.array_get(&cultural, ci);
+        let boundary = kutil.trim_ascii(as_text(&kjson.object_get(&source, "boundary")).as_str());
+        if boundary.len() == 0 {
+            let mut ev = kjson.json_array();
+            ev = kjson.array_push(ev, kjson.object_get(&source, "source"));
+            violations = kjson.array_push(violations, violation("S", "CULTURAL_SOURCE_WITHOUT_BOUNDARY", ev, "Record what may transfer and what surface or equivalence is prohibited."));
+        }
+        ci += 1;
+    }
+
+    let mut cli: usize = 0;
+    while cli < kjson.array_len(&claims) {
+        let claim = kjson.array_get(&claims, cli);
+        let lowered = kutil.to_lower_ascii(as_text(&claim).as_str());
+        if kutil.contains_str(lowered.as_str(), "true meaning") || kutil.contains_str(lowered.as_str(), "correct interpretation") || kutil.contains_str(lowered.as_str(), "definitely symbolizes") || kutil.contains_str(lowered.as_str(), "proves that") {
+            let mut ev = kjson.json_array();
+            ev = kjson.array_push(ev, claim);
+            violations = kjson.array_push(violations, violation("W", "PREMATURE_CLOSURE", ev, "Rewrite as observable evidence and preserve interpretive openness."));
+        }
+        cli += 1;
+    }
+
+    let mut result = kjson.json_object();
+    result = kjson.object_set(result, "audit_version", kjson.json_str("1.0.0"));
+    if kjson.array_len(&violations) == 0 {
+        result = kjson.object_set(result, "status", kjson.json_str("PASS"));
+    } else {
+        result = kjson.object_set(result, "status", kjson.json_str("FAIL"));
+    }
+    result = kjson.object_set(result, "violation_count", kjson.json_int(kjson.array_len(&violations) as i64));
+    result = kjson.object_set(result, "violations", violations);
+    let mut dims = kjson.json_object();
+    dims = kjson.object_set(dims, "causal_actions", kjson.json_int(kjson.array_len(&actions) as i64));
+    dims = kjson.object_set(dims, "motifs", kjson.json_int(kjson.array_len(&motifs) as i64));
+    dims = kjson.object_set(dims, "active_channels", kjson.json_int(nonempty_names.len() as i64));
+    dims = kjson.object_set(dims, "convergence_sites", kjson.json_int(kjson.array_len(&sites) as i64));
+    dims = kjson.object_set(dims, "cultural_sources", kjson.json_int(kjson.array_len(&cultural) as i64));
+    result = kjson.object_set(result, "dimensions", dims);
+    result
+}
+
+fn main() -> i32 {
+    let input = kutil.arg_option("--input");
+    let output = kutil.arg_option("--output");
+    let packet = load_input(input.as_str());
+    let result = audit(&packet);
+    let rendered = kjson.dumps_indent2(&result);
+    if output.len() > 0 {
+        let parent = kutil.parent_dir(output.as_str());
+        if parent.len() > 0 {
+            kutil.mkdir_p(parent.as_str());
+        }
+        kutil.write_text(output.as_str(), rendered.as_str());
+    }
+    println_str(rendered.as_str());
+    let status = kjson.as_str(&kjson.object_get(&result, "status"));
+    if str_eq(status.as_str(), "PASS") { 0 } else { 1 }
+}

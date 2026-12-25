@@ -1,0 +1,426 @@
+mod kutil;
+mod kjson;
+mod kyaml;
+mod kpath;
+
+fn known_frame_key(key: &str) -> bool {
+    let keys = [
+        "join","opens_with","prop_states","characters","wardrobe","apply_techniques","action","reference_images","cast","start_frame","counts","shot_id","screen_side","axis_change","light_states","object_states","keep","camera","cut","framing","end_framing","continuity","location_ref",
+        "frame_id","ordinal","node_states","motif_ownership","material_states","residue","residue_add","convergence_sites","required_mutations","prohibited_resets","allow_resets","duration_seconds","durationSeconds","duration","title","scene","sound","audio_sound","speech_lines","dialogue","lines","speech","negative_constraints","prompt","state_constraints","continuity_from_previous","provider_parameters","qualityPreset","quality_preset","aspect_ratio","aspectRatio","board_measurements","board_evidence","ask","video_prompt","videoPrompt"
+    ];
+    let mut i: usize = 0;
+    while i < 59 {
+        if str_eq(keys[i], key) { return true; }
+        i += 1;
+    }
+    false
+}
+
+fn camera_key(key: &str) -> bool {
+    str_eq(key, "size") || str_eq(key, "angle") || str_eq(key, "lens_mm") || str_eq(key, "move") || str_eq(key, "focus")
+}
+
+fn frame_id_of(frame: &kjson.Json, index: i64) -> String {
+    let rawv = kjson.object_get(frame, "frame_id");
+    if kjson.is_str(&rawv) {
+        let t = kutil.trim_ascii(kjson.as_str(&rawv).as_str());
+        if t.len() > 0 { return t; }
+    }
+    let mut out = kutil.string_from_str("frame-");
+    if index < 10 { out.push(48 as char); out.push(48 as char); }
+    else if index < 100 { out.push(48 as char); }
+    out.push_str(kutil.i64_to_string(index).as_str());
+    out
+}
+
+fn frame_field(frame: &kjson.Json, key: &str) -> kjson.Json {
+    if kjson.object_has(frame, key) {
+        let v = kjson.object_get(frame, key);
+        if !kjson.is_null(&v) { return v; }
+    }
+    let params = kjson.object_get(frame, "provider_parameters");
+    if kjson.is_object(&params) && kjson.object_has(&params, key) {
+        let v = kjson.object_get(&params, key);
+        if !kjson.is_null(&v) { return v; }
+    }
+    kjson.json_null()
+}
+
+fn warning_line(code: &str, message: &str) -> String {
+    let mut o = kutil.string_from_str(code);
+    o.push_str(": ");
+    o.push_str(message);
+    o
+}
+
+fn norm_term(text: &str) -> String {
+    let mut s = kutil.to_lower_ascii(text);
+    s = kutil.replace_all(s.as_str(), "_", " ");
+    s = kutil.replace_all(s.as_str(), "-", " ");
+    s = kutil.replace_all(s.as_str(), "'", "");
+    let b = s.as_bytes();
+    let mut out = String.new();
+    let mut i: usize = 0;
+    let mut sp = false;
+    while i < b.len() {
+        if b[i] == 32 || b[i] == 9 {
+            sp = true;
+        } else {
+            if sp && out.len() > 0 { out.push(32 as char); }
+            sp = false;
+            out.push(b[i] as char);
+        }
+        i += 1;
+    }
+    out
+}
+
+fn has_negation(norm: &str) -> bool {
+    let padded = {
+        let mut p = kutil.string_from_str(" ");
+        p.push_str(norm);
+        p.push(32 as char);
+        p
+    };
+    kutil.contains_str(padded.as_str(), " no ") || kutil.contains_str(padded.as_str(), " not ") || kutil.contains_str(padded.as_str(), " non ") || kutil.contains_str(padded.as_str(), " never ") || kutil.contains_str(padded.as_str(), " without ") || kutil.contains_str(padded.as_str(), " avoid ") || kutil.contains_str(padded.as_str(), " dont ")
+}
+
+fn load_entries() -> kjson.Json {
+    let root = kutil.find_skill_root();
+    let path = kutil.join_path(root.as_str(), "assets/grammar/film_grammar.yaml");
+    let doc = kyaml.load_mapping_file(path.as_str());
+    let entries = kjson.object_get(&doc, "entries");
+    if kjson.is_array(&entries) { entries } else { kjson.json_array() }
+}
+
+fn alias_names(entry: &kjson.Json) -> kjson.Json {
+    let mut names = kjson.json_array();
+    names = kjson.array_push(names, kjson.json_str(kpath.py_str(&kjson.object_get(entry, "id")).as_str()));
+    let aliases = kjson.object_get(entry, "aliases");
+    if kjson.is_array(&aliases) {
+        let mut i: usize = 0;
+        while i < kjson.array_len(&aliases) {
+            names = kjson.array_push(names, kjson.array_get(&aliases, i));
+            i += 1;
+        }
+    }
+    names
+}
+
+fn match_term(text: &str, category: &str, entries: &kjson.Json, field: &str) -> kjson.Json {
+    let norm = norm_term(text);
+    if has_negation(norm.as_str()) {
+        return kjson.json_null();
+    }
+    let mut best = kjson.json_null();
+    let mut best_len: usize = 0;
+    let n = kjson.array_len(entries);
+    let mut i: usize = 0;
+    while i < n {
+        let entry = kjson.array_get(entries, i);
+        let cat = kpath.py_str(&kjson.object_get(&entry, "category"));
+        if str_eq(cat.as_str(), category) {
+            let names = alias_names(&entry);
+            let mut j: usize = 0;
+            while j < kjson.array_len(&names) {
+                let alias = norm_term(kpath.py_str(&kjson.array_get(&names, j)).as_str());
+                if alias.len() > 0 {
+                    let id = kpath.py_str(&kjson.object_get(&entry, "id"));
+                    let mut id_ok = true;
+                    if str_eq(field, "focus") && !kutil.contains_str(id.as_str(), "focus") {
+                        id_ok = false;
+                    }
+                    if id_ok {
+                        if str_eq(alias.as_str(), norm.as_str()) {
+                            return entry;
+                        }
+                        let mut padded = kutil.string_from_str(" ");
+                        padded.push_str(norm.as_str());
+                        padded.push(32 as char);
+                        let mut needle = kutil.string_from_str(" ");
+                        needle.push_str(alias.as_str());
+                        needle.push(32 as char);
+                        if alias.len() > best_len && kutil.contains_str(padded.as_str(), needle.as_str()) {
+                            best = kjson.clone_json(&entry);
+                            best_len = alias.len();
+                        }
+                    }
+                }
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    best
+}
+
+fn split_parts(value: &kjson.Json) -> kjson.Json {
+    let mut parts = kjson.json_array();
+    if kjson.is_str(value) {
+        let text = kutil.trim_ascii(kjson.as_str(value).as_str());
+        if text.len() == 0 { return parts; }
+        // split on comma, semicolon, plus, or " and "
+        let b = text.as_bytes();
+        let mut start: usize = 0;
+        let mut i: usize = 0;
+        while i < b.len() {
+            let mut sep = 0;
+            if b[i] == 44 || b[i] == 59 || b[i] == 43 { sep = 1; }
+            if i + 4 < b.len() && b[i] == 32 && b[i+1] == 97 && b[i+2] == 110 && b[i+3] == 100 && b[i+4] == 32 { sep = 5; }
+            if sep > 0 {
+                let piece = kutil.trim_ascii(kutil.slice_str(text.as_str(), start, i).as_str());
+                if piece.len() > 0 { parts = kjson.array_push(parts, kjson.json_str(piece.as_str())); }
+                i += sep as usize;
+                start = i;
+                continue;
+            }
+            i += 1;
+        }
+        let piece = kutil.trim_ascii(kutil.slice_str(text.as_str(), start, text.len()).as_str());
+        if piece.len() > 0 { parts = kjson.array_push(parts, kjson.json_str(piece.as_str())); }
+        return parts;
+    }
+    if kjson.is_array(value) {
+        let mut i: usize = 0;
+        while i < kjson.array_len(value) {
+            let item = kjson.array_get(value, i);
+            if !kjson.is_str(&item) { return kjson.json_null(); }
+            let t = kutil.trim_ascii(kjson.as_str(&item).as_str());
+            if t.len() > 0 { parts = kjson.array_push(parts, kjson.json_str(t.as_str())); }
+            i += 1;
+        }
+        return parts;
+    }
+    kjson.json_null()
+}
+
+fn term_warning(shot: &str, field: &str, value: &kjson.Json) -> String {
+    let norm = norm_term(kpath.py_str(value).as_str());
+    let mut msg = kutil.string_from_str("unknown ");
+    if has_negation(norm.as_str()) { msg.push_str("negated "); }
+    msg.push_str(field);
+    msg.push_str(" term ");
+    msg.push_str(kpath.py_repr(&kjson.json_str(kutil.trim_ascii(kpath.py_str(value).as_str()).as_str())).as_str());
+    warning_line("UNKNOWN_GRAMMAR_TERM", msg.as_str())
+}
+
+fn lens_number(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_null(v) { return kjson.json_null(); }
+    if kjson.is_str(v) || kjson.is_object(v) || kjson.is_array(v) { return kjson.json_null(); }
+    if kjson.is_bool(v) { return kjson.json_null(); }
+    let n = kjson.as_f64(v);
+    if n <= 0.0 { return kjson.json_null(); }
+    let ip = n as i64;
+    if (n - (ip as f64)) == 0.0 { return kjson.json_int(ip); }
+    kjson.json_float(n)
+}
+
+fn band_for(mm: f64, entries: &kjson.Json) -> kjson.Json {
+    let mut found = kjson.json_array();
+    let mut i: usize = 0;
+    while i < kjson.array_len(entries) {
+        let e = kjson.array_get(entries, i);
+        if str_eq(kpath.py_str(&kjson.object_get(&e, "category")).as_str(), "lens_band") {
+            let low = kjson.object_get(&e, "lens_mm_min");
+            if kjson.is_number(&low) {
+                let lo = kjson.as_f64(&low);
+                let high = kjson.object_get(&e, "lens_mm_max");
+                let mut hi = lo;
+                let mut ok = true;
+                if kjson.is_null(&high) { hi = 1000000000.0; }
+                else if kjson.is_number(&high) { hi = kjson.as_f64(&high); }
+                else { ok = false; }
+                if ok && lo <= mm && mm <= hi {
+                    found = kjson.array_push(found, e);
+                }
+            }
+        }
+        i += 1;
+    }
+    if kjson.array_len(&found) == 1 { kjson.array_get(&found, 0) } else { kjson.json_null() }
+}
+
+fn chains(frame: &kjson.Json) -> bool {
+    let join = frame_field(frame, "join");
+    if !kjson.is_object(&join) { return false; }
+    let src = kjson.object_get(&join, "chain_from");
+    kjson.is_str(&src) && kutil.trim_ascii(kjson.as_str(&src).as_str()).len() > 0
+}
+
+pub fn storyboard_warning_lines(frames: &kjson.Json) -> kjson.Json {
+    let mut lines = kjson.json_array();
+    if !kjson.is_array(frames) { return lines; }
+    let entries = load_entries();
+    let mut i: usize = 0;
+    while i < kjson.array_len(frames) {
+        let frame = kjson.array_get(frames, i);
+        if !kjson.is_object(&frame) { i += 1; continue; }
+        let shot = frame_id_of(&frame, (i as i64) + 1);
+        let keys = kjson.object_keys(&frame);
+        let mut k: usize = 0;
+        while k < keys.len() {
+            if !known_frame_key(keys[k].as_str()) {
+                let mut msg = kutil.string_from_str("unknown frame field ");
+                msg.push_str(kpath.py_repr(&kjson.json_str(keys[k].as_str())).as_str());
+                msg.push_str(" was not copied");
+                lines = kjson.array_push(lines, kjson.json_str(warning_line("UNKNOWN_FIELD", msg.as_str()).as_str()));
+            }
+            k += 1;
+        }
+        let camera = frame_field(&frame, "camera");
+        if !kjson.is_null(&camera) {
+            if !kjson.is_object(&camera) {
+                lines = kjson.array_push(lines, kjson.json_str(warning_line("UNKNOWN_FIELD", "camera must be an object").as_str()));
+            } else {
+                let ck = kjson.object_keys(&camera);
+                k = 0;
+                while k < ck.len() {
+                    if !camera_key(ck[k].as_str()) {
+                        let mut msg = kutil.string_from_str("unknown camera field ");
+                        msg.push_str(kpath.py_repr(&kjson.json_str(ck[k].as_str())).as_str());
+                        msg.push_str(" was not copied");
+                        lines = kjson.array_push(lines, kjson.json_str(warning_line("UNKNOWN_FIELD", msg.as_str()).as_str()));
+                    }
+                    k += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < kjson.array_len(frames) {
+        let frame = kjson.array_get(frames, i);
+        if !kjson.is_object(&frame) { i += 1; continue; }
+        let shot = frame_id_of(&frame, (i as i64) + 1);
+        let camera = frame_field(&frame, "camera");
+        let cut = frame_field(&frame, "cut");
+        if kjson.is_null(&camera) && kjson.is_null(&cut) { i += 1; continue; }
+        if kjson.is_object(&camera) {
+            let fields = ["size", "angle", "move", "focus"];
+            let cats = ["shot_size", "angle", "move", "move"];
+            let mut move_entries = kjson.json_array();
+            let mut f: usize = 0;
+            while f < 4 {
+                if kjson.object_has(&camera, fields[f]) && !kjson.is_null(&kjson.object_get(&camera, fields[f])) {
+                    let value = kjson.object_get(&camera, fields[f]);
+                    let parts = split_parts(&value);
+                    if kjson.is_null(&parts) {
+                        lines = kjson.array_push(lines, kjson.json_str(term_warning(shot.as_str(), fields[f], &value).as_str()));
+                    } else {
+                        let mut p: usize = 0;
+                        while p < kjson.array_len(&parts) {
+                            let part = kjson.array_get(&parts, p);
+                            let entry = match_term(kjson.as_str(&part).as_str(), cats[f], &entries, fields[f]);
+                            if kjson.is_null(&entry) {
+                                lines = kjson.array_push(lines, kjson.json_str(term_warning(shot.as_str(), fields[f], &part).as_str()));
+                            } else if str_eq(fields[f], "move") {
+                                move_entries = kjson.array_push(move_entries, entry);
+                            }
+                            p += 1;
+                        }
+                    }
+                }
+                f += 1;
+            }
+            if kjson.object_has(&camera, "lens_mm") && !kjson.is_null(&kjson.object_get(&camera, "lens_mm")) {
+                let lv = kjson.object_get(&camera, "lens_mm");
+                let num = lens_number(&lv);
+                if kjson.is_null(&num) {
+                    let mut msg = kutil.string_from_str("lens_mm ");
+                    msg.push_str(kpath.py_repr(&lv).as_str());
+                    msg.push_str(" is not a focal length");
+                    lines = kjson.array_push(lines, kjson.json_str(warning_line("UNKNOWN_GRAMMAR_TERM", msg.as_str()).as_str()));
+                } else {
+                    let mm = kjson.as_f64(&num);
+                    let band = band_for(mm, &entries);
+                    if kjson.is_null(&band) {
+                        let mut shown = kpath.py_str(&num);
+                        let mut msg = kutil.string_from_str("lens ");
+                        msg.push_str(shown.as_str());
+                        msg.push_str(" mm does not fall in a known lens band");
+                        lines = kjson.array_push(lines, kjson.json_str(warning_line("LENS_BAND_UNMAPPED", msg.as_str()).as_str()));
+                    }
+                }
+            }
+            // chain / primary move warnings
+            let mut primary = kjson.json_array();
+            let mut m: usize = 0;
+            while m < kjson.array_len(&move_entries) {
+                let id = kpath.py_str(&kjson.object_get(&kjson.array_get(&move_entries, m), "id"));
+                if !str_eq(id.as_str(), "handheld") && !str_eq(id.as_str(), "stabilised-float") {
+                    primary = kjson.array_push(primary, kjson.array_get(&move_entries, m));
+                }
+                m += 1;
+            }
+            if kjson.array_len(&primary) > 1 {
+                let mut listed = String.new();
+                m = 0;
+                while m < kjson.array_len(&primary) {
+                    if m > 0 { listed.push_str(", "); }
+                    listed.push_str(kpath.py_str(&kjson.object_get(&kjson.array_get(&primary, m), "id")).as_str());
+                    m += 1;
+                }
+                let mut msg = listed;
+                msg.push_str(" on ");
+                msg.push_str(shot.as_str());
+                msg.push_str(" names more than one primary camera move");
+                lines = kjson.array_push(lines, kjson.json_str(warning_line("MOVE_CHAIN_CONFLICT", msg.as_str()).as_str()));
+            } else if chains(&frame) {
+                let mut names: Vec<String> = Vec.new();
+                m = 0;
+                while m < kjson.array_len(&move_entries) {
+                    let entry = kjson.array_get(&move_entries, m);
+                    let conf = kjson.object_get(&entry, "conflicts");
+                    let mut hit = false;
+                    if kjson.is_array(&conf) {
+                        let mut c: usize = 0;
+                        while c < kjson.array_len(&conf) {
+                            if str_eq(kpath.py_str(&kjson.array_get(&conf, c)).as_str(), "chain_from_start_frame") { hit = true; }
+                            c += 1;
+                        }
+                    }
+                    if hit {
+                        let id = kpath.py_str(&kjson.object_get(&entry, "id"));
+                        let mut seen = false;
+                        let mut z: usize = 0;
+                        while z < names.len() { if str_eq(names[z].as_str(), id.as_str()) { seen = true; } z += 1; }
+                        if !seen { names.push(id); }
+                    }
+                    m += 1;
+                }
+                if names.len() > 0 {
+                    let mut listed = String.new();
+                    m = 0;
+                    while m < names.len() {
+                        if m > 0 { listed.push_str(", "); }
+                        listed.push_str(names[m].as_str());
+                        m += 1;
+                    }
+                    let mut msg = listed;
+                    msg.push_str(" on ");
+                    msg.push_str(shot.as_str());
+                    msg.push_str(" chains from a start frame; a snap or whip cannot ride that chain");
+                    lines = kjson.array_push(lines, kjson.json_str(warning_line("MOVE_CHAIN_CONFLICT", msg.as_str()).as_str()));
+                }
+            }
+        }
+        if !kjson.is_null(&cut) {
+            let parts = split_parts(&cut);
+            if kjson.is_null(&parts) {
+                lines = kjson.array_push(lines, kjson.json_str(term_warning(shot.as_str(), "cut", &cut).as_str()));
+            } else {
+                let mut p: usize = 0;
+                while p < kjson.array_len(&parts) {
+                    let part = kjson.array_get(&parts, p);
+                    let entry = match_term(kjson.as_str(&part).as_str(), "edit", &entries, "cut");
+                    if kjson.is_null(&entry) {
+                        lines = kjson.array_push(lines, kjson.json_str(term_warning(shot.as_str(), "cut", &part).as_str()));
+                    }
+                    p += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    lines
+}

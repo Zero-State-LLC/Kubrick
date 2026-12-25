@@ -1,0 +1,93 @@
+mod kutil;
+mod kjson;
+mod kyaml;
+
+fn as_text(v: &kjson.Json) -> String {
+    if kjson.is_null(v) { return kutil.string_from_str("None"); }
+    if kjson.is_str(v) { return kjson.as_str(v); }
+    kjson.as_str(v)
+}
+
+fn main() -> i32 {
+    let report_path = kutil.arg_option("--report");
+    let adapter_path = kutil.arg_option("--adapter-packet");
+    let output = kutil.arg_option("--output");
+    let report = kyaml.load_mapping_file(report_path.as_str());
+    let mut adapter = kjson.json_object();
+    if adapter_path.len() > 0 {
+        adapter = kyaml.load_mapping_file(adapter_path.as_str());
+    }
+    let mut errors = kjson.json_array();
+    let status = kjson.as_str(&kjson.object_get(&report, "overall_status"));
+    if str_eq(status.as_str(), "NOT_COMPUTABLE") {
+        errors = kjson.array_push(errors, kjson.json_str("fidelity report is NOT_COMPUTABLE"));
+    }
+    let graph_id = kjson.object_get(&report, "source_graph_id");
+    let adapter_nonempty = kjson.object_keys(&adapter).len() > 0;
+    if adapter_nonempty {
+        let ag = kjson.object_get(&adapter, "source_graph_id");
+        if as_text(&ag).as_str() != as_text(&graph_id).as_str() && !(kjson.is_null(&ag) && kjson.is_null(&graph_id)) {
+            // Python != on values
+            let same = str_eq(kjson.dumps(&ag, 0, true, true).as_str(), kjson.dumps(&graph_id, 0, true, true).as_str());
+            if !same {
+                errors = kjson.array_push(errors, kjson.json_str("adapter and fidelity graph identities differ"));
+            }
+        }
+    }
+    let mut correction = kjson.object_get(&report, "correction_packet");
+    if !kjson.is_object(&correction) {
+        correction = kjson.json_object();
+    }
+    let mut result = kjson.json_object();
+    result = kjson.object_set(result, "schema_version", kjson.json_str("1.0.0"));
+    result = kjson.object_set(result, "source_graph_id", graph_id);
+    result = kjson.object_set(result, "frame_id", kjson.object_get(&report, "frame_id"));
+    if kjson.object_has(&correction, "preserve") {
+        result = kjson.object_set(result, "preserve", kjson.object_get(&correction, "preserve"));
+    } else {
+        result = kjson.object_set(result, "preserve", kjson.json_array());
+    }
+    if kjson.object_has(&correction, "change") {
+        result = kjson.object_set(result, "change", kjson.object_get(&correction, "change"));
+    } else {
+        result = kjson.object_set(result, "change", kjson.json_array());
+    }
+    if kjson.object_has(&correction, "prohibit") {
+        result = kjson.object_set(result, "prohibit", kjson.object_get(&correction, "prohibit"));
+    } else {
+        result = kjson.object_set(result, "prohibit", kjson.json_array());
+    }
+    if adapter_nonempty && kjson.object_has(&adapter, "provider") {
+        result = kjson.object_set(result, "provider", kjson.object_get(&adapter, "provider"));
+    } else {
+        result = kjson.object_set(result, "provider", kjson.json_str("generic"));
+    }
+    if adapter_nonempty && kjson.object_has(&adapter, "adapter_id") {
+        result = kjson.object_set(result, "source_adapter_id", kjson.object_get(&adapter, "adapter_id"));
+    } else {
+        result = kjson.object_set(result, "source_adapter_id", kjson.json_null());
+    }
+    result = kjson.object_set(result, "instruction", kjson.json_str("Regenerate the same frame identity. Preserve all listed invariants; change only listed mismatches; obey all prohibitions."));
+    let mut validation = kjson.json_object();
+    if kjson.array_len(&errors) == 0 {
+        validation = kjson.object_set(validation, "status", kjson.json_str("VALID"));
+    } else {
+        validation = kjson.object_set(validation, "status", kjson.json_str("INVALID"));
+    }
+    validation = kjson.object_set(validation, "errors", errors);
+    result = kjson.object_set(result, "validation", validation);
+    let text = kyaml.dump_yaml(&result);
+    if output.len() > 0 {
+        let parent = kutil.parent_dir(output.as_str());
+        if parent.len() > 0 { kutil.mkdir_p(parent.as_str()); }
+        kutil.write_text(output.as_str(), text.as_str());
+        if kjson.array_len(&kjson.object_get(&result, "validation")) >= 0 {
+            // exit below
+        }
+    } else {
+        print_str(text.as_str());
+        println_str("");
+    }
+    let vstat = kjson.as_str(&kjson.object_get(&kjson.object_get(&result, "validation"), "status"));
+    if str_eq(vstat.as_str(), "VALID") { 0 } else { 1 }
+}

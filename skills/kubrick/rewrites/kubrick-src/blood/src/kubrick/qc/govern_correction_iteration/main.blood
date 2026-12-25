@@ -1,0 +1,154 @@
+mod kutil;
+mod kjson;
+mod ksha256;
+mod kyaml;
+
+fn score_map(report: &kjson.Json) -> kjson.Json {
+    let mut out = kjson.json_object();
+    let dims = kjson.object_get(report, "dimensions");
+    if !kjson.is_object(&dims) { return out; }
+    let keys = kjson.object_keys(&dims);
+    let mut i: usize = 0;
+    while i < keys.len() {
+        let d = kjson.object_get(&dims, keys[i].as_str());
+        if kjson.is_object(&d) {
+            let sc = kjson.object_get(&d, "score");
+            let mut v: f64 = 0.0;
+            if kjson.is_number(&sc) { v = kjson.as_f64(&sc); }
+            out = kjson.object_set(out, keys[i].as_str(), kjson.json_float(v));
+        }
+        i += 1;
+    }
+    out
+}
+
+fn has_key(obj: &kjson.Json, key: &str) -> bool {
+    kjson.object_has(obj, key)
+}
+
+fn main() -> i32 {
+    let current_path = kutil.arg_option("--current");
+    let previous_path = kutil.arg_option("--previous");
+    let iteration = kutil.parse_i64(kutil.arg_option("--iteration").as_str());
+    let mut max_iterations: i64 = 3;
+    let max_s = kutil.arg_option("--max-iterations");
+    if max_s.len() > 0 { max_iterations = kutil.parse_i64(max_s.as_str()); }
+    let output = kutil.arg_option("--output");
+    let current = kyaml.load_mapping_file(current_path.as_str());
+    let mut previous = kjson.json_null();
+    let mut have_prev = false;
+    if previous_path.len() > 0 {
+        previous = kyaml.load_mapping_file(previous_path.as_str());
+        have_prev = true;
+    }
+    let status = kjson.as_str(&kjson.object_get(&current, "overall_status"));
+    if str_eq(status.as_str(), "NOT_COMPUTABLE") {
+        eprintln_str("current fidelity report is NOT_COMPUTABLE; correction iteration cannot be governed");
+        return 4;
+    }
+    let cur = score_map(&current);
+    let prev = if have_prev { score_map(&previous) } else { kjson.json_object() };
+    let cur_keys = kjson.object_keys(&cur);
+    let mut improved: Vec<String> = Vec.new();
+    let mut regressed: Vec<String> = Vec.new();
+    let mut unchanged: Vec<String> = Vec.new();
+    let mut i: usize = 0;
+    while i < cur_keys.len() {
+        let k = cur_keys[i].as_str();
+        let v = kjson.as_f64(&kjson.object_get(&cur, k));
+        if has_key(&prev, k) {
+            let pv = kjson.as_f64(&kjson.object_get(&prev, k));
+            if v > pv + 0.000000001 { improved.push(kutil.string_from_str(k)); }
+            if v < pv - 0.000000001 { regressed.push(kutil.string_from_str(k)); }
+        }
+        let mut close = false;
+        if has_key(&prev, k) {
+            let pv = kjson.as_f64(&kjson.object_get(&prev, k));
+            let d = v - pv;
+            if d < 0.0 { if (0.0 - d) <= 0.000000001 { close = true; } }
+            else if d <= 0.000000001 { close = true; }
+        }
+        if v < 0.9 && (!has_key(&prev, k) || close) {
+            unchanged.push(kutil.string_from_str(k));
+        }
+        i += 1;
+    }
+    kutil.sort_strings(&mut improved);
+    kutil.sort_strings(&mut regressed);
+    kutil.sort_strings(&mut unchanged);
+    let mut decision = kutil.string_from_str("CONTINUE");
+    let mut reasons: Vec<String> = Vec.new();
+    if str_eq(status.as_str(), "PASS") {
+        decision = kutil.string_from_str("PASS");
+    } else {
+        let mut critical = false;
+        i = 0;
+        while i < regressed.len() {
+            let r = regressed[i].as_str();
+            if str_eq(r, "state") || str_eq(r, "ownership") || str_eq(r, "residue") || str_eq(r, "convergence") || str_eq(r, "continuity") {
+                critical = true;
+            }
+            i += 1;
+        }
+        if regressed.len() > 0 && critical {
+            decision = kutil.string_from_str("STOP_REGRESSION");
+            reasons.push(kutil.string_from_str("critical passing dimension regressed"));
+        } else if iteration >= max_iterations {
+            decision = kutil.string_from_str("STOP_LIMIT");
+            reasons.push(kutil.string_from_str("maximum correction iterations reached"));
+        } else if have_prev && improved.len() == 0 {
+            decision = kutil.string_from_str("STOP_NO_PROGRESS");
+            reasons.push(kutil.string_from_str("no fidelity dimension improved"));
+        } else if unchanged.len() > 0 && iteration >= 2 {
+            decision = kutil.string_from_str("HUMAN_REVIEW");
+            reasons.push(kutil.string_from_str("persistent failures require operator judgment"));
+        }
+    }
+    let mut payload = kjson.json_object();
+    payload = kjson.object_set(payload, "schema_version", kjson.json_str("1.0.0"));
+    if kjson.object_has(&current, "source_graph_id") {
+        payload = kjson.object_set(payload, "source_graph_id", kjson.object_get(&current, "source_graph_id"));
+    } else {
+        payload = kjson.object_set(payload, "source_graph_id", kjson.json_str("unknown"));
+    }
+    if kjson.object_has(&current, "frame_id") {
+        payload = kjson.object_set(payload, "frame_id", kjson.object_get(&current, "frame_id"));
+    } else {
+        payload = kjson.object_set(payload, "frame_id", kjson.json_str("unknown"));
+    }
+    if have_prev {
+        payload = kjson.object_set(payload, "previous_report_id", kjson.object_get(&previous, "report_id"));
+    } else {
+        payload = kjson.object_set(payload, "previous_report_id", kjson.json_null());
+    }
+    if kjson.object_has(&current, "report_id") {
+        payload = kjson.object_set(payload, "current_report_id", kjson.object_get(&current, "report_id"));
+    } else {
+        payload = kjson.object_set(payload, "current_report_id", kjson.json_str("unknown"));
+    }
+    payload = kjson.object_set(payload, "iteration", kjson.json_int(iteration));
+    payload = kjson.object_set(payload, "max_iterations", kjson.json_int(max_iterations));
+    let mut imp = kjson.json_array();
+    i = 0; while i < improved.len() { imp = kjson.array_push(imp, kjson.json_str(improved[i].as_str())); i += 1; }
+    let mut reg = kjson.json_array();
+    i = 0; while i < regressed.len() { reg = kjson.array_push(reg, kjson.json_str(regressed[i].as_str())); i += 1; }
+    let mut unc = kjson.json_array();
+    i = 0; while i < unchanged.len() { unc = kjson.array_push(unc, kjson.json_str(unchanged[i].as_str())); i += 1; }
+    payload = kjson.object_set(payload, "improved", imp);
+    payload = kjson.object_set(payload, "regressed", reg);
+    payload = kjson.object_set(payload, "unchanged_failures", unc);
+    payload = kjson.object_set(payload, "decision", kjson.json_str(decision.as_str()));
+    let mut rv = kjson.json_array();
+    i = 0; while i < reasons.len() { rv = kjson.array_push(rv, kjson.json_str(reasons[i].as_str())); i += 1; }
+    payload = kjson.object_set(payload, "reason_vector", rv);
+    let canon = kjson.dumps(&payload, 0, true, false);
+    let digest = ksha256.sha256_hex(canon.as_str());
+    payload = kjson.object_set(payload, "iteration_id", kjson.json_str(kutil.slice_str(digest.as_str(), 0, 16).as_str()));
+    let text = kyaml.dump_yaml(&payload);
+    let parent = kutil.parent_dir(output.as_str());
+    if parent.len() > 0 { kutil.mkdir_p(parent.as_str()); }
+    kutil.write_text(output.as_str(), text.as_str());
+    print_str(text.as_str());
+    println_str("");
+    if str_eq(decision.as_str(), "PASS") || str_eq(decision.as_str(), "CONTINUE") { 0 } else { 2 }
+}

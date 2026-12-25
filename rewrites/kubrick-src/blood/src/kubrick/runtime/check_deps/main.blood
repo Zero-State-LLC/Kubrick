@@ -1,0 +1,73 @@
+mod kutil;
+mod kjson;
+
+fn python_has(modname: &str) -> bool {
+    let mut c = String.new();
+    c.push_str("python3 -c \"import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('");
+    c.push_str(modname);
+    c.push_str("') else 1)\"");
+    kutil.run_command(c.as_str()) == 0
+}
+
+fn blocked(manifest: &kjson.Json, yaml_missing: bool, schema_missing: bool) -> kjson.Json {
+    let mut out = kjson.json_array();
+    let table = kjson.object_get(manifest, "action_requirements");
+    if !kjson.is_object(&table) {
+        return out;
+    }
+    let keys = kjson.object_keys(&table);
+    let mut names: Vec<String> = Vec.new();
+    let mut i: usize = 0;
+    while i < keys.len() {
+        let mods = kjson.object_get(&table, keys[i].as_str());
+        let mut hit = false;
+        let mut j: usize = 0;
+        while j < kjson.array_len(&mods) {
+            let m = kjson.as_str(&kjson.array_get(&mods, j));
+            if yaml_missing && str_eq(m.as_str(), "yaml") { hit = true; }
+            if schema_missing && str_eq(m.as_str(), "jsonschema") { hit = true; }
+            j += 1;
+        }
+        if hit {
+            names.push(kutil.string_from_str(keys[i].as_str()));
+        }
+        i += 1;
+    }
+    kutil.sort_strings(&mut names);
+    i = 0;
+    while i < names.len() {
+        out = kjson.array_push(out, kjson.json_str(names[i].as_str()));
+        i += 1;
+    }
+    out
+}
+
+fn main() -> i32 {
+    let root = kutil.find_skill_root();
+    let manifest_path = kutil.join_path(root.as_str(), "kubrick.manifest.yaml");
+    let manifest = kjson.parse_json(kutil.read_text(manifest_path.as_str()).as_str());
+    let yaml_ok = python_has("yaml");
+    let schema_ok = python_has("jsonschema");
+    let mut modules = kjson.json_object();
+    let mut yaml_row = kjson.json_object();
+    yaml_row = kjson.object_set(yaml_row, "package", kjson.json_str("PyYAML"));
+    yaml_row = kjson.object_set(yaml_row, "available", kjson.json_bool(yaml_ok));
+    let mut schema_row = kjson.json_object();
+    schema_row = kjson.object_set(schema_row, "package", kjson.json_str("jsonschema"));
+    schema_row = kjson.object_set(schema_row, "available", kjson.json_bool(schema_ok));
+    modules = kjson.object_set(modules, "yaml", yaml_row);
+    modules = kjson.object_set(modules, "jsonschema", schema_row);
+    let mut report = kjson.json_object();
+    report = kjson.object_set(report, "schema_version", kjson.json_str("1.0.0"));
+    if yaml_ok && schema_ok {
+        report = kjson.object_set(report, "status", kjson.json_str("READY"));
+    } else {
+        report = kjson.object_set(report, "status", kjson.json_str("DEGRADED"));
+    }
+    report = kjson.object_set(report, "modules", modules);
+    report = kjson.object_set(report, "blocked_actions", blocked(&manifest, !yaml_ok, !schema_ok));
+    report = kjson.object_set(report, "install", kjson.json_str("python3 -m pip install -r requirements.txt"));
+    report = kjson.object_set(report, "authority", kjson.json_str("OBSERVATION"));
+    println_str(kjson.dumps_indent2(&report).as_str());
+    if yaml_ok && schema_ok { 0 } else { 3 }
+}

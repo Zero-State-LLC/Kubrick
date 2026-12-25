@@ -1,0 +1,431 @@
+mod kutil;
+mod kjson;
+
+fn is_word(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+}
+
+fn at_word_boundary(bytes: &[u8], i: usize) -> bool {
+    let left = if i == 0 { false } else { is_word(bytes[i - 1]) };
+    let right = if i >= bytes.len() { false } else { is_word(bytes[i]) };
+    left != right
+}
+
+fn match_word_at(hay: &str, pos: usize, word: &str) -> bool {
+    let hb = hay.as_bytes();
+    let wb = word.as_bytes();
+    if pos + wb.len() > hb.len() {
+        return false;
+    }
+    if !at_word_boundary(hb, pos) {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < wb.len() {
+        let a = hb[pos + i];
+        let b = wb[i];
+        let al = if a >= 65 && a <= 90 { a + 32 } else { a };
+        let bl = if b >= 65 && b <= 90 { b + 32 } else { b };
+        if al != bl {
+            return false;
+        }
+        i += 1;
+    }
+    at_word_boundary(hb, pos + wb.len())
+}
+
+fn find_word(hay: &str, word: &str, start: usize) -> i64 {
+    let hb = hay.as_bytes();
+    let mut i = start;
+    while i < hb.len() {
+        if match_word_at(hay, i, word) {
+            return i as i64;
+        }
+        i += 1;
+    }
+    0 - 1
+}
+
+fn find_phrase(hay_lower: &str, phrase: &str, start: usize) -> i64 {
+    let hb = hay_lower.as_bytes();
+    let pb = phrase.as_bytes();
+    let mut i = start;
+    while i + pb.len() <= hb.len() {
+        let mut ok = true;
+        let mut j: usize = 0;
+        while j < pb.len() {
+            if hb[i + j] != pb[j] {
+                ok = false;
+                break;
+            }
+            j += 1;
+        }
+        if ok {
+            let left_ok = if pb.len() == 0 { true } else { !is_word(pb[0]) || at_word_boundary(hb, i) };
+            let right_ok = if pb.len() == 0 { true } else { !is_word(pb[pb.len() - 1]) || at_word_boundary(hb, i + pb.len()) };
+            if left_ok && right_ok {
+                return i as i64;
+            }
+        }
+        i += 1;
+    }
+    0 - 1
+}
+
+fn first_alt_word(hay: &str, words: &Vec<String>, start: usize) -> i64 {
+    let mut best: i64 = 0 - 1;
+    let mut i: usize = 0;
+    while i < words.len() {
+        let hit = find_word(hay, words[i].as_str(), start);
+        if hit >= 0 && (best < 0 || hit < best) {
+            best = hit;
+        }
+        i += 1;
+    }
+    best
+}
+
+fn last_alt_word(hay: &str, words: &Vec<String>, start: usize) -> i64 {
+    let mut best: i64 = 0 - 1;
+    let mut best_end: i64 = 0 - 1;
+    let hb = hay.as_bytes();
+    let mut i = start;
+    while i < hb.len() {
+        let mut w: usize = 0;
+        while w < words.len() {
+            if match_word_at(hay, i, words[w].as_str()) {
+                best = i as i64;
+                best_end = (i + words[w].len()) as i64;
+            }
+            w += 1;
+        }
+        i += 1;
+    }
+    if best < 0 { 0 - 1 } else { best_end }
+}
+
+fn push_word(v: &mut Vec<String>, s: &str) {
+    v.push(kutil.string_from_str(s));
+}
+
+fn gate_n(text: &str) -> String {
+    let mut words: Vec<String> = Vec.new();
+    push_word(&mut words, "tarot");
+    push_word(&mut words, "ouroboros");
+    push_word(&mut words, "pentagram");
+    push_word(&mut words, "sigil");
+    push_word(&mut words, "alchemy");
+    push_word(&mut words, "kabbalah");
+    push_word(&mut words, "qabalah");
+    let first = first_alt_word(text, &words, 0);
+    if first < 0 {
+        return String.new();
+    }
+    // consume first word
+    let mut first_len: usize = 0;
+    let mut i: usize = 0;
+    while i < words.len() {
+        if match_word_at(text, first as usize, words[i].as_str()) {
+            first_len = words[i].len();
+        }
+        i += 1;
+    }
+    let last_end = last_alt_word(text, &words, (first as usize) + first_len);
+    if last_end < 0 {
+        return String.new();
+    }
+    kutil.slice_str(text, first as usize, last_end as usize)
+}
+
+fn gate_o(text: &str) -> String {
+    let mut left: Vec<String> = Vec.new();
+    push_word(&mut left, "dialogue");
+    push_word(&mut left, "image");
+    push_word(&mut left, "music");
+    push_word(&mut left, "lighting");
+    let phrases: Vec<String> = {
+        let mut p: Vec<String> = Vec.new();
+        push_word(&mut p, "same meaning");
+        push_word(&mut p, "all represent");
+        push_word(&mut p, "all symbolize");
+        p
+    };
+    let lower = kutil.to_lower_ascii(text);
+    let mut start: usize = 0;
+    loop {
+        let hit = first_alt_word(text, &left, start);
+        if hit < 0 {
+            return String.new();
+        }
+        let mut llen: usize = 0;
+        let mut i: usize = 0;
+        while i < left.len() {
+            if match_word_at(text, hit as usize, left[i].as_str()) {
+                llen = left[i].len();
+            }
+            i += 1;
+        }
+        let after = (hit as usize) + llen;
+        let mut p: usize = 0;
+        while p < phrases.len() {
+            let ph = find_phrase(lower.as_str(), phrases[p].as_str(), after);
+            if ph >= 0 {
+                let gap = (ph as usize) - after;
+                if gap <= 80 {
+                    return kutil.slice_str(text, hit as usize, (ph as usize) + phrases[p].len());
+                }
+            }
+            p += 1;
+        }
+        start = (hit as usize) + 1;
+    }
+    String.new()
+}
+
+fn find_literal_i(text: &str, lit: &str) -> String {
+    let lower = kutil.to_lower_ascii(text);
+    let idx = kutil.index_of_str(lower.as_str(), lit);
+    if idx < 0 {
+        return String.new();
+    }
+    kutil.slice_str(text, idx as usize, (idx as usize) + lit.len())
+}
+
+fn gate_p(text: &str) -> String {
+    let a = find_literal_i(text, "red means danger");
+    if a.len() > 0 { return a; }
+    let b = find_literal_i(text, "bird means freedom");
+    if b.len() > 0 { return b; }
+    let c = find_literal_i(text, "mirror means identity");
+    if c.len() > 0 { return c; }
+    find_literal_i(text, "water means emotion")
+}
+
+fn gate_q(text: &str) -> String {
+    let lower = kutil.to_lower_ascii(text);
+    // repeats? unchanged
+    let mut i: usize = 0;
+    let lb = lower.as_bytes();
+    while i < lb.len() {
+        if kutil.starts_with_str(kutil.slice_str(lower.as_str(), i, lower.len()).as_str(), "repeat") {
+            let mut j = i + 6;
+            if j < lb.len() && lb[j] == 115 { j += 1; } // optional s
+            if j < lb.len() && lb[j] == 32 {
+                let rest = kutil.slice_str(lower.as_str(), j + 1, lower.len());
+                if kutil.starts_with_str(rest.as_str(), "unchanged") {
+                    return kutil.slice_str(text, i, j + 1 + 9);
+                }
+            }
+        }
+        i += 1;
+    }
+    let a = find_literal_i(text, "same motif again");
+    if a.len() > 0 { return a; }
+    find_literal_i(text, "identical recurrence")
+}
+
+fn gate_r(text: &str) -> String {
+    let a = find_literal_i(text, "the archetype");
+    if a.len() > 0 { return a; }
+    let b = find_literal_i(text, "the trickster");
+    if b.len() > 0 { return b; }
+    let c = find_literal_i(text, "the shadow");
+    if c.len() > 0 { return c; }
+    find_literal_i(text, "the magician")
+}
+
+fn gate_s(text: &str) -> String {
+    let a = find_literal_i(text, "all traditions");
+    if a.len() > 0 { return a; }
+    let b = find_literal_i(text, "universal symbol");
+    if b.len() > 0 { return b; }
+    let lower = kutil.to_lower_ascii(text);
+    let idx = kutil.index_of_str(lower.as_str(), "same as ");
+    if idx >= 0 {
+        let rest = kutil.slice_str(lower.as_str(), (idx as usize) + 8, lower.len());
+        let opts: Vec<String> = {
+            let mut v: Vec<String> = Vec.new();
+            push_word(&mut v, "zen");
+            push_word(&mut v, "hindu");
+            push_word(&mut v, "african");
+            push_word(&mut v, "indigenous");
+            push_word(&mut v, "kabbalah");
+            v
+        };
+        let mut i: usize = 0;
+        while i < opts.len() {
+            if kutil.starts_with_str(rest.as_str(), opts[i].as_str()) {
+                return kutil.slice_str(text, idx as usize, (idx as usize) + 8 + opts[i].len());
+            }
+            i += 1;
+        }
+    }
+    String.new()
+}
+
+fn gate_u(text: &str) -> String {
+    let a = find_literal_i(text, "ignore causality");
+    if a.len() > 0 { return a; }
+    let b = find_literal_i(text, "symbolism matters more");
+    if b.len() > 0 { return b; }
+    let c = find_literal_i(text, "sacrifice clarity");
+    if c.len() > 0 { return c; }
+    find_literal_i(text, "because it is symbolic")
+}
+
+fn gate_w(text: &str) -> String {
+    let a = find_literal_i(text, "this proves");
+    if a.len() > 0 { return a; }
+    let b = find_literal_i(text, "the true meaning is");
+    if b.len() > 0 { return b; }
+    let c = find_literal_i(text, "the correct interpretation");
+    if c.len() > 0 { return c; }
+    find_literal_i(text, "it definitely symbolizes")
+}
+
+fn add_violation_list(violations: kjson.Json, gate: &str, evidence: &Vec<String>, repair: &str) -> kjson.Json {
+    let mut item = kjson.json_object();
+    item = kjson.object_set(item, "gate", kjson.json_str(gate));
+    let mut ev = kjson.json_array();
+    let mut i: usize = 0;
+    while i < evidence.len() && i < 3 {
+        ev = kjson.array_push(ev, kjson.json_str(evidence[i].as_str()));
+        i += 1;
+    }
+    item = kjson.object_set(item, "evidence", ev);
+    item = kjson.object_set(item, "repair", kjson.json_str(repair));
+    kjson.array_push(violations, item)
+}
+
+fn find_all_alts(text: &str, alts: &Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec.new();
+    let lower = kutil.to_lower_ascii(text);
+    let lb = lower.as_bytes();
+    let mut i: usize = 0;
+    while i < lb.len() && out.len() < 3 {
+        let mut hit = false;
+        let mut a: usize = 0;
+        while a < alts.len() {
+            let lit = alts[a].as_str();
+            if i + lit.len() <= lb.len() {
+                let slice = kutil.slice_str(lower.as_str(), i, i + lit.len());
+                if str_eq(slice.as_str(), lit) {
+                    out.push(kutil.slice_str(text, i, i + lit.len()));
+                    i += lit.len();
+                    hit = true;
+                    break;
+                }
+            }
+            a += 1;
+        }
+        if !hit {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn audit(text: &str) -> kjson.Json {
+    let mut violations = kjson.json_array();
+    let n = gate_n(text);
+    if n.len() > 0 {
+        let mut ev: Vec<String> = Vec.new();
+        ev.push(n);
+        violations = add_violation_list(violations, "N", &ev, "Reduce mixed occult references to one governing observable operation.");
+    }
+    let o = gate_o(text);
+    if o.len() > 0 {
+        let mut ev: Vec<String> = Vec.new();
+        ev.push(o);
+        violations = add_violation_list(violations, "O", &ev, "Move one channel into counterpoint or remove redundant emphasis.");
+    }
+    let mut p_alts: Vec<String> = Vec.new();
+    push_word(&mut p_alts, "red means danger");
+    push_word(&mut p_alts, "bird means freedom");
+    push_word(&mut p_alts, "mirror means identity");
+    push_word(&mut p_alts, "water means emotion");
+    let p = find_all_alts(text, &p_alts);
+    if p.len() > 0 { violations = add_violation_list(violations, "P", &p, "Replace fixed equivalence with contextual mutation and consequence."); }
+    let q1 = gate_q(text);
+    if q1.len() > 0 {
+        let mut ev: Vec<String> = Vec.new();
+        ev.push(q1);
+        violations = add_violation_list(violations, "Q", &ev, "Mutate ownership, scale, state, rhythm, or function on recurrence.");
+    }
+    let mut r_alts: Vec<String> = Vec.new();
+    push_word(&mut r_alts, "the archetype");
+    push_word(&mut r_alts, "the trickster");
+    push_word(&mut r_alts, "the shadow");
+    push_word(&mut r_alts, "the magician");
+    let r = find_all_alts(text, &r_alts);
+    if r.len() > 0 { violations = add_violation_list(violations, "R", &r, "Describe enacted behavior and relational function instead of naming an archetype."); }
+    let mut s_alts: Vec<String> = Vec.new();
+    push_word(&mut s_alts, "all traditions");
+    push_word(&mut s_alts, "universal symbol");
+    push_word(&mut s_alts, "same as zen");
+    push_word(&mut s_alts, "same as hindu");
+    push_word(&mut s_alts, "same as african");
+    push_word(&mut s_alts, "same as indigenous");
+    push_word(&mut s_alts, "same as kabbalah");
+    let s = find_all_alts(text, &s_alts);
+    if s.len() > 0 { violations = add_violation_list(violations, "S", &s, "Restore provenance boundaries and remove unsupported equivalence."); }
+    let mut u_alts: Vec<String> = Vec.new();
+    push_word(&mut u_alts, "ignore causality");
+    push_word(&mut u_alts, "symbolism matters more");
+    push_word(&mut u_alts, "sacrifice clarity");
+    push_word(&mut u_alts, "because it is symbolic");
+    let u = find_all_alts(text, &u_alts);
+    if u.len() > 0 { violations = add_violation_list(violations, "U", &u, "Restore causality, agency, readability, and production feasibility."); }
+    let mut w_alts: Vec<String> = Vec.new();
+    push_word(&mut w_alts, "this proves");
+    push_word(&mut w_alts, "the true meaning is");
+    push_word(&mut w_alts, "the correct interpretation");
+    push_word(&mut w_alts, "it definitely symbolizes");
+    let w = find_all_alts(text, &w_alts);
+    if w.len() > 0 { violations = add_violation_list(violations, "W", &w, "Preserve interpretive openness; keep evidence concrete and avoid closure."); }
+    let mut result = kjson.json_object();
+    let count = kjson.array_len(&violations) as i64;
+    if count == 0 {
+        result = kjson.object_set(result, "status", kjson.json_str("PASS"));
+    } else {
+        result = kjson.object_set(result, "status", kjson.json_str("FAIL"));
+    }
+    result = kjson.object_set(result, "violation_count", kjson.json_int(count));
+    result = kjson.object_set(result, "violations", violations);
+    result
+}
+
+fn main() -> i32 {
+    let text_opt = kutil.arg_option("--text");
+    let input = kutil.arg_option("--input");
+    let mut text = String.new();
+    if text_opt.len() > 0 || kutil.arg_flag("--text") {
+        text = text_opt;
+    } else {
+        text = kutil.read_text(input.as_str());
+    }
+    let result = audit(text.as_str());
+    if kutil.arg_flag("--json") {
+        let dumped = kjson.dumps_indent2(&result);
+        println_str(dumped.as_str());
+    } else {
+        let status = kjson.as_str(&kjson.object_get(&result, "status"));
+        if str_eq(status.as_str(), "PASS") {
+            println_str("PASS");
+        } else {
+            let viol = kjson.object_get(&result, "violations");
+            let n = kjson.array_len(&viol);
+            let mut i: usize = 0;
+            while i < n {
+                let item = kjson.array_get(&viol, i);
+                print_str("Gate ");
+                print_str(kjson.as_str(&kjson.object_get(&item, "gate")).as_str());
+                print_str(": ");
+                println_str(kjson.as_str(&kjson.object_get(&item, "repair")).as_str());
+                i += 1;
+            }
+        }
+    }
+    let status = kjson.as_str(&kjson.object_get(&result, "status"));
+    if str_eq(status.as_str(), "PASS") { 0 } else { 1 }
+}

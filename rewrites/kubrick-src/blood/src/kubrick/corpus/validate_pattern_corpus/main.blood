@@ -1,0 +1,202 @@
+mod kutil;
+mod kjson;
+
+fn walk_json(dir: &str, out: &mut Vec<String>) {
+    if !kutil.is_dir(dir) {
+        return;
+    }
+    let mut names = kutil.listdir(dir);
+    kutil.sort_strings(&mut names);
+    let mut i: usize = 0;
+    while i < names.len() {
+        let path = kutil.join_path(dir, names[i].as_str());
+        if kutil.is_dir(path.as_str()) {
+            walk_json(path.as_str(), out);
+        } else if kutil.ends_with_str(names[i].as_str(), ".json") {
+            out.push(path);
+        }
+        i += 1;
+    }
+}
+
+fn required_fields() -> Vec<String> {
+    let mut v: Vec<String> = Vec.new();
+    v.push(kutil.string_from_str("cinematic_affordances"));
+    v.push(kutil.string_from_str("confidence"));
+    v.push(kutil.string_from_str("domain"));
+    v.push(kutil.string_from_str("dramatic_operations"));
+    v.push(kutil.string_from_str("misuse_risks"));
+    v.push(kutil.string_from_str("mutation_requirements"));
+    v.push(kutil.string_from_str("non_transferable_surface"));
+    v.push(kutil.string_from_str("observed_structure"));
+    v.push(kutil.string_from_str("pattern_id"));
+    v.push(kutil.string_from_str("production_cost"));
+    v.push(kutil.string_from_str("source_refs"));
+    v.push(kutil.string_from_str("source_tier"));
+    v.push(kutil.string_from_str("title"));
+    v.push(kutil.string_from_str("transferable_structure"));
+    v
+}
+
+fn truthy(v: &kjson.Json) -> bool {
+    match v {
+        kjson.Json.Null => false,
+        kjson.Json.Bool(b) => b,
+        kjson.Json.Int(n) => n != 0,
+        kjson.Json.Float(n) => n != 0.0,
+        kjson.Json.Str(s) => s.len() > 0,
+        kjson.Json.Array(items) => items.len() > 0,
+        kjson.Json.Object(items) => items.len() > 0,
+    }
+}
+
+fn validate_file(path: &str) -> Vec<String> {
+    let mut errors: Vec<String> = Vec.new();
+    let text = kutil.read_text(path);
+    if !kjson.parse_ok(text.as_str()) {
+        let mut msg = String.new();
+        msg.push_str(path);
+        msg.push_str(": invalid JSON: parse error");
+        errors.push(msg);
+        return errors;
+    }
+    let data = kjson.parse_json(text.as_str());
+    let req = required_fields();
+    let mut missing: Vec<String> = Vec.new();
+    let mut i: usize = 0;
+    while i < req.len() {
+        if !kjson.object_has(&data, req[i].as_str()) {
+            missing.push(kutil.string_from_str(req[i].as_str()));
+        }
+        i += 1;
+    }
+    if missing.len() > 0 {
+        kutil.sort_strings(&mut missing);
+        let mut msg = String.new();
+        msg.push_str(path);
+        msg.push_str(": missing fields: ");
+        i = 0;
+        while i < missing.len() {
+            if i > 0 { msg.push_str(", "); }
+            msg.push_str(missing[i].as_str());
+            i += 1;
+        }
+        errors.push(msg);
+    }
+    let stem = kutil.stem_of(path);
+    let pid = kjson.as_str(&kjson.object_get(&data, "pattern_id"));
+    if !str_eq(pid.as_str(), stem.as_str()) {
+        let mut msg = String.new();
+        msg.push_str(path);
+        msg.push_str(": pattern_id must equal filename stem");
+        errors.push(msg);
+    }
+    if !truthy(&kjson.object_get(&data, "observed_structure")) {
+        let mut msg = String.new();
+        msg.push_str(path);
+        msg.push_str(": observed_structure must not be empty");
+        errors.push(msg);
+    }
+    let mutation = kjson.object_get(&data, "mutation_requirements");
+    let required = kjson.object_get(&mutation, "required");
+    let vars = kjson.object_get(&mutation, "variables");
+    let req_true = match required { kjson.Json.Bool(b) => b, kjson.Json.Null => false, kjson.Json.Int(_) => false, kjson.Json.Float(_) => false, kjson.Json.Str(_) => false, kjson.Json.Array(_) => false, kjson.Json.Object(_) => false };
+    if !req_true || !truthy(&vars) {
+        let mut msg = String.new();
+        msg.push_str(path);
+        msg.push_str(": mutation must be required and define variables");
+        errors.push(msg);
+    }
+    if !truthy(&kjson.object_get(&data, "source_refs")) {
+        let mut msg = String.new();
+        msg.push_str(path);
+        msg.push_str(": provenance is required");
+        errors.push(msg);
+    }
+    let conf = kjson.object_get(&data, "confidence");
+    if !kjson.is_number(&conf) || kjson.as_f64(&conf) < 0.0 || kjson.as_f64(&conf) > 1.0 {
+        let mut msg = String.new();
+        msg.push_str(path);
+        msg.push_str(": confidence must be between 0 and 1");
+        errors.push(msg);
+    }
+    if !truthy(&kjson.object_get(&data, "transferable_structure")) || !truthy(&kjson.object_get(&data, "non_transferable_surface")) {
+        let mut msg = String.new();
+        msg.push_str(path);
+        msg.push_str(": transferable and non-transferable structure are required");
+        errors.push(msg);
+    }
+    errors
+}
+
+fn main() -> i32 {
+    let mut root = kutil.arg_option("--root");
+    if root.len() == 0 {
+        root = kutil.find_skill_root();
+    } else {
+        root = kutil.realpath_of(root.as_str());
+    }
+    let pattern_root = kutil.join_path(root.as_str(), "references/patterns");
+    let mut paths: Vec<String> = Vec.new();
+    walk_json(pattern_root.as_str(), &mut paths);
+    kutil.sort_strings(&mut paths);
+    let mut errors: Vec<String> = Vec.new();
+    let mut seen_ids: Vec<String> = Vec.new();
+    let mut seen_paths: Vec<String> = Vec.new();
+    let mut i: usize = 0;
+    while i < paths.len() {
+        let file_errors = validate_file(paths[i].as_str());
+        let mut j: usize = 0;
+        while j < file_errors.len() {
+            errors.push(kutil.string_from_str(file_errors[j].as_str()));
+            j += 1;
+        }
+        let text = kutil.read_text(paths[i].as_str());
+        if kjson.parse_ok(text.as_str()) {
+            let data = kjson.parse_json(text.as_str());
+            let pid = kjson.object_get(&data, "pattern_id");
+            if kjson.is_str(&pid) {
+                let id = kjson.as_str(&pid);
+                let mut found = false;
+                let mut k: usize = 0;
+                while k < seen_ids.len() {
+                    if str_eq(seen_ids[k].as_str(), id.as_str()) {
+                        let mut msg = String.new();
+                        msg.push_str("duplicate pattern_id ");
+                        msg.push_str(id.as_str());
+                        msg.push_str(": ");
+                        msg.push_str(seen_paths[k].as_str());
+                        msg.push_str(" and ");
+                        msg.push_str(paths[i].as_str());
+                        errors.push(msg);
+                        found = true;
+                        break;
+                    }
+                    k += 1;
+                }
+                if !found {
+                    seen_ids.push(id);
+                    seen_paths.push(kutil.string_from_str(paths[i].as_str()));
+                }
+            }
+        }
+        i += 1;
+    }
+    let mut report = kjson.json_object();
+    if errors.len() == 0 {
+        report = kjson.object_set(report, "status", kjson.json_str("PASS"));
+    } else {
+        report = kjson.object_set(report, "status", kjson.json_str("FAIL"));
+    }
+    report = kjson.object_set(report, "pattern_count", kjson.json_int(paths.len() as i64));
+    report = kjson.object_set(report, "unique_pattern_ids", kjson.json_int(seen_ids.len() as i64));
+    let mut errj = kjson.json_array();
+    i = 0;
+    while i < errors.len() {
+        errj = kjson.array_push(errj, kjson.json_str(errors[i].as_str()));
+        i += 1;
+    }
+    report = kjson.object_set(report, "errors", errj);
+    println_str(kjson.dumps_indent2(&report).as_str());
+    if errors.len() == 0 { 0 } else { 1 }
+}

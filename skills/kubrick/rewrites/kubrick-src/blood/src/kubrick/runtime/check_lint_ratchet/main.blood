@@ -1,0 +1,392 @@
+mod kutil;
+mod kjson;
+mod kextra;
+
+fn rel_key(filename: &str, root: &str) -> String {
+    let resolved = kutil.realpath_of(filename);
+    let prefix = kutil.realpath_of(root);
+    if kutil.starts_with_str(resolved.as_str(), prefix.as_str()) {
+        let mut rest = kutil.slice_str(resolved.as_str(), prefix.len(), resolved.len());
+        if kutil.starts_with_str(rest.as_str(), "/") {
+            rest = kutil.slice_str(rest.as_str(), 1, rest.len());
+        }
+        return rest;
+    }
+    kutil.string_from_str(filename)
+}
+
+fn ruff_counts(text: &str, root: &str) -> kjson.Json {
+    let mut counts = kjson.json_object();
+    let trimmed = kutil.trim_ascii(text);
+    let data = if trimmed.len() == 0 { kjson.json_array() } else { kjson.parse_json(trimmed.as_str()) };
+    if !kjson.is_array(&data) {
+        return counts;
+    }
+    let mut i: usize = 0;
+    while i < kjson.array_len(&data) {
+        let item = kjson.array_get(&data, i);
+        if kjson.is_object(&item) {
+            let filename = kjson.object_get(&item, "filename");
+            if kjson.is_str(&filename) {
+                let key = rel_key(kjson.as_str(&filename).as_str(), root);
+                let prev = if kjson.object_has(&counts, key.as_str()) { kjson.as_i64(&kjson.object_get(&counts, key.as_str())) } else { 0 };
+                counts = kjson.object_set(counts, key.as_str(), kjson.json_int(prev + 1));
+            }
+        }
+        i += 1;
+    }
+    counts
+}
+
+fn mypy_line_key(line: &str) -> String {
+    let replaced = kutil.replace_all(line, "\\", "/");
+    let trimmed = kutil.trim_ascii(replaced.as_str());
+    // ((?:scripts|src/kubrick(?:/[^/:]+)*)/[^:]+\.py):\d+(?::\d+)?: error:
+    if !(kutil.starts_with_str(trimmed.as_str(), "scripts/") || kutil.starts_with_str(trimmed.as_str(), "src/kubrick/") || str_eq(trimmed.as_str(), "src/kubrick")) {
+        // also src/kubrick.py? pattern is src/kubrick(?:/[^/:]+)*/[^:]+\.py
+        if !kutil.starts_with_str(trimmed.as_str(), "src/kubrick") {
+            return String.new();
+        }
+    }
+    let colon = kutil.index_of_str(trimmed.as_str(), ".py:");
+    if colon < 0 {
+        return String.new();
+    }
+    let path = kutil.slice_str(trimmed.as_str(), 0, (colon as usize) + 3);
+    let rest = kutil.slice_str(trimmed.as_str(), (colon as usize) + 4, trimmed.len());
+    // rest should be digits then optional :digits then : error:
+    let rb = rest.as_bytes();
+    let mut i: usize = 0;
+    if i >= rb.len() || rb[i] < 48 || rb[i] > 57 { return String.new(); }
+    while i < rb.len() && rb[i] >= 48 && rb[i] <= 57 { i += 1; }
+    if i < rb.len() && rb[i] == 58 {
+        i += 1;
+        if i >= rb.len() || rb[i] < 48 || rb[i] > 57 { return String.new(); }
+        while i < rb.len() && rb[i] >= 48 && rb[i] <= 57 { i += 1; }
+    }
+    let tail = kutil.slice_str(rest.as_str(), i, rest.len());
+    if !kutil.starts_with_str(tail.as_str(), ": error:") {
+        return String.new();
+    }
+    if !(kutil.starts_with_str(path.as_str(), "scripts/") || kutil.starts_with_str(path.as_str(), "src/kubrick/")) {
+        return String.new();
+    }
+    path
+}
+
+fn mypy_counts(text: &str) -> kjson.Json {
+    let mut counts = kjson.json_object();
+    let lines = kutil.split_lines_str(text);
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let key = mypy_line_key(lines[i].as_str());
+        if key.len() > 0 {
+            let prev = if kjson.object_has(&counts, key.as_str()) { kjson.as_i64(&kjson.object_get(&counts, key.as_str())) } else { 0 };
+            counts = kjson.object_set(counts, key.as_str(), kjson.json_int(prev + 1));
+        }
+        i += 1;
+    }
+    counts
+}
+
+fn run_module(root: &str, modname: &str, args: &str, extra_env: &str) -> kextra.Capture {
+    let mut cmd = String.new();
+    cmd.push_str("cd ");
+    cmd.push_str(kextra.shell_quote(root).as_str());
+    cmd.push_str(" && ");
+    if extra_env.len() > 0 {
+        cmd.push_str(extra_env);
+        cmd.push_str(" ");
+    }
+    cmd.push_str("python3 -m ");
+    cmd.push_str(modname);
+    cmd.push_str(" ");
+    cmd.push_str(args);
+    kextra.capture_shell(cmd.as_str())
+}
+
+fn combined(cap: &kextra.Capture) -> String {
+    let mut out = String.new();
+    out.push_str(cap.stdout.as_str());
+    out.push_str(cap.stderr.as_str());
+    out
+}
+
+fn collect_py(root: &str, rel: &str, prefix_filter: &str, only_test: bool) -> Vec<String> {
+    let base = kutil.join_path(root, rel);
+    let walked = kextra.walk_files(base.as_str());
+    let mut found: Vec<String> = Vec.new();
+    let mut i: usize = 0;
+    while i < walked.len() {
+        if kutil.ends_with_str(walked[i].as_str(), ".py") {
+            let name = kutil.basename_of(walked[i].as_str());
+            let mut ok = true;
+            if only_test {
+                ok = kutil.starts_with_str(name.as_str(), "test_") && !kutil.contains_str(walked[i].as_str(), "/");
+            }
+            if ok {
+                let mut full = String.new();
+                full.push_str(rel);
+                full.push_str("/");
+                full.push_str(walked[i].as_str());
+                if prefix_filter.len() == 0 || kutil.starts_with_str(full.as_str(), prefix_filter) {
+                    found.push(full);
+                }
+            }
+        }
+        i += 1;
+    }
+    kutil.sort_strings(&mut found);
+    found
+}
+
+fn join_args(files: &Vec<String>) -> String {
+    let mut out = String.new();
+    let mut i: usize = 0;
+    while i < files.len() {
+        if i > 0 { out.push_str(" "); }
+        out.push_str(kextra.shell_quote(files[i].as_str()).as_str());
+        i += 1;
+    }
+    out
+}
+
+fn merge_counts(a: kjson.Json, b: &kjson.Json) -> kjson.Json {
+    let mut out = a;
+    let keys = kjson.object_keys(b);
+    let mut i: usize = 0;
+    while i < keys.len() {
+        let prev = if kjson.object_has(&out, keys[i].as_str()) { kjson.as_i64(&kjson.object_get(&out, keys[i].as_str())) } else { 0 };
+        out = kjson.object_set(out, keys[i].as_str(), kjson.json_int(prev + kjson.as_i64(&kjson.object_get(b, keys[i].as_str()))));
+        i += 1;
+    }
+    out
+}
+
+fn load_tool_section(data: &kjson.Json, tool: &str) -> kjson.Json {
+    let mut out = kjson.json_object();
+    let section = kjson.object_get(data, tool);
+    if !kjson.is_object(&section) {
+        return out;
+    }
+    let keys = kjson.object_keys(&section);
+    let mut i: usize = 0;
+    while i < keys.len() {
+        let v = kjson.object_get(&section, keys[i].as_str());
+        match v {
+            kjson.Json.Int(n) => {
+                out = kjson.object_set(out, keys[i].as_str(), kjson.json_int(n));
+            }
+            kjson.Json.Null => {}
+            kjson.Json.Bool(_) => {}
+            kjson.Json.Float(_) => {}
+            kjson.Json.Str(_) => {}
+            kjson.Json.Array(_) => {}
+            kjson.Json.Object(_) => {}
+        }
+        i += 1;
+    }
+    out
+}
+
+fn count_of(section: &kjson.Json, name: &str) -> i64 {
+    if kjson.object_has(section, name) { kjson.as_i64(&kjson.object_get(section, name)) } else { 0 }
+}
+
+fn union_keys(a: &kjson.Json, b: &kjson.Json) -> Vec<String> {
+    let mut keys = kjson.object_keys(a);
+    let bk = kjson.object_keys(b);
+    let mut i: usize = 0;
+    while i < bk.len() {
+        let mut found = false;
+        let mut j: usize = 0;
+        while j < keys.len() {
+            if str_eq(keys[j].as_str(), bk[i].as_str()) { found = true; break; }
+            j += 1;
+        }
+        if !found { keys.push(kutil.string_from_str(bk[i].as_str())); }
+        i += 1;
+    }
+    kutil.sort_strings(&mut keys);
+    keys
+}
+
+fn positive_sorted(counts: &kjson.Json) -> kjson.Json {
+    let mut keys = kjson.object_keys(counts);
+    kutil.sort_strings(&mut keys);
+    let mut out = kjson.json_object();
+    let mut i: usize = 0;
+    while i < keys.len() {
+        let n = kjson.as_i64(&kjson.object_get(counts, keys[i].as_str()));
+        if n > 0 {
+            out = kjson.object_set(out, keys[i].as_str(), kjson.json_int(n));
+        }
+        i += 1;
+    }
+    out
+}
+
+fn fail_tool(msg: &str, code: i32) -> i32 {
+    eprint_str("lint ratchet: ");
+    eprintln_str(msg);
+    code
+}
+
+fn main() -> i32 {
+    let root = kutil.find_skill_root();
+    let ruff_cap = run_module(root.as_str(), "ruff", "check scripts src/kubrick --output-format json --exit-zero", "");
+    let ruff_comb = combined(&ruff_cap);
+    if ruff_cap.code != 0 && kutil.contains_str(ruff_comb.as_str(), "No module named ruff") {
+        return fail_tool("ruff is not installed", 3);
+    }
+    if ruff_cap.code != 0 && ruff_cap.code != 1 {
+        let mut msg = String.new();
+        msg.push_str("ruff exited ");
+        msg.push_str(kutil.i64_to_string(ruff_cap.code as i64).as_str());
+        msg.push_str(": ");
+        let trimmed = kutil.trim_ascii(ruff_comb.as_str());
+        let clip = if trimmed.len() > 500 { kutil.slice_str(trimmed.as_str(), 0, 500) } else { trimmed };
+        msg.push_str(clip.as_str());
+        return fail_tool(msg.as_str(), 2);
+    }
+    let ruff = ruff_counts(ruff_cap.stdout.as_str(), root.as_str());
+
+    let src_files = collect_py(root.as_str(), "src/kubrick", "", false);
+    let test_files = collect_py(root.as_str(), "scripts", "", true);
+    let mut mypy_args = String.new();
+    mypy_args.push_str("--follow-imports=skip --ignore-missing-imports --no-error-summary --hide-error-context --explicit-package-bases ");
+    mypy_args.push_str(join_args(&src_files).as_str());
+    let mut env = String.new();
+    env.push_str("MYPYPATH=");
+    env.push_str(kextra.shell_quote(kutil.join_path(root.as_str(), "src").as_str()).as_str());
+    let mypy_src = run_module(root.as_str(), "mypy", mypy_args.as_str(), env.as_str());
+    let mypy_comb = combined(&mypy_src);
+    if mypy_src.code != 0 && kutil.contains_str(mypy_comb.as_str(), "No module named mypy") {
+        return fail_tool("mypy is not installed", 3);
+    }
+    if mypy_src.code != 0 && mypy_src.code != 1 {
+        let mut msg = String.new();
+        msg.push_str("mypy exited ");
+        msg.push_str(kutil.i64_to_string(mypy_src.code as i64).as_str());
+        msg.push_str(": ");
+        let trimmed = kutil.trim_ascii(mypy_comb.as_str());
+        let clip = if trimmed.len() > 500 { kutil.slice_str(trimmed.as_str(), 0, 500) } else { trimmed };
+        msg.push_str(clip.as_str());
+        return fail_tool(msg.as_str(), 2);
+    }
+    let mut mypy = mypy_counts(mypy_src.stdout.as_str());
+    if test_files.len() > 0 {
+        let mut targs = String.new();
+        targs.push_str("--follow-imports=skip --ignore-missing-imports --no-error-summary --hide-error-context ");
+        targs.push_str(join_args(&test_files).as_str());
+        let mypy_test = run_module(root.as_str(), "mypy", targs.as_str(), "");
+        let tcomb = combined(&mypy_test);
+        if mypy_test.code != 0 && kutil.contains_str(tcomb.as_str(), "No module named mypy") {
+            return fail_tool("mypy is not installed", 3);
+        }
+        if mypy_test.code != 0 && mypy_test.code != 1 {
+            let mut msg = String.new();
+            msg.push_str("mypy exited ");
+            msg.push_str(kutil.i64_to_string(mypy_test.code as i64).as_str());
+            msg.push_str(": ");
+            let trimmed = kutil.trim_ascii(tcomb.as_str());
+            let clip = if trimmed.len() > 500 { kutil.slice_str(trimmed.as_str(), 0, 500) } else { trimmed };
+            msg.push_str(clip.as_str());
+            return fail_tool(msg.as_str(), 2);
+        }
+        mypy = merge_counts(mypy, &mypy_counts(mypy_test.stdout.as_str()));
+    }
+
+    if kutil.arg_flag("--update") {
+        let mut payload = kjson.json_object();
+        payload = kjson.object_set(payload, "schema_version", kjson.json_str("1.0.0"));
+        payload = kjson.object_set(payload, "ruff", positive_sorted(&ruff));
+        payload = kjson.object_set(payload, "mypy", positive_sorted(&mypy));
+        let path = kutil.join_path(root.as_str(), "scripts/lint_baseline.json");
+        let mut body = kjson.dumps_indent2(&payload);
+        body.push_str("\n");
+        kutil.write_text(path.as_str(), body.as_str());
+        println_str("lint ratchet: baseline written to scripts/lint_baseline.json");
+        return 0;
+    }
+    let baseline_path = kutil.join_path(root.as_str(), "scripts/lint_baseline.json");
+    if !kextra.is_file(baseline_path.as_str()) {
+        eprintln_str("lint ratchet: baseline missing; run with --update");
+        return 2;
+    }
+    let baseline_data = kjson.parse_json(kutil.read_text(baseline_path.as_str()).as_str());
+    let base_ruff = load_tool_section(&baseline_data, "ruff");
+    let base_mypy = load_tool_section(&baseline_data, "mypy");
+    let mut regressions: Vec<String> = Vec.new();
+    let mut tightenings: Vec<String> = Vec.new();
+    let rkeys = union_keys(&base_ruff, &ruff);
+    let mut i: usize = 0;
+    while i < rkeys.len() {
+        let now = count_of(&ruff, rkeys[i].as_str());
+        let was = count_of(&base_ruff, rkeys[i].as_str());
+        if now > was {
+            let mut line = String.new();
+            line.push_str("RATCHET FAIL ruff ");
+            line.push_str(rkeys[i].as_str());
+            line.push_str(": ");
+            line.push_str(kutil.i64_to_string(now).as_str());
+            line.push_str(" > ");
+            line.push_str(kutil.i64_to_string(was).as_str());
+            regressions.push(line);
+        } else if now < was {
+            let mut line = String.new();
+            line.push_str("RATCHET TIGHTEN ruff ");
+            line.push_str(rkeys[i].as_str());
+            line.push_str(": ");
+            line.push_str(kutil.i64_to_string(now).as_str());
+            line.push_str(" < ");
+            line.push_str(kutil.i64_to_string(was).as_str());
+            tightenings.push(line);
+        }
+        i += 1;
+    }
+    let mkeys = union_keys(&base_mypy, &mypy);
+    i = 0;
+    while i < mkeys.len() {
+        let now = count_of(&mypy, mkeys[i].as_str());
+        let was = count_of(&base_mypy, mkeys[i].as_str());
+        if now > was {
+            let mut line = String.new();
+            line.push_str("RATCHET FAIL mypy ");
+            line.push_str(mkeys[i].as_str());
+            line.push_str(": ");
+            line.push_str(kutil.i64_to_string(now).as_str());
+            line.push_str(" > ");
+            line.push_str(kutil.i64_to_string(was).as_str());
+            regressions.push(line);
+        } else if now < was {
+            let mut line = String.new();
+            line.push_str("RATCHET TIGHTEN mypy ");
+            line.push_str(mkeys[i].as_str());
+            line.push_str(": ");
+            line.push_str(kutil.i64_to_string(now).as_str());
+            line.push_str(" < ");
+            line.push_str(kutil.i64_to_string(was).as_str());
+            tightenings.push(line);
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < tightenings.len() {
+        println_str(tightenings[i].as_str());
+        i += 1;
+    }
+    if regressions.len() > 0 {
+        i = 0;
+        while i < regressions.len() {
+            println_str(regressions[i].as_str());
+            i += 1;
+        }
+        return 1;
+    }
+    let tracked = kjson.object_keys(&base_ruff).len() + kjson.object_keys(&base_mypy).len();
+    print_str("lint ratchet: PASS (");
+    print_str(kutil.i64_to_string(tracked as i64).as_str());
+    println_str(" files tracked)");
+    0
+}
