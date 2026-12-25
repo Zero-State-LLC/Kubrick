@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 56
-- Not rewritten: 52
+- Rewritten in Rust: 59
+- Not rewritten: 49
 
 ## Blood (9)
 
@@ -535,7 +535,30 @@ five guardrail checks. Also linted the four action lines on the copied
 myslef-minder plan. Results matched. No-args, `--help`, and `--bogus`
 match the Python script: both print nothing and exit 0.
 
-## Not rewritten (52)
+### `scripts/retime_plan.py` -> `rust/ports/retime_plan.rs`
+
+Compared `--help`, missing `--input`, `--bogus`, the copied myslef-minder
+plan with and without takes, a flux refusal, a bad `--take`, an unknown
+take, a missing input traceback, a written YAML file, and a constructed
+plan with a chained shot, a missing duration, and a clock delta. Stdout,
+stderr, exit code, and the written file matched.
+
+### `scripts/video_prep_common.py` -> `rust/ports/video_prep_common.rs`
+
+Library module. Harness called `closed`, `timeline`, `frame_label_matches`,
+`frames_of`, and `prepare`. Compared the copied myslef-minder plan and
+takes, plus an invalid edit-plan row. Results matched. No-args, `--help`,
+and `--bogus` match the Python script: both print nothing and exit 0.
+
+### `scripts/video_cut_qa.py` -> `rust/ports/video_cut_qa.rs`
+
+Compared `--help`, missing `--input`, `--bogus`, the copied myslef-minder
+plan, takes with a quoted final path, a flux refusal, an unknown take, a
+missing plan, an invalid scene threshold, custom threshold and tolerance,
+and a written YAML file. The proposed ffmpeg commands were not executed.
+Stdout, stderr, exit code, and the written file matched.
+
+## Not rewritten (49)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -566,7 +589,6 @@ continues on this branch.
 - `scripts/production_engine.py`: verified port not completed
 - `scripts/production_surface.py`: verified port not completed
 - `scripts/propose_pattern_evolution.py`: verified port not completed
-- `scripts/retime_plan.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
 - `scripts/run_hermes_evals.py`: verified port not completed
@@ -586,9 +608,7 @@ continues on this branch.
 - `scripts/take_ledger.py`: verified port not completed
 - `scripts/take_qc.py`: verified port not completed
 - `scripts/video_cues.py`: verified port not completed
-- `scripts/video_cut_qa.py`: verified port not completed
 - `scripts/video_packet_bridge.py`: verified port not completed
-- `scripts/video_prep_common.py`: verified port not completed
 - `scripts/video_runbook.py`: verified port not completed
 - `scripts/video_surface.py`: verified port not completed
 - `scripts/vision_observe.py`: verified port not completed
