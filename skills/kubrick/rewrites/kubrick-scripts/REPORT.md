@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 49
-- Not rewritten: 59
+- Rewritten in Rust: 52
+- Not rewritten: 56
 
 ## Blood (9)
 
@@ -458,12 +458,45 @@ references, and the copied myslef-minder plan. Results matched. No-args,
 `--help`, and `--bogus` match the Python script: both print nothing and
 exit 0.
 
-## Not rewritten (59)
+### `scripts/continuity_locks.py` -> `rust/ports/continuity_locks.rs`
+
+Library module. Harness called `normalized_lock`, `resolve_state`,
+`introduced_residue`, `wardrobe_lines`, `prop_assignments`, `is_plain_top`,
+`drift_warnings`, `reference_warnings`, `reference_block`,
+`render_with_locks`, and `strict_enabled`. Compared the copied
+myslef-minder plan, constructed wardrobe and prop plans, a transition
+refusal, plain-top drift, and a reference contradiction. Results matched.
+No-args, `--help`, and `--bogus` match the Python script: both print
+nothing and exit 0.
+
+### `scripts/reference_lint.py` -> `rust/ports/reference_lint.rs`
+
+Library module. Harness called `screen_mode`, `wardrobe_lines_for`,
+`merged_counts`, `prompt_lines`, `frame_locks`, `identity_inputs`,
+`bound_positive`, `bleed_warnings`, `location_warnings`,
+`extra_warnings`, `count_phrase`, `reference_attached`, and
+`declares_feature`. Compared the copied myslef-minder plan and a
+constructed plan with bleed, location contradictions, an empty cast, a
+POV frame, a rear view, and a chained keyframe shot. Results matched.
+No-args, `--help`, and `--bogus` match the Python script: both print
+nothing and exit 0.
+
+### `scripts/provider_capabilities.py` -> `rust/ports/provider_capabilities.rs`
+
+Library module. Harness called capability lookup, model overlay merge,
+pricing, stale warnings, and image and video refusals. Compared the live
+capabilities file, a copied file, a lab-hold overlay, and a copied file
+whose version is not a string. With jsonschema absent, lookup uses the
+provider defaults and `load_model_capabilities` raises `ImportError`.
+Results matched. No-args, `--help`, and `--bogus` match the Python
+script: both print nothing and exit 0.
+
+## Not rewritten (56)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
 
-- `scripts/adapt_grok_imagine.py`: original calls `adapt_provider.py` through Python; a finished port must reproduce adapter behavior, and that adapter is not ported yet
+- `scripts/adapt_grok_imagine.py`: verified port not completed
 - `scripts/adapt_keyframe.py`: verified port not completed
 - `scripts/adapt_provider.py`: verified port not completed
 - `scripts/board_image_gate.py`: verified port not completed
@@ -472,7 +505,6 @@ continues on this branch.
 - `scripts/board_vision.py`: verified port not completed
 - `scripts/build_model_adapter_packet.py`: verified port not completed
 - `scripts/closed_loop_visual_qa.py`: verified port not completed
-- `scripts/continuity_locks.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed
 - `scripts/drift_registry.py`: verified port not completed
 - `scripts/extract_forge_signals.py`: verified port not completed
@@ -494,8 +526,6 @@ continues on this branch.
 - `scripts/production_surface.py`: verified port not completed
 - `scripts/prompt_lint.py`: verified port not completed
 - `scripts/propose_pattern_evolution.py`: verified port not completed
-- `scripts/provider_capabilities.py`: verified port not completed
-- `scripts/reference_lint.py`: verified port not completed
 - `scripts/retime_plan.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
