@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 14
-- Not rewritten: 94
+- Rewritten in Rust: 16
+- Not rewritten: 92
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (14)
+## Rust (16)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -165,7 +165,19 @@ Verified: copied VALID grok packet and expected state with two frames.
 stdout, copied packet files, observation templates, workflow manifest, and
 exit code matched.
 
-## Not rewritten (94)
+### `scripts/compare_frame_state.py` -> `rust/ports/compare_frame_state.rs`
+
+Verified: copied two-frame storyboard VALID; copied residue loss INVALID;
+copied missing frame_id NOT_COMPUTABLE. stdout, `--output` JSON, and exit
+code matched.
+
+### `scripts/runtime_identity.py` -> `rust/ports/runtime_identity.rs`
+
+Library module. Harness called `artifact_digest`, `revision_digest`,
+`value_digest`, `revision_from_text`, and `corpus_identity` on the live
+skill root. Digests matched. No-args behavior matched.
+
+## Not rewritten (92)
 
 These files were not given a verified Blood or Rust port in this
 continuation. That is not a finding that neither language can reproduce
@@ -191,7 +203,6 @@ that were finished; the remaining files still need the same treatment.
 - `scripts/check_repeatability.py`: verified port not completed
 - `scripts/cinematic_project_state.py`: verified port not completed
 - `scripts/closed_loop_visual_qa.py`: verified port not completed
-- `scripts/compare_frame_state.py`: verified port not completed
 - `scripts/compile_brief.py`: verified port not completed
 - `scripts/continuity_locks.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed
@@ -235,7 +246,6 @@ that were finished; the remaining files still need the same treatment.
 - `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
 - `scripts/run_hermes_evals.py`: verified port not completed
 - `scripts/runtime_deps.py`: a Rust harness binary exists, but it was not verified against `missing_modules` / `dependency_missing`
-- `scripts/runtime_identity.py`: verified port not completed
 - `scripts/script_surface.py`: verified port not completed
 - `scripts/sequence_adapt.py`: verified port not completed
 - `scripts/shot_plan.py`: verified port not completed
