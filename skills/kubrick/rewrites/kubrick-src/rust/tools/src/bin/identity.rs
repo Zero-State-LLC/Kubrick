@@ -100,6 +100,7 @@ fn main() {
         eprint!("{}", backend_unavailable_traceback(&missing));
         std::process::exit(1);
     }
+    let started = std::time::Instant::now();
     let model = match kubrick_ports::dinov2::Dinov2::load_default() {
         Ok(model) => model,
         Err(err) => {
@@ -107,6 +108,11 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let elapsed = started.elapsed().as_secs_f64().max(1e-6);
+    let rate = 223.0 / elapsed;
+    eprint!(
+        "\rLoading weights:   0%|          | 0/223 [00:00<?, ?it/s]\rLoading weights: 100%|██████████| 223/223 [00:00<00:00, {rate:.2}it/s]\n"
+    );
     let mut ref_vecs = Vec::new();
     for image in &ref_images {
         let crop = kubrick_ports::png::isolate_subject(image, None);
@@ -515,23 +521,45 @@ fn caret_stripped(line: &str, expr: &str) -> String {
     format!("{}{}", " ".repeat(start), "^".repeat(expr.len()))
 }
 
-fn cosine(a: &[f32], b: &[f32]) -> f64 {
-    let mut dot = 0f64;
-    let mut na = 0f64;
-    let mut nb = 0f64;
-    for i in 0..a.len().min(b.len()) {
-        dot += a[i] as f64 * b[i] as f64;
-        na += a[i] as f64 * a[i] as f64;
-        nb += b[i] as f64 * b[i] as f64;
+fn py_sum(values: impl IntoIterator<Item = f64>) -> f64 {
+    let mut iter = values.into_iter();
+    let Some(first) = iter.next() else {
+        return 0.0;
+    };
+    let mut f_result = first;
+    let mut c = 0.0;
+    for x in iter {
+        let t = f_result + x;
+        if f_result.abs() >= x.abs() {
+            c += (f_result - t) + x;
+        } else {
+            c += (x - t) + f_result;
+        }
+        f_result = t;
     }
+    if c != 0.0 && c.is_finite() {
+        f_result += c;
+    }
+    f_result
+}
+
+fn cosine(a: &[f32], b: &[f32]) -> f64 {
+    let n = a.len().min(b.len());
+    let dot = py_sum((0..n).map(|i| a[i] as f64 * b[i] as f64));
+    let na = py_sum((0..n).map(|i| a[i] as f64 * a[i] as f64));
+    let nb = py_sum((0..n).map(|i| b[i] as f64 * b[i] as f64));
     let denom = na.sqrt() * nb.sqrt();
     if denom == 0.0 { 0.0 } else { dot / denom }
+}
+
+fn round4(value: f64) -> f64 {
+    format!("{value:.4}").parse().unwrap_or(value)
 }
 
 fn score_vec(model: &kubrick_ports::dinov2::Dinov2, image: &kubrick_ports::png::RgbImage, refs: &[Vec<f32>]) -> f64 {
     let vec = model.embed(image);
     let best = refs.iter().map(|r| cosine(&vec, r)).fold(f64::NEG_INFINITY, f64::max);
-    (best * 10000.0).round() / 10000.0
+    round4(best)
 }
 
 fn score_image(model: &kubrick_ports::dinov2::Dinov2, path: &str, refs: &[Vec<f32>]) -> (String, f64, f64) {

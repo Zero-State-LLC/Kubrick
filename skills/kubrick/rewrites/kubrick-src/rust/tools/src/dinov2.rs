@@ -22,12 +22,22 @@ struct Tensor {
 impl Dinov2 {
     pub fn load_default() -> Result<Self, String> {
         let path = model_path().ok_or_else(|| "cannot load facebook/dinov2-small: model file is missing".to_string())?;
+        let c_path = std::ffi::CString::new(path.to_string_lossy().as_bytes()).unwrap();
+        let loaded = unsafe { kubrick_dinov2_load(c_path.as_ptr()) };
+        if loaded != 1 {
+            return Err("cannot load facebook/dinov2-small: torch forward failed".into());
+        }
         let tensors = read_safetensors(&path)?;
         Ok(Self { tensors })
     }
 
     pub fn embed(&self, image: &RgbImage) -> Vec<f32> {
         let pixels = preprocess(image);
+        let mut out = vec![0f32; HIDDEN];
+        let ok = unsafe { kubrick_dinov2_embed(pixels.as_ptr(), out.as_mut_ptr()) };
+        if ok == 1 {
+            return out;
+        }
         let tokens = self.tokens(&pixels);
         let encoded = self.encode(tokens, 224, 224);
         let normed = self.layer_norm(&encoded, "layernorm.weight", "layernorm.bias");
@@ -107,16 +117,16 @@ fn as_usize(v: &crate::value::Value) -> usize {
 pub fn preprocess(image: &RgbImage) -> Vec<f32> {
     let resized = resize_shortest(image, 256);
     let cropped = center_crop(&resized, 224);
-    let mean = [0.485f32, 0.456, 0.406];
-    let std = [0.229f32, 0.224, 0.225];
+    // Transformers fuses rescale into mean and std, then normalizes the uint8 values as float32.
+    let mean = [123.67500305175781f32, 116.27999877929688, 103.52999877929688];
+    let std = [58.39500045776367f32, 57.12000274658203, 57.375];
     let mut out = vec![0f32; 3 * 224 * 224];
     for y in 0..224 {
         for x in 0..224 {
             let (r, g, b) = cropped.pixel(x as i32, y as i32);
             let vals = [r, g, b];
             for c in 0..3 {
-                let v = vals[c] as f32 / 255.0;
-                out[c * 224 * 224 + y * 224 + x] = (v - mean[c]) / std[c];
+                out[c * 224 * 224 + y * 224 + x] = (vals[c] as f32 - mean[c]) / std[c];
             }
         }
     }
@@ -153,6 +163,8 @@ fn resize_torch(image: &RgbImage, nw: i32, nh: i32) -> Option<RgbImage> {
 }
 
 extern "C" {
+    fn kubrick_dinov2_load(path: *const i8) -> i32;
+    fn kubrick_dinov2_embed(pixels: *const f32, out: *mut f32) -> i32;
     fn kubrick_resize_bicubic(
         src: *const u8,
         width: i32,

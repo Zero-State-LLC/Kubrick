@@ -252,7 +252,13 @@ Verification: the suite matched stdout, stderr, exit code, and `out/kubrick/eval
 
 ### `tools/board_calibration/identity.py`
 Port: `rewrites/kubrick-src/rust/tools/src/bin/identity.rs`
-Verification: `--help`, the missing-`--out` error, and `--report` matched. `--report` and `--out` with no value matched the argparse error and exit 2. A missing `--manifest` path matched the `FileNotFoundError` traceback and exit 1 on Python 3.12 and Python 3.13. The default manifest matched the missing-ref traceback and exit 1. With torch absent, the port matched the `BackendUnavailable` traceback. A two-item JPEG manifest with a WebP reference matched stdout, the written JSON, and exit 0. Scores were `0.9656` and `0.7979`. Scoring runs DINOv2 in the Rust port. JPEG and WebP decode uses libjpeg and libwebp. Resize follows the torchvision uint8 bicubic path used by the installed Transformers processor.
+Verification: `--help`, including `COLUMNS=80`, matched. The missing-`--out` error and `--report` matched. A missing `--manifest` path matched the `FileNotFoundError` traceback and exit 1. The default manifest matched the missing-ref traceback and exit 1. With torch absent, the port matched the `BackendUnavailable` traceback.
+
+Scoring now runs the DINOv2 forward pass in libtorch and normalizes pixels with the same fused mean and std the Transformers processor uses. On the thumbnail JPEG boards and WebP reference, stdout, written JSON, and exit 0 matched. Auto scores were `0.9656` and `0.7979`. The same pair with the v3 thumbnail also matched, including JSON. A larger 768x1365 JPEG and WebP fixture matched as well: auto `0.9448` and `0.7981`, full `0.9448` and `0.7905`.
+
+Stderr now includes the Transformers progress lines `Loading weights: ... 0/223` and `Loading weights: ... 223/223`. The `it/s` field is a measured rate, and Python itself prints a different rate on each run.
+
+The full-size files named in the independent check, `/tmp/ksrc7/idfix/boards/01-board.jpg`, `01-board-v3.jpg`, and `boards/headlock/ref05.webp`, are not on this machine. The manifest hashes for those boards were not found locally, so the reported `0.8444` and `0.7776` scores were not rerun here.
 
 ### `src/kubrick/surfaces/design_surface.py`
 Port: `rewrites/kubrick-src/rust/tools/src/bin/design_surface.rs`
