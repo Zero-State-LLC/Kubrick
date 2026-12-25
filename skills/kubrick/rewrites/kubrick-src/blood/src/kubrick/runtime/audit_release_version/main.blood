@@ -1,0 +1,390 @@
+mod kutil;
+mod kjson;
+mod kextra;
+
+fn read_or_empty(path: &str) -> String {
+    if !kextra.is_file(path) {
+        return String.new();
+    }
+    kutil.read_text(path)
+}
+
+fn json_str_or_null(v: &str, present: bool) -> kjson.Json {
+    if present { kjson.json_str(v) } else { kjson.json_null() }
+}
+
+fn mismatch(file: &str, expected: kjson.Json, observed: kjson.Json, reason: &str) -> kjson.Json {
+    let mut o = kjson.json_object();
+    o = kjson.object_set(o, "file", kjson.json_str(file));
+    o = kjson.object_set(o, "expected", expected);
+    o = kjson.object_set(o, "observed", observed);
+    o = kjson.object_set(o, "reason", kjson.json_str(reason));
+    o
+}
+
+fn manifest_version(path: &str) -> String {
+    let text = read_or_empty(path);
+    if text.len() == 0 {
+        return String.new();
+    }
+    if !kjson.parse_ok(text.as_str()) {
+        return String.new();
+    }
+    let data = kjson.parse_json(text.as_str());
+    if !kjson.is_object(&data) {
+        return String.new();
+    }
+    let v = kjson.object_get(&data, "version");
+    if kjson.is_str(&v) {
+        return kjson.as_str(&v);
+    }
+    String.new()
+}
+
+fn manifest_version_present(path: &str) -> bool {
+    let text = read_or_empty(path);
+    if text.len() == 0 || !kjson.parse_ok(text.as_str()) {
+        return false;
+    }
+    let data = kjson.parse_json(text.as_str());
+    if !kjson.is_object(&data) {
+        return false;
+    }
+    kjson.is_str(&kjson.object_get(&data, "version"))
+}
+
+fn is_digit(b: u8) -> bool { b >= 48 && b <= 57 }
+
+fn search_skill_version(text: &str) -> String {
+    let lines = kutil.split_lines_str(text);
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let line = lines[i].as_str();
+        if kutil.starts_with_str(line, "version:") {
+            let rest = kutil.slice_str(line, 8, line.len());
+            let trimmed = kutil.trim_ascii(rest.as_str());
+            // [^\s]+
+            let b = trimmed.as_bytes();
+            let mut j: usize = 0;
+            while j < b.len() && b[j] != 32 && b[j] != 9 && b[j] != 10 && b[j] != 13 {
+                j += 1;
+            }
+            if j > 0 {
+                return kutil.slice_str(trimmed.as_str(), 0, j);
+            }
+        }
+        i += 1;
+    }
+    String.new()
+}
+
+fn search_readme_version(text: &str) -> String {
+    let needle = "<em>";
+    let mut start: usize = 0;
+    loop {
+        let rest = kutil.slice_str(text, start, text.len());
+        let idx = kutil.index_of_str(rest.as_str(), needle);
+        if idx < 0 {
+            return String.new();
+        }
+        let pos = start + (idx as usize) + 4;
+        let b = text.as_bytes();
+        if pos + 5 <= b.len() && b[pos] == 48 && b[pos + 1] == 46 {
+            let mut j = pos + 2;
+            let mut digits = 0;
+            while j < b.len() && is_digit(b[j]) { j += 1; digits += 1; }
+            if digits > 0 && j < b.len() && b[j] == 46 {
+                j += 1;
+                let mut d2 = 0;
+                while j < b.len() && is_digit(b[j]) { j += 1; d2 += 1; }
+                if d2 > 0 {
+                    let next_bad = j < b.len() && (is_digit(b[j]) || b[j] == 46);
+                    if !next_bad {
+                        return kutil.slice_str(text, pos, j);
+                    }
+                }
+            }
+        }
+        start = start + (idx as usize) + 1;
+        if start >= text.len() {
+            return String.new();
+        }
+    }
+    String.new()
+}
+
+fn search_changelog_version(text: &str) -> String {
+    let lines = kutil.split_lines_str(text);
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let line = lines[i].as_str();
+        if kutil.starts_with_str(line, "## [0.") {
+            let b = line.as_bytes();
+            // ## [(0.\d+\.\d+)]
+            let mut j: usize = 4;
+            if j < b.len() && b[j] == 48 && j + 1 < b.len() && b[j + 1] == 46 {
+                j += 2;
+                let mut d1 = 0;
+                while j < b.len() && is_digit(b[j]) { j += 1; d1 += 1; }
+                if d1 > 0 && j < b.len() && b[j] == 46 {
+                    j += 1;
+                    let mut d2 = 0;
+                    while j < b.len() && is_digit(b[j]) { j += 1; d2 += 1; }
+                    if d2 > 0 && j < b.len() && b[j] == 93 {
+                        return kutil.slice_str(line, 4, j);
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    String.new()
+}
+
+fn search_engine_schema(text: &str) -> String {
+    let lines = kutil.split_lines_str(text);
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let line = lines[i].as_str();
+        if kutil.starts_with_str(line, "SCHEMA_VERSION = \"") {
+            let rest = kutil.slice_str(line, 18, line.len());
+            let q = kutil.index_of_str(rest.as_str(), "\"");
+            if q >= 0 {
+                return kutil.slice_str(rest.as_str(), 0, q as usize);
+            }
+        }
+        i += 1;
+    }
+    String.new()
+}
+
+fn search_compiler_schema(text: &str) -> String {
+    let needle = "\"schema_version\": \"";
+    let idx = kutil.index_of_str(text, needle);
+    if idx < 0 {
+        return String.new();
+    }
+    let start = (idx as usize) + needle.len();
+    let rest = kutil.slice_str(text, start, text.len());
+    let q = kutil.index_of_str(rest.as_str(), "\"");
+    if q < 0 {
+        return String.new();
+    }
+    kutil.slice_str(rest.as_str(), 0, q as usize)
+}
+
+fn pyproject_version(text: &str) -> String {
+    let idx = kutil.index_of_str(text, "[project]");
+    if idx < 0 {
+        return String.new();
+    }
+    let after = kutil.slice_str(text, (idx as usize) + 9, text.len());
+    let next = kutil.index_of_str(after.as_str(), "[");
+    let section = if next < 0 { after } else { kutil.slice_str(after.as_str(), 0, next as usize) };
+    let lines = kutil.split_lines_str(section.as_str());
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let trimmed = kutil.trim_ascii(lines[i].as_str());
+        if kutil.starts_with_str(trimmed.as_str(), "version") {
+            let rest = kutil.trim_ascii(kutil.slice_str(trimmed.as_str(), 7, trimmed.len()).as_str());
+            if kutil.starts_with_str(rest.as_str(), "=") {
+                let after_eq = kutil.trim_ascii(kutil.slice_str(rest.as_str(), 1, rest.len()).as_str());
+                if kutil.starts_with_str(after_eq.as_str(), "\"") {
+                    let body = kutil.slice_str(after_eq.as_str(), 1, after_eq.len());
+                    let q = kutil.index_of_str(body.as_str(), "\"");
+                    if q >= 0 {
+                        return kutil.slice_str(body.as_str(), 0, q as usize);
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    String.new()
+}
+
+fn record(decls: kjson.Json, mismatches: kjson.Json, file: &str, expected: &str, observed: &str, present: bool) -> kjson.Json {
+    // returns object {decls, mismatches} packed as array? keep two outs via object
+    let mut next_decls = kjson.object_set(decls, file, json_str_or_null(observed, present));
+    let mut next_mis = mismatches;
+    if !(present && str_eq(observed, expected)) {
+        let reason = if present { "version mismatch" } else { "missing file" };
+        next_mis = kjson.array_push(next_mis, mismatch(file, kjson.json_str(expected), json_str_or_null(observed, present), reason));
+    }
+    let mut pack = kjson.json_object();
+    pack = kjson.object_set(pack, "decls", next_decls);
+    pack = kjson.object_set(pack, "mismatches", next_mis);
+    pack
+}
+
+fn main() -> i32 {
+    let root = kutil.find_skill_root();
+    let version_path = kutil.join_path(root.as_str(), "VERSION");
+    let expected = if kextra.is_file(version_path.as_str()) {
+        kutil.trim_ascii(kutil.read_text(version_path.as_str()).as_str())
+    } else {
+        String.new()
+    };
+    let mut declarations = kjson.json_object();
+    if expected.len() == 0 {
+        declarations = kjson.object_set(declarations, "VERSION", kjson.json_null());
+    } else {
+        declarations = kjson.object_set(declarations, "VERSION", kjson.json_str(expected.as_str()));
+    }
+    let mut mismatches = kjson.json_array();
+    if expected.len() == 0 {
+        mismatches = kjson.array_push(mismatches, mismatch("VERSION", kjson.json_str("non-empty version"), kjson.json_null(), "missing file"));
+    }
+    let man_path = kutil.join_path(root.as_str(), "kubrick.manifest.yaml");
+    let man_present = manifest_version_present(man_path.as_str());
+    let man_ver = manifest_version(man_path.as_str());
+    let mut pack = record(declarations, mismatches, "kubrick.manifest.yaml", expected.as_str(), man_ver.as_str(), man_present);
+    declarations = kjson.object_get(&pack, "decls");
+    mismatches = kjson.object_get(&pack, "mismatches");
+
+    let py_text = read_or_empty(kutil.join_path(root.as_str(), "pyproject.toml").as_str());
+    let py_ver = pyproject_version(py_text.as_str());
+    pack = record(declarations, mismatches, "pyproject.toml", expected.as_str(), py_ver.as_str(), py_ver.len() > 0);
+    declarations = kjson.object_get(&pack, "decls");
+    mismatches = kjson.object_get(&pack, "mismatches");
+
+    let skill_ver = search_skill_version(read_or_empty(kutil.join_path(root.as_str(), "SKILL.md").as_str()).as_str());
+    pack = record(declarations, mismatches, "SKILL.md", expected.as_str(), skill_ver.as_str(), skill_ver.len() > 0);
+    declarations = kjson.object_get(&pack, "decls");
+    mismatches = kjson.object_get(&pack, "mismatches");
+
+    let readme_ver = search_readme_version(read_or_empty(kutil.join_path(root.as_str(), "README.md").as_str()).as_str());
+    pack = record(declarations, mismatches, "README.md", expected.as_str(), readme_ver.as_str(), readme_ver.len() > 0);
+    declarations = kjson.object_get(&pack, "decls");
+    mismatches = kjson.object_get(&pack, "mismatches");
+
+    let ch_ver = search_changelog_version(read_or_empty(kutil.join_path(root.as_str(), "CHANGELOG.md").as_str()).as_str());
+    pack = record(declarations, mismatches, "CHANGELOG.md", expected.as_str(), ch_ver.as_str(), ch_ver.len() > 0);
+    declarations = kjson.object_get(&pack, "decls");
+    mismatches = kjson.object_get(&pack, "mismatches");
+
+    let mut checks = kjson.json_object();
+    let readme = read_or_empty(kutil.join_path(root.as_str(), "README.md").as_str());
+    let mut readme_checks = kjson.json_object();
+    readme_checks = kjson.object_set(readme_checks, "docs/ROADMAP.md", kjson.json_bool(kutil.contains_str(readme.as_str(), "docs/ROADMAP.md")));
+    readme_checks = kjson.object_set(readme_checks, "CHANGELOG.md", kjson.json_bool(kutil.contains_str(readme.as_str(), "CHANGELOG.md")));
+    checks = kjson.object_set(checks, "README.md", readme_checks);
+
+    let skill = read_or_empty(kutil.join_path(root.as_str(), "SKILL.md").as_str());
+    let mut skill_checks = kjson.json_object();
+    skill_checks = kjson.object_set(skill_checks, "docs/ROADMAP.md", kjson.json_bool(kutil.contains_str(skill.as_str(), "docs/ROADMAP.md")));
+    skill_checks = kjson.object_set(skill_checks, "CHANGELOG.md", kjson.json_bool(kutil.contains_str(skill.as_str(), "CHANGELOG.md")));
+    checks = kjson.object_set(checks, "SKILL.md", skill_checks);
+
+    let checklist = read_or_empty(kutil.join_path(root.as_str(), "docs/RELEASE-CHECKLIST.md").as_str());
+    let mut vtag = String.new();
+    vtag.push_str("v");
+    vtag.push_str(expected.as_str());
+    let mut cl_checks = kjson.json_object();
+    cl_checks = kjson.object_set(cl_checks, vtag.as_str(), kjson.json_bool(kutil.contains_str(checklist.as_str(), vtag.as_str())));
+    checks = kjson.object_set(checks, "docs/RELEASE-CHECKLIST.md", cl_checks);
+
+    let mut road_checks = kjson.json_object();
+    road_checks = kjson.object_set(road_checks, "file", kjson.json_bool(kextra.is_file(kutil.join_path(root.as_str(), "docs/ROADMAP.md").as_str())));
+    checks = kjson.object_set(checks, "docs/ROADMAP.md", road_checks);
+
+    let check_files: Vec<String> = {
+        let mut v: Vec<String> = Vec.new();
+        v.push(kutil.string_from_str("README.md"));
+        v.push(kutil.string_from_str("SKILL.md"));
+        v.push(kutil.string_from_str("docs/RELEASE-CHECKLIST.md"));
+        v.push(kutil.string_from_str("docs/ROADMAP.md"));
+        v
+    };
+    let mut cf: usize = 0;
+    while cf < check_files.len() {
+        let section = kjson.object_get(&checks, check_files[cf].as_str());
+        let keys = kjson.object_keys(&section);
+        let mut k: usize = 0;
+        while k < keys.len() {
+            let present = kjson.object_get(&section, keys[k].as_str());
+            let mut is_true = false;
+            match present {
+                kjson.Json.Bool(b) => { is_true = b; }
+                kjson.Json.Null => {}
+                kjson.Json.Int(_) => {}
+                kjson.Json.Float(_) => {}
+                kjson.Json.Str(_) => {}
+                kjson.Json.Array(_) => {}
+                kjson.Json.Object(_) => {}
+            }
+            if !is_true {
+                mismatches = kjson.array_push(mismatches, mismatch(check_files[cf].as_str(), kjson.json_str(keys[k].as_str()), kjson.json_null(), "missing current release reference"));
+            }
+            k += 1;
+        }
+        cf += 1;
+    }
+
+    let hub = kutil.join_path(root.as_str(), "skills/kubrick");
+    if kutil.is_dir(hub.as_str()) {
+        let hub_ver_path = kutil.join_path(hub.as_str(), "VERSION");
+        let hub_ver_present = kextra.is_file(hub_ver_path.as_str());
+        let hub_ver = if hub_ver_present { kutil.trim_ascii(kutil.read_text(hub_ver_path.as_str()).as_str()) } else { String.new() };
+        pack = record(declarations, mismatches, "skills/kubrick/VERSION", expected.as_str(), hub_ver.as_str(), hub_ver_present);
+        declarations = kjson.object_get(&pack, "decls");
+        mismatches = kjson.object_get(&pack, "mismatches");
+
+        let hub_man = kutil.join_path(hub.as_str(), "kubrick.manifest.yaml");
+        pack = record(declarations, mismatches, "skills/kubrick/kubrick.manifest.yaml", expected.as_str(), manifest_version(hub_man.as_str()).as_str(), manifest_version_present(hub_man.as_str()));
+        declarations = kjson.object_get(&pack, "decls");
+        mismatches = kjson.object_get(&pack, "mismatches");
+
+        let hub_py = pyproject_version(read_or_empty(kutil.join_path(hub.as_str(), "pyproject.toml").as_str()).as_str());
+        pack = record(declarations, mismatches, "skills/kubrick/pyproject.toml", expected.as_str(), hub_py.as_str(), hub_py.len() > 0);
+        declarations = kjson.object_get(&pack, "decls");
+        mismatches = kjson.object_get(&pack, "mismatches");
+
+        let hub_skill = search_skill_version(read_or_empty(kutil.join_path(hub.as_str(), "SKILL.md").as_str()).as_str());
+        pack = record(declarations, mismatches, "skills/kubrick/SKILL.md", expected.as_str(), hub_skill.as_str(), hub_skill.len() > 0);
+        declarations = kjson.object_get(&pack, "decls");
+        mismatches = kjson.object_get(&pack, "mismatches");
+    }
+
+    let mut envelopes = kjson.json_object();
+    let eng = search_engine_schema(read_or_empty(kutil.join_path(root.as_str(), "src/kubrick/plan/production_engine.py").as_str()).as_str());
+    envelopes = kjson.object_set(envelopes, "src/kubrick/plan/production_engine.py", json_str_or_null(eng.as_str(), eng.len() > 0));
+    let comp = search_compiler_schema(read_or_empty(kutil.join_path(root.as_str(), "src/kubrick/surfaces/surface_common.py").as_str()).as_str());
+    envelopes = kjson.object_set(envelopes, "src/kubrick/surfaces/surface_common.py", json_str_or_null(comp.as_str(), comp.len() > 0));
+    if !(eng.len() > 0 && str_eq(eng.as_str(), "0.16.0")) {
+        mismatches = kjson.array_push(mismatches, mismatch("src/kubrick/plan/production_engine.py", kjson.json_str("0.16.0"), json_str_or_null(eng.as_str(), eng.len() > 0), "envelope schema id must stay 0.16.0 and does not track the product version"));
+    }
+    if !(comp.len() > 0 && str_eq(comp.as_str(), "0.16.0")) {
+        mismatches = kjson.array_push(mismatches, mismatch("src/kubrick/surfaces/surface_common.py", kjson.json_str("0.16.0"), json_str_or_null(comp.as_str(), comp.len() > 0), "envelope schema id must stay 0.16.0 and does not track the product version"));
+    }
+
+    let mut non_tracking = kjson.json_object();
+    non_tracking = kjson.object_set(non_tracking, "production_envelope", kjson.json_str("0.16.0"));
+    non_tracking = kjson.object_set(non_tracking, "installer_receipt", kjson.json_str("1.0.0"));
+
+    let mut report = kjson.json_object();
+    if kjson.array_len(&mismatches) == 0 {
+        report = kjson.object_set(report, "status", kjson.json_str("READY"));
+    } else {
+        report = kjson.object_set(report, "status", kjson.json_str("NOT_READY"));
+    }
+    report = kjson.object_set(report, "expected_version", kjson.json_str(expected.as_str()));
+    report = kjson.object_set(report, "declarations", declarations);
+    report = kjson.object_set(report, "reference_checks", checks);
+    report = kjson.object_set(report, "envelope_schema_versions", envelopes);
+    report = kjson.object_set(report, "non_tracking_schemas", non_tracking);
+    report = kjson.object_set(report, "mismatches", mismatches);
+    report = kjson.object_set(report, "tag_allowed", kjson.json_bool(kjson.array_len(&mismatches) == 0));
+    let rendered = kjson.dumps_indent2(&report);
+    let output = kutil.arg_option("--output");
+    if output.len() > 0 {
+        let parent = kutil.parent_dir(output.as_str());
+        if parent.len() > 0 { kutil.mkdir_p(parent.as_str()); }
+        kutil.write_text(output.as_str(), rendered.as_str());
+    }
+    println_str(rendered.as_str());
+    if kutil.arg_flag("--strict") && kjson.array_len(&kjson.object_get(&report, "mismatches")) > 0 {
+        return 1;
+    }
+    0
+}

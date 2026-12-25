@@ -1,0 +1,430 @@
+mod kutil;
+mod kjson;
+mod kyaml;
+mod ksha256;
+mod kpath;
+
+fn field_label(field: &str) -> String {
+    if str_eq(field, "motif_ownership") {
+        return kutil.string_from_str("motif ownership");
+    }
+    if kutil.ends_with_str(field, "_states") {
+        let stem = kutil.slice_str(field, 0, field.len() - 7);
+        let spaced = kutil.replace_all(stem.as_str(), "_", " ");
+        let mut out = kutil.string_from_str(spaced.as_str());
+        out.push_str(" state");
+        return out;
+    }
+    kutil.replace_all(field, "_", " ")
+}
+
+fn status_of(score: f64) -> String {
+    if score >= 0.9 { kutil.string_from_str("PASS") }
+    else if score >= 0.7 { kutil.string_from_str("WARN") }
+    else { kutil.string_from_str("FAIL") }
+}
+
+fn as_list(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_array(v) { kjson.clone_json(v) } else { kjson.json_array() }
+}
+
+fn as_map(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_object(v) { kjson.clone_json(v) } else { kjson.json_object() }
+}
+
+fn set_score(expected: &kjson.Json, observed: &kjson.Json) -> kjson.Json {
+    let mut e: Vec<String> = Vec.new();
+    let el = as_list(expected);
+    let mut i: usize = 0;
+    while i < kjson.array_len(&el) {
+        let s = kutil.to_lower_ascii(kutil.trim_ascii(kpath.py_str(&kjson.array_get(&el, i)).as_str()).as_str());
+        if s.len() > 0 {
+            let mut found = false;
+            let mut j: usize = 0;
+            while j < e.len() { if str_eq(e[j].as_str(), s.as_str()) { found = true; } j += 1; }
+            if !found { e.push(s); }
+        }
+        i += 1;
+    }
+    let mut o: Vec<String> = Vec.new();
+    let ol = as_list(observed);
+    i = 0;
+    while i < kjson.array_len(&ol) {
+        let s = kutil.to_lower_ascii(kutil.trim_ascii(kpath.py_str(&kjson.array_get(&ol, i)).as_str()).as_str());
+        if s.len() > 0 {
+            let mut found = false;
+            let mut j: usize = 0;
+            while j < o.len() { if str_eq(o[j].as_str(), s.as_str()) { found = true; } j += 1; }
+            if !found { o.push(s); }
+        }
+        i += 1;
+    }
+    let mut result = kjson.json_object();
+    if e.len() == 0 {
+        result = kjson.object_set(result, "score", kjson.json_float(1.0));
+        result = kjson.object_set(result, "missing", kjson.json_array());
+        return result;
+    }
+    let mut missing: Vec<String> = Vec.new();
+    i = 0;
+    while i < e.len() {
+        let mut found = false;
+        let mut j: usize = 0;
+        while j < o.len() { if str_eq(o[j].as_str(), e[i].as_str()) { found = true; } j += 1; }
+        if !found { missing.push(kutil.string_from_str(e[i].as_str())); }
+        i += 1;
+    }
+    kutil.sort_strings(&mut missing);
+    let score = kpath.round4(((e.len() - missing.len()) as f64) / (e.len() as f64));
+    let mut marr = kjson.json_array();
+    i = 0;
+    while i < missing.len() {
+        marr = kjson.array_push(marr, kjson.json_str(missing[i].as_str()));
+        i += 1;
+    }
+    result = kjson.object_set(result, "score", kjson.json_float(score));
+    result = kjson.object_set(result, "missing", marr);
+    result
+}
+
+fn py_tuple3(a: &kjson.Json, b: &kjson.Json, c: &kjson.Json) -> String {
+    let mut o = String.new();
+    o.push(40 as char);
+    o.push_str(kpath.py_repr(a).as_str());
+    o.push_str(", ");
+    o.push_str(kpath.py_repr(b).as_str());
+    o.push_str(", ");
+    o.push_str(kpath.py_repr(c).as_str());
+    o.push(41 as char);
+    o
+}
+
+fn compare(expected: &kjson.Json, observation: &kjson.Json) -> kjson.Json {
+    let eg = kjson.object_get(expected, "graph_id");
+    let og = kjson.object_get(observation, "source_graph_id");
+    if !kpath.json_eq(&eg, &og) {
+        let mut dims = kjson.json_object();
+        let names = ["geometry", "state", "ownership", "object", "light", "material", "residue", "convergence", "continuity"];
+        let mut i: usize = 0;
+        while i < 9 {
+            let mut d = kjson.json_object();
+            d = kjson.object_set(d, "score", kjson.json_int(0));
+            d = kjson.object_set(d, "status", kjson.json_str("NOT_COMPUTABLE"));
+            d = kjson.object_set(d, "evidence", kjson.json_array());
+            dims = kjson.object_set(dims, names[i], d);
+            i += 1;
+        }
+        let mut mm = kjson.json_object();
+        mm = kjson.object_set(mm, "dimension", kjson.json_str("continuity"));
+        mm = kjson.object_set(mm, "code", kjson.json_str("GRAPH_ID_MISMATCH"));
+        if kjson.object_has(expected, "graph_id") { mm = kjson.object_set(mm, "expected", eg); } else { mm = kjson.object_set(mm, "expected", kjson.json_null()); }
+        if kjson.object_has(observation, "source_graph_id") { mm = kjson.object_set(mm, "observed", og); } else { mm = kjson.object_set(mm, "observed", kjson.json_null()); }
+        mm = kjson.object_set(mm, "severity", kjson.json_str("critical"));
+        let mut mms = kjson.json_array();
+        mms = kjson.array_push(mms, mm);
+        let mut packet = kjson.json_object();
+        packet = kjson.object_set(packet, "preserve", kjson.json_array());
+        packet = kjson.object_set(packet, "change", kjson.json_array());
+        let mut prohib = kjson.json_array();
+        prohib = kjson.array_push(prohib, kjson.json_str("do not change source graph identity"));
+        packet = kjson.object_set(packet, "prohibit", prohib);
+        let mut out = kjson.json_object();
+        out = kjson.object_set(out, "schema_version", kjson.json_str("1.0.0"));
+        out = kjson.object_set(out, "report_id", kjson.json_str("graph-mismatch"));
+        if kjson.object_has(expected, "graph_id") { out = kjson.object_set(out, "source_graph_id", eg); } else { out = kjson.object_set(out, "source_graph_id", kjson.json_str("unknown")); }
+        if kjson.object_has(observation, "frame_id") { out = kjson.object_set(out, "frame_id", kjson.object_get(observation, "frame_id")); } else { out = kjson.object_set(out, "frame_id", kjson.json_str("unknown")); }
+        out = kjson.object_set(out, "dimensions", dims);
+        out = kjson.object_set(out, "overall_status", kjson.json_str("NOT_COMPUTABLE"));
+        out = kjson.object_set(out, "mismatches", mms);
+        out = kjson.object_set(out, "correction_packet", packet);
+        return out;
+    }
+    let frames = as_list(&kjson.object_get(expected, "frames"));
+    let want = kjson.object_get(observation, "frame_id");
+    let mut frame = kjson.clone_json(expected);
+    let mut found = false;
+    let mut i: usize = 0;
+    while i < kjson.array_len(&frames) {
+        let f = kjson.array_get(&frames, i);
+        if kpath.json_eq(&kjson.object_get(&f, "frame_id"), &want) {
+            frame = f;
+            found = true;
+            break;
+        }
+        i += 1;
+    }
+    if !found { frame = kjson.clone_json(expected); }
+    let observed = as_map(&kjson.object_get(observation, "observed"));
+    let mut dimensions = kjson.json_object();
+    let mut mismatches = kjson.json_array();
+    let mut preserve: Vec<String> = Vec.new();
+    let mut change: Vec<String> = Vec.new();
+    let gs = set_score(&as_list(&kjson.object_get(&frame, "geometry")), &as_list(&kjson.object_get(&observed, "geometry")));
+    let gscore = kjson.as_f64(&kjson.object_get(&gs, "score"));
+    let missing = kjson.object_get(&gs, "missing");
+    let mut gdim = kjson.json_object();
+    gdim = kjson.object_set(gdim, "score", kjson.json_float(gscore));
+    gdim = kjson.object_set(gdim, "status", kjson.json_str(status_of(gscore).as_str()));
+    gdim = kjson.object_set(gdim, "evidence", kjson.clone_json(&missing));
+    dimensions = kjson.object_set(dimensions, "geometry", gdim);
+
+    let dims = ["state", "ownership", "object", "light", "material"];
+    let fields = ["node_states", "motif_ownership", "object_states", "light_states", "material_states"];
+    i = 0;
+    while i < 5 {
+        let mut expm = kjson.object_get(&frame, fields[i]);
+        if kjson.is_null(&expm) || (kjson.is_object(&expm) && kjson.object_keys(&expm).len() == 0 && !kjson.object_has(&frame, fields[i])) {
+            expm = kjson.json_object();
+        }
+        if !kjson.is_object(&expm) { expm = kjson.json_object(); }
+        let mut obsm = kjson.object_get(&observed, fields[i]);
+        if !kjson.is_object(&obsm) { obsm = kjson.json_object(); }
+        let keys = kjson.object_keys(&expm);
+        let mut mism_items = kjson.json_array();
+        let mut k: usize = 0;
+        while k < keys.len() {
+            let ev = kjson.object_get(&expm, keys[k].as_str());
+            let ov = if kjson.object_has(&obsm, keys[k].as_str()) { kjson.object_get(&obsm, keys[k].as_str()) } else { kjson.json_null() };
+            if !kpath.json_eq(&ev, &ov) {
+                let mut trip = kjson.json_array();
+                trip = kjson.array_push(trip, kjson.json_str(keys[k].as_str()));
+                trip = kjson.array_push(trip, ev);
+                trip = kjson.array_push(trip, ov);
+                mism_items = kjson.array_push(mism_items, trip);
+            }
+            k += 1;
+        }
+        let mut score = 1.0;
+        if keys.len() > 0 {
+            score = kpath.round4(((keys.len() - kjson.array_len(&mism_items)) as f64) / (keys.len() as f64));
+        }
+        let mut evidence = kjson.json_array();
+        k = 0;
+        while k < kjson.array_len(&mism_items) {
+            let trip = kjson.array_get(&mism_items, k);
+            evidence = kjson.array_push(evidence, kjson.json_str(py_tuple3(&kjson.array_get(&trip, 0), &kjson.array_get(&trip, 1), &kjson.array_get(&trip, 2)).as_str()));
+            k += 1;
+        }
+        let mut d = kjson.json_object();
+        d = kjson.object_set(d, "score", kjson.json_float(score));
+        d = kjson.object_set(d, "status", kjson.json_str(status_of(score).as_str()));
+        d = kjson.object_set(d, "evidence", evidence);
+        dimensions = kjson.object_set(dimensions, dims[i], d);
+        k = 0;
+        while k < kjson.array_len(&mism_items) {
+            let trip = kjson.array_get(&mism_items, k);
+            let key = kjson.as_str(&kjson.array_get(&trip, 0));
+            let ev = kjson.array_get(&trip, 1);
+            let ov = kjson.array_get(&trip, 2);
+            let mut mm = kjson.json_object();
+            mm = kjson.object_set(mm, "dimension", kjson.json_str(dims[i]));
+            let mut code = kutil.string_from_str(fields[i]);
+            code = kutil.to_lower_ascii(code.as_str());
+            // uppercase field
+            let fb = fields[i].as_bytes();
+            let mut up = String.new();
+            let mut bi: usize = 0;
+            while bi < fb.len() {
+                let c = fb[bi];
+                if c >= 97 && c <= 122 { up.push((c - 32) as char); } else { up.push(c as char); }
+                bi += 1;
+            }
+            up.push_str("_MISMATCH");
+            mm = kjson.object_set(mm, "code", kjson.json_str(up.as_str()));
+            let mut exp_o = kjson.json_object();
+            exp_o = kjson.object_set(exp_o, key.as_str(), ev);
+            let mut obs_o = kjson.json_object();
+            obs_o = kjson.object_set(obs_o, key.as_str(), ov);
+            mm = kjson.object_set(mm, "expected", exp_o);
+            mm = kjson.object_set(mm, "observed", obs_o);
+            mm = kjson.object_set(mm, "severity", kjson.json_str("high"));
+            mismatches = kjson.array_push(mismatches, mm);
+            let mut ch = kutil.string_from_str("set ");
+            ch.push_str(field_label(fields[i]).as_str());
+            ch.push(32 as char);
+            ch.push_str(key.as_str());
+            ch.push_str(" to ");
+            ch.push_str(kpath.py_str(&ev).as_str());
+            change.push(ch);
+            k += 1;
+        }
+        i += 1;
+    }
+
+    let pair_dims = ["residue", "convergence"];
+    let pair_fields = ["residue", "convergence_sites"];
+    i = 0;
+    while i < 2 {
+        let ss = set_score(&as_list(&kjson.object_get(&frame, pair_fields[i])), &as_list(&kjson.object_get(&observed, pair_fields[i])));
+        let score = kjson.as_f64(&kjson.object_get(&ss, "score"));
+        let items = kjson.object_get(&ss, "missing");
+        let mut d = kjson.json_object();
+        d = kjson.object_set(d, "score", kjson.json_float(score));
+        d = kjson.object_set(d, "status", kjson.json_str(status_of(score).as_str()));
+        d = kjson.object_set(d, "evidence", kjson.clone_json(&items));
+        dimensions = kjson.object_set(dimensions, pair_dims[i], d);
+        let mut k: usize = 0;
+        while k < kjson.array_len(&items) {
+            let item = kjson.array_get(&items, k);
+            let mut mm = kjson.json_object();
+            mm = kjson.object_set(mm, "dimension", kjson.json_str(pair_dims[i]));
+            let mut code = kutil.string_from_str("MISSING_");
+            let pb = pair_dims[i].as_bytes();
+            let mut bi: usize = 0;
+            while bi < pb.len() {
+                let c = pb[bi];
+                if c >= 97 && c <= 122 { code.push((c - 32) as char); } else { code.push(c as char); }
+                bi += 1;
+            }
+            mm = kjson.object_set(mm, "code", kjson.json_str(code.as_str()));
+            mm = kjson.object_set(mm, "expected", item);
+            mm = kjson.object_set(mm, "observed", kjson.json_null());
+            mm = kjson.object_set(mm, "severity", kjson.json_str("high"));
+            mismatches = kjson.array_push(mismatches, mm);
+            let mut ch = kutil.string_from_str("restore ");
+            ch.push_str(pair_dims[i]);
+            ch.push_str(": ");
+            ch.push_str(kpath.py_str(&item).as_str());
+            change.push(ch);
+            k += 1;
+        }
+        i += 1;
+    }
+
+    let mut continuity = kjson.as_f64(&kjson.object_get(&kjson.object_get(&dimensions, "state"), "score"));
+    let cont_keys = ["ownership", "object", "residue", "convergence"];
+    i = 0;
+    while i < 4 {
+        let sc = kjson.as_f64(&kjson.object_get(&kjson.object_get(&dimensions, cont_keys[i]), "score"));
+        if sc < continuity { continuity = sc; }
+        i += 1;
+    }
+    let mut cd = kjson.json_object();
+    cd = kjson.object_set(cd, "score", kjson.json_float(continuity));
+    cd = kjson.object_set(cd, "status", kjson.json_str(status_of(continuity).as_str()));
+    cd = kjson.object_set(cd, "evidence", kjson.json_array());
+    dimensions = kjson.object_set(dimensions, "continuity", cd);
+
+    i = 0;
+    while i < kjson.array_len(&missing) {
+        let item = kjson.array_get(&missing, i);
+        let mut mm = kjson.json_object();
+        mm = kjson.object_set(mm, "dimension", kjson.json_str("geometry"));
+        mm = kjson.object_set(mm, "code", kjson.json_str("MISSING_GEOMETRY"));
+        mm = kjson.object_set(mm, "expected", item);
+        mm = kjson.object_set(mm, "observed", kjson.json_null());
+        mm = kjson.object_set(mm, "severity", kjson.json_str("medium"));
+        mismatches = kjson.array_push(mismatches, mm);
+        let mut ch = kutil.string_from_str("restore geometry: ");
+        ch.push_str(kpath.py_str(&item).as_str());
+        change.push(ch);
+        i += 1;
+    }
+
+    let dkeys = kjson.object_keys(&dimensions);
+    i = 0;
+    while i < dkeys.len() {
+        let sc = kjson.as_f64(&kjson.object_get(&kjson.object_get(&dimensions, dkeys[i].as_str()), "score"));
+        if sc >= 0.9 {
+            let mut p = kutil.string_from_str("preserve ");
+            p.push_str(dkeys[i].as_str());
+            p.push_str(" fidelity");
+            preserve.push(p);
+        }
+        i += 1;
+    }
+    let mut prohibit: Vec<String> = Vec.new();
+    prohibit.push(kutil.string_from_str("no unexplained state reset"));
+    prohibit.push(kutil.string_from_str("no lost residue"));
+    prohibit.push(kutil.string_from_str("no ownership change unless declared"));
+    prohibit.push(kutil.string_from_str("no named esoterica in audience prompt"));
+
+    let mut sum = 0.0;
+    i = 0;
+    while i < dkeys.len() {
+        sum = sum + kjson.as_f64(&kjson.object_get(&kjson.object_get(&dimensions, dkeys[i].as_str()), "score"));
+        i += 1;
+    }
+    let average = kpath.round4(sum / (dkeys.len() as f64));
+    let mut high = false;
+    i = 0;
+    while i < kjson.array_len(&mismatches) {
+        let sev = kjson.as_str(&kjson.object_get(&kjson.array_get(&mismatches, i), "severity"));
+        if str_eq(sev.as_str(), "high") || str_eq(sev.as_str(), "critical") { high = true; }
+        i += 1;
+    }
+    let mut overall = kutil.string_from_str("REVISE");
+    if average >= 0.9 && !high { overall = kutil.string_from_str("PASS"); }
+
+    let mut hash_obj = kjson.json_object();
+    hash_obj = kjson.object_set(hash_obj, "expected", kjson.clone_json(expected));
+    hash_obj = kjson.object_set(hash_obj, "observation", kjson.clone_json(observation));
+    let payload = kjson.dumps(&hash_obj, 0, true, false);
+    let digest = ksha256.sha256_hex(payload.as_str());
+
+    kutil.sort_strings(&mut preserve);
+    // unique preserve
+    let mut preserve_u: Vec<String> = Vec.new();
+    i = 0;
+    while i < preserve.len() {
+        if i == 0 || !str_eq(preserve[i].as_str(), preserve[i - 1].as_str()) {
+            preserve_u.push(kutil.string_from_str(preserve[i].as_str()));
+        }
+        i += 1;
+    }
+    kutil.sort_strings(&mut change);
+    let mut change_u: Vec<String> = Vec.new();
+    i = 0;
+    while i < change.len() {
+        if change_u.len() == 0 || !str_eq(change[i].as_str(), change_u[change_u.len() - 1].as_str()) {
+            // still need full unique after sort
+        }
+        i += 1;
+    }
+    change_u = Vec.new();
+    i = 0;
+    while i < change.len() {
+        let mut seen = false;
+        let mut j: usize = 0;
+        while j < change_u.len() { if str_eq(change_u[j].as_str(), change[i].as_str()) { seen = true; } j += 1; }
+        if !seen { change_u.push(kutil.string_from_str(change[i].as_str())); }
+        i += 1;
+    }
+    kutil.sort_strings(&mut prohibit);
+
+    let mut packet = kjson.json_object();
+    let mut pa = kjson.json_array();
+    i = 0; while i < preserve_u.len() { pa = kjson.array_push(pa, kjson.json_str(preserve_u[i].as_str())); i += 1; }
+    let mut ca = kjson.json_array();
+    i = 0; while i < change_u.len() { ca = kjson.array_push(ca, kjson.json_str(change_u[i].as_str())); i += 1; }
+    let mut pra = kjson.json_array();
+    i = 0; while i < prohibit.len() { pra = kjson.array_push(pra, kjson.json_str(prohibit[i].as_str())); i += 1; }
+    packet = kjson.object_set(packet, "preserve", pa);
+    packet = kjson.object_set(packet, "change", ca);
+    packet = kjson.object_set(packet, "prohibit", pra);
+
+    let mut out = kjson.json_object();
+    out = kjson.object_set(out, "schema_version", kjson.json_str("1.0.0"));
+    out = kjson.object_set(out, "report_id", kjson.json_str(kutil.slice_str(digest.as_str(), 0, 16).as_str()));
+    if kjson.object_has(expected, "graph_id") { out = kjson.object_set(out, "source_graph_id", kjson.object_get(expected, "graph_id")); } else { out = kjson.object_set(out, "source_graph_id", kjson.json_null()); }
+    if kjson.object_has(observation, "frame_id") { out = kjson.object_set(out, "frame_id", kjson.object_get(observation, "frame_id")); } else { out = kjson.object_set(out, "frame_id", kjson.json_null()); }
+    out = kjson.object_set(out, "dimensions", dimensions);
+    out = kjson.object_set(out, "overall_status", kjson.json_str(overall.as_str()));
+    out = kjson.object_set(out, "mismatches", mismatches);
+    out = kjson.object_set(out, "correction_packet", packet);
+    out
+}
+
+fn main() -> i32 {
+    let expected = kyaml.load_mapping_file(kutil.arg_option("--expected").as_str());
+    let observation = kyaml.load_mapping_file(kutil.arg_option("--observation").as_str());
+    let output = kutil.arg_option("--output");
+    let result = compare(&expected, &observation);
+    let text = kjson.dumps_indent2(&result);
+    if output.len() > 0 {
+        kpath.write_text_bounded(output.as_str(), text.as_str());
+    }
+    println_str(text.as_str());
+    let st = kjson.as_str(&kjson.object_get(&result, "overall_status"));
+    if str_eq(st.as_str(), "PASS") { 0 } else { 1 }
+}

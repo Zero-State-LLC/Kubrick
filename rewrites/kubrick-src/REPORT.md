@@ -12,9 +12,9 @@ Verification compared stdout, stderr, exit code, and written files against the P
 
 ## Counts
 
-- Rewritten in Blood: 17
-- Rewritten in Rust: 0
-- Not rewritten: 45
+- Rewritten in Blood: 19
+- Rewritten in Rust: 1
+- Not rewritten: 42
 
 ## Blood (15)
 
@@ -82,21 +82,32 @@ Verification: 3 of 3 cases matched stdout, stderr, exit code, and written YAML. 
 Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/check_hub_sync/main.blood`
 Verification: 3 of 3 cases matched. Cases: dirty tree FAIL text; dirty tree `--json` FAIL; synced tree PASS text and `--json`. The port regenerates the hub into a temp directory with `scripts/sync_hub_skill.sh` and compares bytes.
 
+### `src/kubrick/qc/compare_visual_observation.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/qc/compare_visual_observation/main.blood`
+Verification: 3 of 3 cases matched stdout, written JSON, and exit code. Cases: matching observation PASS; graph-id mismatch `NOT_COMPUTABLE`; state and residue mismatch REVISE, including `report_id` and correction packet.
+
+### `src/kubrick/runtime/audit_release_version.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/audit_release_version/main.blood`
+Verification: default repo READY report matched stdout and exit code. `--strict --output` matched the written JSON and exit code.
+
 ### `tools/jev_adapter/health.py`
 Port: `rewrites/kubrick-src/blood/tools/jev_adapter/health/main.blood`
 Verification: default fixture success path matched stdout and exit code (`ok` true, `verdict` pass). Missing-fixture error text was not compared.
 
-## Rust (0)
+## Rust (1)
 
-No listed file was rewritten in Rust in this pass.
+### `src/kubrick/cli.py`
+Port: `rewrites/kubrick-src/rust/cli.rs`
+Verification: 7 of 7 cases matched stdout, stderr, and exit code. Cases: `aliases`; `help check`; unknown command exit 2; `recipe` with no name exit 2; `do check --action smoke`; `do check --action deps`; `do nosuch` exit 2. The port dispatches the same Python scripts the original CLI runs. `--help` text was not the done criterion.
 
-## Not rewritten (45)
+Build: `rustc --edition 2021 rewrites/kubrick-src/rust/cli.rs`.
+
+## Not rewritten (42)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
 - `src/kubrick/adapters/adapt_provider.py`: YAML provider adapter with Kubrick prompt helpers. Not ported or verified.
 - `src/kubrick/adapters/build_model_adapter_packet.py`: YAML packet builder with Kubrick imports. Not ported or verified.
-- `src/kubrick/cli.py`: unified CLI that dispatches subprocesses and telemetry. Not ported or verified.
 - `src/kubrick/corpus/audit_corpus_coverage.py`: corpus audit with regex, Unicode normalization, and directory walks. Not ported or verified.
 - `src/kubrick/corpus/build_motif_graph.py`: YAML graph builder with leakage and brief-constraint imports. Not ported or verified.
 - `src/kubrick/corpus/propose_pattern_evolution.py`: proposal-only YAML/hash workflow. Not ported or verified.
@@ -112,11 +123,9 @@ Each path below is still Python-only. The reason is why a faithful Blood or Rust
 - `src/kubrick/providers/video_cues.py`: video cue planner. Not ported or verified.
 - `src/kubrick/providers/video_runbook.py`: video runbook. Not ported or verified.
 - `src/kubrick/qc/closed_loop_visual_qa.py`: YAML QA loop with subprocesses and hashes. Not ported or verified.
-- `src/kubrick/qc/compare_visual_observation.py`: a Blood draft exists but the match path is incomplete and was not verified. Not counted.
 - `src/kubrick/qc/hold_vision.py`: hold-vision YAML tool. Not ported or verified.
 - `src/kubrick/qc/video_cut_qa.py`: prep-only cut QA that emits shell-quoted ffmpeg commands. Not ported or verified.
 - `src/kubrick/qc/vision_observe.py`: vision observer. Not ported or verified.
-- `src/kubrick/runtime/audit_release_version.py`: release audit over many version surfaces and regexes. Not ported or verified.
 - `src/kubrick/runtime/build_grok_review_bundle.py`: YAML bundle writer with path-safety copies. Not ported or verified.
 - `src/kubrick/runtime/check_lint_ratchet.py`: runs ruff/mypy and compares a baseline. Not ported or verified.
 - `src/kubrick/runtime/check_repeatability.py`: compiles the canonical example twice through `scripts/kubrick.py`. Not ported or verified.
