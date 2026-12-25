@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 64
-- Not rewritten: 44
+- Rewritten in Rust: 65
+- Not rewritten: 43
 
 ## Blood (9)
 
@@ -607,7 +607,23 @@ loop receipt matched. With PyYAML absent, both print `pyyaml required` and
 exit 1. The port asks `python3 -c "import yaml"` whether PyYAML imports,
 then prints that same refusal.
 
-## Not rewritten (44)
+### `scripts/spend_plan.py` -> `rust/ports/spend_plan.rs`
+
+Library module. Harness called `spend_estimate`, `budget_error`,
+`shot_count_warning`, `multi_shot_prompt`, `keyframe_extras`,
+`stamp_closed`, `whole_number`, and `attach_spend`. Compared the copied
+myslef-minder plan, a generic provider with no price, missing and shared
+clip seconds, budget caps, a constructed plan with character locks, and
+stamp cases. Results matched. With jsonschema absent, the keyframe
+estimate is `NOT_COMPUTABLE` and the shot-count warning still matches.
+No-args, `--help`, and `--bogus` print nothing and exit 0.
+
+The port calls the verified Rust ports of `provider_capabilities`,
+`provider_limits`, `continuity_locks`, and `reference_lint` for pricing,
+billed credits, prop assignments, and prompt lines. It does not execute
+`scripts/spend_plan.py`.
+
+## Not rewritten (43)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -641,7 +657,6 @@ continues on this branch.
 - `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
 - `scripts/script_surface.py`: verified port not completed
 - `scripts/shot_plan.py`: verified port not completed
-- `scripts/spend_plan.py`: verified port not completed
 - `scripts/storyboard_prompts.py`: verified port not completed
 - `scripts/surface_common.py`: verified port not completed
 - `scripts/surface_compilers.py`: verified port not completed
