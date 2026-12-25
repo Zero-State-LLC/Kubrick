@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 67
-- Not rewritten: 41
+- Rewritten in Rust: 68
+- Not rewritten: 40
 
 ## Blood (9)
 
@@ -644,7 +644,30 @@ Stdout, stderr, exit code, and the written file matched. Harness calls
 reference, identity, start-frame, contradicted-hand, and receipt cases,
 including a receipt that stops matching after the character locks change.
 
-## Not rewritten (41)
+### `scripts/shot_plan.py` -> `rust/ports/shot_plan.rs`
+
+Library module. Harness called `duration_warnings`, `short_beat_warnings`,
+`validate_joins`, `generation_seconds`, `padding_errors`,
+`match_techniques`, `collect_prep`, `enrich_prompts`, `shot_directives`,
+`cut_list`, `dropped_references`, `exclusivity_reason`,
+`prompted_parameters`, `opens_with_exit`, `frame_references`,
+`with_generated_duration`, `attach_plan`, `dedupe_warnings`,
+`warnings_in`, and `merged_warnings`. Compared copied
+`examples/myslef-minder/storyboard-plan.yaml`,
+`examples/authority-transfer-storyboard/storyboard-plan.yaml`, and
+`examples/signal-lantern/storyboard-plan.yaml`, plus constructed join,
+exit, nested-duration, opted-technique, and extra-lock cases for
+keyframe, grok-imagine, runway, and luma. Results matched. With
+jsonschema absent, both exit 4 with the install message. No-args,
+`--help`, and `-h` print nothing and exit 0.
+
+The port calls the verified Rust ports of `provider_capabilities`,
+`provider_limits`, `plan_cues`, `continuity_locks`, `reference_lint`,
+`audio_screen_locks`, `board_qc`, `drift_registry`, `film_grammar`,
+`framing`, `ref_pack`, `spend_plan`, and `planning_fields`. It does not
+execute `scripts/shot_plan.py`.
+
+## Not rewritten (40)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -675,7 +698,6 @@ continues on this branch.
 - `scripts/retrieve_symbolic_patterns.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
 - `scripts/script_surface.py`: verified port not completed
-- `scripts/shot_plan.py`: verified port not completed
 - `scripts/storyboard_prompts.py`: verified port not completed
 - `scripts/surface_common.py`: verified port not completed
 - `scripts/surface_compilers.py`: verified port not completed
