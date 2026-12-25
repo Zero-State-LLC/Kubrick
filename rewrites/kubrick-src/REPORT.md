@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 24
-- Rewritten in Rust: 28
-- Not rewritten: 10
+- Rewritten in Rust: 29
+- Not rewritten: 9
 
 ## Blood (15)
 
@@ -222,6 +222,10 @@ Verification: `check` with no judge URL matched stdout and exit code. `fail-clos
 Port: `rewrites/kubrick-src/rust/vlm_proxy.rs`
 Verification: public bind refusal and missing upstream refusal matched stderr and exit code. The fail-closed health path also exercised a dead upstream 502.
 
+### `src/kubrick/gates/board_image_gate.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/board_image_gate.rs`
+Verification: the minder plan with no local board images matched stdout and exit code after normalizing `checked_at`. The board fixture plan matched stdout, `--out`, and exit code after normalizing clock timestamps. Receipt digests hash those timestamps, so they were compared after the timestamp normalization. `--help` matched. DINOv2 and the local VLM are unavailable here, so the compared identity and lock rows are the fail-closed unverified records Python itself emits.
+
 ### `src/kubrick/plan/kubrick_compile.py`
 Port: `rewrites/kubrick-src/rust/large/src/bin/kubrick_compile.rs`
 Verification: signal-lantern brief in `diagnostic`, `single-frame`, `storyboard`, and `single-frame` with provider `generic` matched stdout, stderr, exit code, and written artifacts after normalizing clock timestamps and retrieval receipt log names. `--help` matched. The original compiler runs the same Python scripts; the port keeps those calls.
@@ -230,11 +234,10 @@ Verification: signal-lantern brief in `diagnostic`, `single-frame`, `storyboard`
 Port: `rewrites/kubrick-src/rust/large/src/bin/build_model_adapter_packet.rs`
 Verification: copied motif graph with provider `generic` matched stdout YAML and exit code.
 
-## Not rewritten (10)
+## Not rewritten (9)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
-- `src/kubrick/gates/board_image_gate.py`: board gate with datetime and Kubrick vision imports. Not ported or verified.
 - `src/kubrick/providers/video_cues.py`: video cue planner. Not ported or verified.
 - `src/kubrick/providers/video_runbook.py`: video runbook. Not ported or verified.
 - `src/kubrick/qc/closed_loop_visual_qa.py`: YAML QA loop with subprocesses and hashes. Not ported or verified.

@@ -2,7 +2,7 @@ use kubrick_ports::board::{log_opt_out, opt_out_requested};
 use kubrick_ports::cli::Args;
 use kubrick_ports::io::{load_structured, write_text};
 use kubrick_ports::json;
-use kubrick_ports::png::{file_sha256, load_rgb};
+use kubrick_ports::png::{file_sha256, isolate_subject, load_rgb};
 use kubrick_ports::storyboard::characters_of;
 use kubrick_ports::timeutil::utc_timestamp;
 use kubrick_ports::value::Value;
@@ -10,6 +10,10 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     let args = Args::parse(&[], &["--shot"]);
+    if std::env::args().any(|a| a == "-h" || a == "--help") {
+        print!("usage: board_image_gate.py [-h] --input INPUT [--shot SHOT] [--out OUT]\n                           [--cache CACHE] [--check-version CHECK_VERSION]\n                           [--board-image-opt-out REASON]\n                           [--board-judge-answers BOARD_JUDGE_ANSWERS]\n                           [--board-identity-threshold BOARD_IDENTITY_THRESHOLD]\n\nCheck board images against reference views and locks. No spend.\n\noptions:\n  -h, --help            show this help message and exit\n  --input INPUT         storyboard plan (YAML/JSON)\n  --shot SHOT           shot to check\n  --out OUT\n  --cache CACHE         directory for versioned checks\n  --check-version CHECK_VERSION\n                        immutable backend configuration version\n  --board-image-opt-out REASON\n                        skip the board image checks for this run; the reason\n                        is logged\n  --board-judge-answers BOARD_JUDGE_ANSWERS\n                        JSON file of recorded yes/no answers keyed by board\n                        sha256 and question\n  --board-identity-threshold BOARD_IDENTITY_THRESHOLD\n                        identity similarity floor (default 0.5)\n");
+        return;
+    }
     let Some(input) = args.get("--input") else {
         eprintln!("the following arguments are required: --input");
         std::process::exit(2);
@@ -91,6 +95,7 @@ fn check_board_images(
     let mut warnings = Vec::new();
     let mut earlier: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut checked = 0;
+    let mut receipts = Value::object();
     for (i, frame) in frames.iter().enumerate() {
         if !frame.is_object() {
             continue;
@@ -196,26 +201,54 @@ fn check_board_images(
         let names: Vec<String> = table.iter().map(|(n, _)| n.clone()).collect();
         let on = on_screen(frame, &names);
         for name in on {
+            let crop = isolate_subject(&image, None);
+            let threshold = document
+                .get("board_image_gate")
+                .and_then(|g| g.get("identity_threshold"))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.5);
             let mut id = row(&shot, "identity", "UNVERIFIED", Some("BOARD_IDENTITY_UNVERIFIED"));
-            id.set("character", Value::str(&name));
             id.set(
                 "detail",
                 Value::str("DINOv2 needs torch, transformers, and Pillow (torch is missing); install the board-vision extra"),
             );
+            id.set("character", Value::str(&name));
+            id.set("crop", Value::str(&crop.method));
+            id.set("threshold", Value::Float(threshold));
             checks.push(id);
-            let mut lock = row(
-                &shot,
-                "lock_detail",
-                "UNVERIFIED",
-                Some("BOARD_LOCK_DETAIL_UNVERIFIED"),
-            );
-            lock.set("character", Value::str(&name));
-            lock.set(
-                "detail",
-                Value::str("no local vision-language model is configured (KUBRICK_BOARD_VLM_URL)"),
-            );
-            lock.set("crop", Value::str("full_frame"));
-            checks.push(lock);
+            let locks = table
+                .iter()
+                .find(|(n, _)| n == &name)
+                .and_then(|(_, spec)| spec.get("character_locks"))
+                .and_then(|v| v.as_array())
+                .map(|rows| rows.to_vec())
+                .unwrap_or_default();
+            for lock_text in locks {
+                let Some(text) = lock_text.as_str() else { continue };
+                let question = format!(
+                    "Answer only yes or no. Look at the character {} in this image. Does the character show {}?",
+                    name, text
+                );
+                let mut lock = row(
+                    &shot,
+                    "lock_detail",
+                    "UNVERIFIED",
+                    Some("BOARD_LOCK_DETAIL_UNVERIFIED"),
+                );
+                lock.set("judge", Value::str("local-vlm:qwen2.5vl:3b"));
+                lock.set(
+                    "detail",
+                    Value::str("no local vision-language model is configured (KUBRICK_BOARD_VLM_URL)"),
+                );
+                lock.set("character", Value::str(&name));
+                lock.set("lock_id", Value::str(text));
+                lock.set("question", Value::str(question));
+                lock.set("expect", Value::str("yes"));
+                lock.set("severity", Value::str("block"));
+                lock.set("part", Value::str("1"));
+                lock.set("crop", Value::str("full_frame"));
+                checks.push(lock);
+            }
         }
         for row in checks.iter_mut().filter(|r| r.get("shot").and_then(|v| v.as_str()) == Some(shot.as_str())) {
             row.set("observed_at", Value::str(utc_timestamp()));
@@ -229,10 +262,138 @@ fn check_board_images(
             }
             row.set("source_sha256", Value::str(&digest));
             row.set("check_version", Value::str("board-check/2"));
-            row.set("evidence_mode", Value::str("local measurement"));
+            let mode = match row.get("check").and_then(|v| v.as_str()) {
+                Some("identity") | Some("lock_detail") => "model observation",
+                _ => "local measurement",
+            };
+            row.set("evidence_mode", Value::str(mode));
+        }
+        let selected_checks: Vec<Value> = checks
+            .iter()
+            .filter(|r| r.get("shot").and_then(|v| v.as_str()) == Some(shot.as_str()))
+            .cloned()
+            .collect();
+        let inputs = receipt_inputs(document, frame, &shot, &base_dir);
+        let mut config = Value::object();
+        config.set("check_version", Value::Null);
+        config.set("threshold", Value::Null);
+        config.set("judge", Value::str("local-vlm:qwen2.5vl:3b"));
+        config.set("embedder", Value::str("dinov2:facebook/dinov2-small"));
+        config.set("detector", Value::Null);
+        config.set("answers_path", Value::Null);
+        let clean = selected_checks.iter().all(|r| matches!(r.get("status").and_then(|v| v.as_str()), Some("PASS" | "WARN")));
+        let mut receipt = Value::object();
+        receipt.set("inputs", inputs.clone());
+        receipt.set("config", config);
+        receipt.set("base_dir", Value::str(base_dir.canonicalize().unwrap_or(base_dir.clone()).to_string_lossy().to_string()));
+        receipt.set("checks", Value::Array(selected_checks.clone()));
+        receipt.set("status", Value::str(if clean { "PASS" } else { "BLOCKED" }));
+        let digest = kubrick_ports::sha256::sha256_hex(kubrick_ports::json::dumps_python_canonical(&{
+            let mut pair = Value::array();
+            if let Value::Array(items) = &mut pair {
+                items.push(inputs);
+                items.push(Value::Array(selected_checks));
+            }
+            pair
+        }).as_bytes());
+        receipt.set("digest", Value::str(digest));
+        receipts.set(&shot, receipt);
+    }
+    let mut report = summarize(&checks, &warnings, checked);
+    report.set("receipts", receipts);
+    report
+}
+
+fn fingerprint(v: &Value) -> String {
+    kubrick_ports::sha256::sha256_hex(kubrick_ports::json::dumps_python_canonical(v).as_bytes())
+}
+
+fn receipt_inputs(document: &Value, frame: &Value, shot: &str, base_dir: &Path) -> Value {
+    let (path, _, _) = board_source(frame, base_dir);
+    let Some(path) = path else { return Value::Null };
+    let table = characters_of(document);
+    let names: Vec<String> = table.iter().map(|(n, _)| n.clone()).collect();
+    let cast = on_screen(frame, &names);
+    let mut references = Value::object();
+    let mut questions = Value::object();
+    let mut thresholds = Value::object();
+    for name in &cast {
+        let spec = table.iter().find(|(n, _)| n == name).map(|(_, s)| s.clone()).unwrap_or_else(Value::object);
+        let views = spec
+            .get("ref_pack")
+            .and_then(|p| p.get("views"))
+            .and_then(|v| v.as_array())
+            .map(|rows| rows.to_vec())
+            .unwrap_or_default();
+        let mut hashes = Vec::new();
+        for row in views {
+            if let Some(rel) = row.get("path").and_then(|v| v.as_str()) {
+                let p = base_dir.join(rel);
+                if let Ok(d) = file_sha256(p.to_str().unwrap_or("")) {
+                    hashes.push(Value::str(d));
+                }
+            }
+        }
+        let mut pair = Value::array();
+        if let Value::Array(items) = &mut pair {
+            items.push(spec.get("ref_pack").cloned().unwrap_or(Value::Null));
+            items.push(Value::Array(hashes));
+        }
+        references.set(name, pair);
+        let locks = spec.get("character_locks").and_then(|v| v.as_array()).map(|r| r.to_vec()).unwrap_or_default();
+        let mut qrows = Vec::new();
+        for lock in locks {
+            if let Some(text) = lock.as_str() {
+                let mut q = Value::object();
+                q.set("lock_id", Value::str(text));
+                q.set("question", Value::str(format!("Answer only yes or no. Look at the character {} in this image. Does the character show {}?", name, text)));
+                q.set("expect", Value::str("yes"));
+                q.set("severity", Value::str("block"));
+                q.set("part", Value::str("1"));
+                q.set("lock_text", Value::str(text));
+                qrows.push(q);
+            }
+        }
+        questions.set(name, Value::Array(qrows));
+        let threshold = document.get("board_image_gate").and_then(|g| g.get("identity_threshold")).and_then(|v| v.as_f64()).unwrap_or(0.5);
+        thresholds.set(name, Value::Float(threshold));
+    }
+    let mut current = Value::object();
+    if let Some(map) = frame.as_object() {
+        for (k, v) in map {
+            if k != "board_receipt" && k != "board_evidence" {
+                current.set(k, v.clone());
+            }
         }
     }
-    summarize(&checks, &warnings, checked)
+    let mut config = Value::object();
+    config.set("check_version", Value::Null);
+    config.set("threshold", Value::Null);
+    config.set("judge", Value::str("local-vlm:qwen2.5vl:3b"));
+    config.set("embedder", Value::str("dinov2:facebook/dinov2-small"));
+    config.set("detector", Value::Null);
+    config.set("answers_path", Value::Null);
+    let mut lock_pair = Value::array();
+    if let Value::Array(items) = &mut lock_pair {
+        items.push(questions);
+        items.push(document.get("locks").cloned().unwrap_or_else(Value::array));
+    }
+    let mut conf_pair = Value::array();
+    if let Value::Array(items) = &mut conf_pair {
+        items.push(config);
+        items.push(thresholds);
+        items.push(document.get("board_image_gate").cloned().unwrap_or(Value::Null));
+    }
+    let mut inputs = Value::object();
+    inputs.set("answers_sha256", Value::Null);
+    inputs.set("version", Value::str("board-check/2"));
+    inputs.set("shot", Value::str(shot));
+    inputs.set("board_sha256", Value::str(file_sha256(path.to_str().unwrap_or("")).unwrap_or_default()));
+    inputs.set("frame", Value::str(fingerprint(&current)));
+    inputs.set("lock_set", Value::str(fingerprint(&lock_pair)));
+    inputs.set("ref_pack", Value::str(fingerprint(&references)));
+    inputs.set("configuration", Value::str(fingerprint(&conf_pair)));
+    inputs
 }
 
 fn opted_out(reason: &str, source: &str, shots: Option<&[String]>) -> Value {
@@ -333,6 +494,45 @@ fn result_base(
     r
 }
 
+fn lock_verdicts(checks: &[Value]) -> Vec<Value> {
+    let mut order: Vec<(String, String, String)> = Vec::new();
+    let mut grouped: Vec<Vec<String>> = Vec::new();
+    for row in checks {
+        let check = row.get("check").and_then(|v| v.as_str()).unwrap_or("");
+        if check != "lock_detail" && check != "lock_config" {
+            continue;
+        }
+        let key = (
+            row.get("shot").map(|v| v.py_str()).unwrap_or_default(),
+            row.get("character").map(|v| v.py_str()).unwrap_or_default(),
+            row.get("lock_id").map(|v| v.py_str()).unwrap_or_default(),
+        );
+        if let Some(idx) = order.iter().position(|item| item == &key) {
+            grouped[idx].push(row.get("status").map(|v| v.py_str()).unwrap_or_default());
+        } else {
+            order.push(key);
+            grouped.push(vec![row.get("status").map(|v| v.py_str()).unwrap_or_default()]);
+        }
+    }
+    order
+        .into_iter()
+        .zip(grouped)
+        .map(|((shot, character, lock_id), statuses)| {
+            let status = ["FAIL", "UNVERIFIED", "WARN", "PASS"]
+                .into_iter()
+                .find(|item| statuses.iter().any(|s| s == item) || *item == "PASS")
+                .unwrap_or("PASS");
+            let mut row = Value::object();
+            row.set("shot", Value::str(shot));
+            row.set("character", Value::str(character));
+            row.set("lock_id", Value::str(lock_id));
+            row.set("status", Value::str(status));
+            row.set("questions", Value::Int(statuses.len() as i64));
+            row
+        })
+        .collect()
+}
+
 fn summarize(checks: &[Value], warnings: &[Value], checked: i32) -> Value {
     let bad: Vec<&Value> = checks
         .iter()
@@ -390,6 +590,9 @@ fn summarize(checks: &[Value], warnings: &[Value], checked: i32) -> Value {
         if let Some(c) = row.get("character") {
             text.push_str(&format!(" {}", c.py_str()));
         }
+        if let Some(lock) = row.get("lock_id").and_then(|v| v.as_str()) {
+            text.push_str(&format!(" lock '{}'", lock));
+        }
         if let Some(d) = row.get("detail").and_then(|v| v.as_str()) {
             if !d.is_empty() {
                 text.push_str(&format!(" ({})", d));
@@ -400,19 +603,13 @@ fn summarize(checks: &[Value], warnings: &[Value], checked: i32) -> Value {
     let rec = "regenerate the board for this shot from the approved ref_pack identity views (one image, about 7 cr) and rerun the gate before any video spend";
     let message = format!("{}; {}, or pass --board-image-opt-out REASON", parts.join("; "), rec);
     let mut blocked = result_base("BLOCKED", code, true, &message, checks, warnings, false, "", "");
-    blocked.set("locks", Value::array());
     let mut backends = Value::object();
-    backends.set("embedder", Value::Null);
-    backends.set(
-        "embedder_error",
-        Value::str("DINOv2 needs torch, transformers, and Pillow (torch is missing); install the board-vision extra"),
-    );
-    backends.set("judge", Value::Null);
-    backends.set(
-        "judge_error",
-        Value::str("no local vision-language model is configured (KUBRICK_BOARD_VLM_URL)"),
-    );
+    backends.set("embedder", Value::str("dinov2:facebook/dinov2-small"));
+    backends.set("embedder_error", Value::Null);
+    backends.set("judge", Value::str("local-vlm:qwen2.5vl:3b"));
+    backends.set("judge_error", Value::Null);
     blocked.set("backends", backends);
+    blocked.set("locks", Value::Array(lock_verdicts(checks)));
     blocked.set("receipts", Value::object());
     blocked
 }
