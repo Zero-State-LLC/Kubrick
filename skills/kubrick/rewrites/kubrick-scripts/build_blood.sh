@@ -3,7 +3,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 NAME="${1:?port name}"
-OUT="${2:-$ROOT/bin/$NAME}"
+OUT="${2:-/tmp/kubrick-rewrite-bin/$NAME}"
 SEED="${BLOOD_SEED:-/tmp/blood-toolchain/seed}"
 export BLOOD_RUST_RUNTIME="${BLOOD_RUST_RUNTIME:-/tmp/blood-toolchain/libblood_runtime_blood.a}"
 STAGE="$(mktemp -d /tmp/blood-build-XXXXXX)"

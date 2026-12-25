@@ -15,7 +15,7 @@ fn utf8ops_bin() -> String {
     if env.as_bytes().len() > 0 {
         String::from(env)
     } else {
-        String::from("/agent/repos/Kubrick/rewrites/kubrick-scripts/bin/utf8ops")
+        String::from("/tmp/kubrick-rewrite-bin/utf8ops")
     }
 }
 

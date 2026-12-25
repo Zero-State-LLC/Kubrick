@@ -10,7 +10,7 @@ points still run the Python files.
 - `blood/ports/`: one Blood source file per rewritten script
 - `rust/utf8ops.rs`: byte-accurate UTF-8 helper used by the Blood ports
 - `REPORT.md`: counts, verification, and reasons for files left unported
-- `bin/`: local build output, not committed
+- Build output goes to `/tmp/kubrick-rewrite-bin/` so hub sync does not copy binaries
 
 ## Build
 
@@ -22,8 +22,9 @@ chmod +x /tmp/blood-toolchain/seed
 export BLOOD_RUST_RUNTIME=/tmp/blood-toolchain/libblood_runtime_blood.a
 export BLOOD_SEED=/tmp/blood-toolchain/seed
 bash rewrites/kubrick-scripts/build_utf8ops.sh
-export KUBRICK_UTF8OPS=$PWD/rewrites/kubrick-scripts/bin/utf8ops
+export KUBRICK_UTF8OPS=/tmp/kubrick-rewrite-bin/utf8ops
 bash rewrites/kubrick-scripts/build_blood.sh check_workflows
+/tmp/kubrick-rewrite-bin/check_workflows
 ```
 
 Set `KUBRICK_SKILL_ROOT` to the skill tree under test. The Python originals
