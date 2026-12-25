@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 16
-- Not rewritten: 92
+- Rewritten in Rust: 22
+- Not rewritten: 86
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (16)
+## Rust (22)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -124,8 +124,11 @@ exit code matched.
 
 ### `scripts/translate_motif_graph.py` -> `rust/ports/translate_motif_graph.rs`
 
-Verified: copied VALID graph. stdout YAML and exit code matched, including
-wrapped `audience_prompt`.
+Verified: copied VALID graph with a labeled convergence site. Also a copied
+two-node graph whose site has no `observable_effect`. Python prints
+`None: dented brass lantern / closed shutter`; the port matches that
+rendering. stdout YAML and exit code matched, including wrapped
+`audience_prompt`.
 
 ### `scripts/compare_visual_observation.py` -> `rust/ports/compare_visual_observation.rs`
 
@@ -177,12 +180,43 @@ Library module. Harness called `artifact_digest`, `revision_digest`,
 `value_digest`, `revision_from_text`, and `corpus_identity` on the live
 skill root. Digests matched. No-args behavior matched.
 
-## Not rewritten (92)
+### `scripts/build_motif_graph.py` -> `rust/ports/build_motif_graph.rs`
 
-These files were not given a verified Blood or Rust port in this
-continuation. That is not a finding that neither language can reproduce
-them. A missing CLI main was not treated as a skip reason for the files
-that were finished; the remaining files still need the same treatment.
+Verified: copied two-node lantern spec. stdout, written YAML, validation
+status, and exit code matched.
+
+### `scripts/provenance.py` -> `rust/ports/provenance.rs`
+
+Library module. Harness called `provenance_bucket` and `claim`. Results
+matched. `utc_timestamp` matched the Python ISO UTC shape; the clock value
+itself moves between the two calls.
+
+### `scripts/prompt_action.py` -> `rust/ports/prompt_action.rs`
+
+Library module. Harness called `authored_sentence` and `structured_action`
+on a sentence, a mapping, and the placeholder action. Results matched.
+
+### `scripts/take_select.py` -> `rust/ports/take_select.rs`
+
+Library module. Harness called `parse_take_overrides` and `select_take`,
+including a selected take and an ambiguous pair. Results matched.
+
+### `scripts/cinematic_project_state.py` -> `rust/ports/cinematic_project_state.rs`
+
+Library module. Harness called `build_cinematic_project_state` and
+`validate_cinematic_project_state`. Fields other than `generated_at`
+matched. `generated_at` is a live UTC timestamp on both sides.
+
+### `scripts/check_hub_sync.py` -> `rust/ports/check_hub_sync.rs`
+
+Verified: live tree PASS and `--json` PASS. stdout, stderr, and exit code
+matched. The port regenerates the hub with `scripts/sync_hub_skill.sh`,
+which is the original checker's own generator step.
+
+## Not rewritten (86)
+
+These files do not yet have a verified Blood or Rust port. Work on them
+continues on this branch.
 
 - `scripts/adapt_grok_imagine.py`: original calls `adapt_provider.py` through Python; a finished port must reproduce adapter behavior, and that adapter is not ported yet
 - `scripts/adapt_keyframe.py`: verified port not completed
@@ -195,13 +229,10 @@ that were finished; the remaining files still need the same treatment.
 - `scripts/board_qc.py`: verified port not completed
 - `scripts/board_vision.py`: verified port not completed
 - `scripts/build_model_adapter_packet.py`: verified port not completed
-- `scripts/build_motif_graph.py`: verified port not completed
 - `scripts/caller_paths.py`: verified port not completed
 - `scripts/capability_caps.py`: verified port not completed
-- `scripts/check_hub_sync.py`: verified port not completed
 - `scripts/check_lint_ratchet.py`: verified port not completed
 - `scripts/check_repeatability.py`: verified port not completed
-- `scripts/cinematic_project_state.py`: verified port not completed
 - `scripts/closed_loop_visual_qa.py`: verified port not completed
 - `scripts/compile_brief.py`: verified port not completed
 - `scripts/continuity_locks.py`: verified port not completed
@@ -232,11 +263,9 @@ that were finished; the remaining files still need the same treatment.
 - `scripts/production_artifacts.py`: verified port not completed
 - `scripts/production_engine.py`: verified port not completed
 - `scripts/production_surface.py`: verified port not completed
-- `scripts/prompt_action.py`: verified port not completed
 - `scripts/prompt_lint.py`: verified port not completed
 - `scripts/propagate_graph_state.py`: verified port not completed
 - `scripts/propose_pattern_evolution.py`: verified port not completed
-- `scripts/provenance.py`: verified port not completed
 - `scripts/provider_capabilities.py`: verified port not completed
 - `scripts/provider_limits.py`: verified port not completed
 - `scripts/ref_pack.py`: verified port not completed
@@ -264,7 +293,6 @@ that were finished; the remaining files still need the same treatment.
 - `scripts/symbolic_ledger.py`: verified port not completed
 - `scripts/take_ledger.py`: verified port not completed
 - `scripts/take_qc.py`: verified port not completed
-- `scripts/take_select.py`: verified port not completed
 - `scripts/telemetry.py`: verified port not completed
 - `scripts/validate_artifact.py`: original exits because jsonschema is not installed here; a port still has to reproduce that dependency failure and, when jsonschema is present, Draft validation. Neither path was verified
 - `scripts/validate_hermes_skill.py`: original uses CPython `ast.parse` on every `scripts/*.py` file; a port must reproduce those SyntaxError strings. That was not verified

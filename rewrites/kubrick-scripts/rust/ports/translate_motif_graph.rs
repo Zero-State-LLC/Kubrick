@@ -47,7 +47,11 @@ fn translate(graph: &Value, mode: &str) -> Value {
                 }
             }
         }
-        convergence.push(format!("{}: {}", site.get_str("observable_effect"), forms.join(" / ")));
+        let effect = match site.get("observable_effect") {
+            Some(v) => py_str(v),
+            None => "None".into(),
+        };
+        convergence.push(format!("{}: {}", effect, forms.join(" / ")));
     }
     let mut state_diffs = Vec::new();
     for (_, n) in &nodes {

@@ -70,6 +70,18 @@ pub fn map_set(map: &mut Vec<(String, Value)>, key: &str, value: Value) {
     }
 }
 
+pub fn py_str(v: &Value) -> String {
+    match v {
+        Value::Null => "None".into(),
+        Value::Bool(true) => "True".into(),
+        Value::Bool(false) => "False".into(),
+        Value::Int(n) => n.to_string(),
+        Value::Float(n) => format_float(*n),
+        Value::Str(s) => s.clone(),
+        Value::List(_) | Value::Map(_) => dumps_indent2(v),
+    }
+}
+
 pub fn format_float(n: f64) -> String {
     if n.fract() == 0.0 && n.is_finite() {
         format!("{:.1}", n)
@@ -748,7 +760,34 @@ fn dump_yaml(v: &Value, indent: usize, out: &mut String, top: bool) {
                 match item {
                     Value::Map(m) if m.is_empty() => out.push_str(" {}\n"),
                     Value::List(l) if l.is_empty() => out.push_str(" []\n"),
-                    Value::Map(_) | Value::List(_) => {
+                    Value::Map(m) => {
+                        // PyYAML puts the first mapping key on the dash line.
+                        let (first_k, first_v) = &m[0];
+                        out.push(' ');
+                        if yaml_needs_quote(first_k) {
+                            out.push_str(&format!("'{}'", first_k.replace('\'', "''")));
+                        } else {
+                            out.push_str(first_k);
+                        }
+                        out.push(':');
+                        match first_v {
+                            Value::Map(inner) if inner.is_empty() => out.push_str(" {}\n"),
+                            Value::List(inner) if inner.is_empty() => out.push_str(" []\n"),
+                            Value::Map(_) | Value::List(_) => {
+                                out.push('\n');
+                                dump_yaml(first_v, indent + 2, out, false);
+                            }
+                            other => {
+                                out.push(' ');
+                                out.push_str(&wrap_yaml_line(&yaml_scalar(other), indent + first_k.len() + 2, indent.saturating_sub(2)));
+                                out.push('\n');
+                            }
+                        }
+                        if m.len() > 1 {
+                            dump_yaml(&Value::Map(m[1..].to_vec()), indent, out, false);
+                        }
+                    }
+                    Value::List(_) => {
                         out.push('\n');
                         dump_yaml(item, indent, out, false);
                     }
