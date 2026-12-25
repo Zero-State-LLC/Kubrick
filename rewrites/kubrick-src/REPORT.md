@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 24
-- Rewritten in Rust: 24
-- Not rewritten: 14
+- Rewritten in Rust: 27
+- Not rewritten: 11
 
 ## Blood (15)
 
@@ -210,11 +210,23 @@ Verification: copied retime JSON with provider `generic` matched stdout, stderr,
 Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/build_grok_review_bundle/main.blood`
 Verification: valid Grok packet plus expected state matched stdout and every written bundle file. An INVALID packet and a graph-id mismatch matched stderr and exit code.
 
+### `tools/board_calibration/hold_vision_eval.py`
+Port: `rewrites/kubrick-src/rust/hold_vision_eval.rs`
+Verification: offline `--answers` replay of the recorded qwen fixture matched stdout, the `--out` JSON, and exit code. `--help` matched. Live judge recording was not compared.
+
+### `tools/board_vision/health.py`
+Port: `rewrites/kubrick-src/rust/health.rs`
+Verification: `check` with no judge URL matched stdout and exit code. `fail-closed` matched stdout and exit code. Stderr matched after normalizing the proxy access-log timestamp, which Python writes from the clock.
+
+### `tools/board_vision/vlm_proxy.py`
+Port: `rewrites/kubrick-src/rust/vlm_proxy.rs`
+Verification: public bind refusal and missing upstream refusal matched stderr and exit code. The fail-closed health path also exercised a dead upstream 502.
+
 ### `src/kubrick/adapters/build_model_adapter_packet.py`
 Port: `rewrites/kubrick-src/rust/large/src/bin/build_model_adapter_packet.rs`
 Verification: copied motif graph with provider `generic` matched stdout YAML and exit code.
 
-## Not rewritten (14)
+## Not rewritten (11)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
@@ -228,10 +240,7 @@ Each path below is still Python-only. The reason is why a faithful Blood or Rust
 - `src/kubrick/surfaces/image_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/script_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/video_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
-- `tools/board_calibration/hold_vision_eval.py`: hold-vision eval. Not ported or verified.
-- `tools/board_calibration/identity.py`: DINOv2/OWLv2 scoring. A Rust attempt that reproduces torch/PIL/transformers inference was not completed in this pass. Not rewritten.
-- `tools/board_vision/health.py`: board-vision health check. Live judge calls were not exercised, and the port was not finished.
-- `tools/board_vision/vlm_proxy.py`: threaded HTTP proxy. Not ported or verified.
+- `tools/board_calibration/identity.py`: `--report` and the missing-`--out` error match, but DINOv2 scoring does not. The default manifest image is absent here, and this Python install has no torch, so a live score was not available to compare. The Rust port does not yet reproduce that scoring path.
 
 ## Notes
 
@@ -239,4 +248,4 @@ Blood `match` on an enum copies `Vec` payloads, so JSON object updates rebuild t
 
 `adapt_grok_imagine.py` is itself a wrapper: it calls `scripts/adapt_provider.py` with `--provider grok-imagine` and inherits stdio and the child exit code. The Blood port keeps that behavior. `cli.py` is a dispatcher: it routes intents and then runs the same scripts the original CLI runs. The Rust CLI reimplements routing, aliases, and help, and dispatches those same scripts.
 
-`--help` was compared for `propose_pattern_evolution`, `validate_artifact`, and `cli.py`. Other counted ports still need a help-text comparison. The verified cases exercised real inputs, outputs, exit codes, and written files.
+`--help` was compared for `propose_pattern_evolution`, `validate_artifact`, `cli.py`, and `hold_vision_eval`. Other counted ports still need a help-text comparison. The verified cases exercised real inputs, outputs, exit codes, and written files.
