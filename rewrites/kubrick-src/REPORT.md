@@ -12,9 +12,9 @@ Verification compared stdout, stderr, exit code, and written files against the P
 
 ## Counts
 
-- Rewritten in Blood: 19
+- Rewritten in Blood: 21
 - Rewritten in Rust: 1
-- Not rewritten: 42
+- Not rewritten: 40
 
 ## Blood (15)
 
@@ -86,6 +86,14 @@ Verification: 3 of 3 cases matched. Cases: dirty tree FAIL text; dirty tree `--j
 Port: `rewrites/kubrick-src/blood/src/kubrick/qc/compare_visual_observation/main.blood`
 Verification: 3 of 3 cases matched stdout, written JSON, and exit code. Cases: matching observation PASS; graph-id mismatch `NOT_COMPUTABLE`; state and residue mismatch REVISE, including `report_id` and correction packet.
 
+### `src/kubrick/corpus/build_motif_graph.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/corpus/build_motif_graph/main.blood`
+Verification: copied two-node spec matched stdout YAML and exit code, including nested `node_ids` and `edge_ids` list indent.
+
+### `src/kubrick/plan/propagate_graph_state.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/plan/propagate_graph_state/main.blood`
+Verification: copied graph plus two-frame plan matched stdout YAML and exit code.
+
 ### `src/kubrick/runtime/audit_release_version.py`
 Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/audit_release_version/main.blood`
 Verification: default repo READY report matched stdout and exit code. `--strict --output` matched the written JSON and exit code.
@@ -102,14 +110,13 @@ Verification: 7 of 7 cases matched stdout, stderr, and exit code. Cases: `aliase
 
 Build: `rustc --edition 2021 rewrites/kubrick-src/rust/cli.rs`.
 
-## Not rewritten (42)
+## Not rewritten (40)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
 - `src/kubrick/adapters/adapt_provider.py`: YAML provider adapter with Kubrick prompt helpers. Not ported or verified.
 - `src/kubrick/adapters/build_model_adapter_packet.py`: YAML packet builder with Kubrick imports. Not ported or verified.
 - `src/kubrick/corpus/audit_corpus_coverage.py`: corpus audit with regex, Unicode normalization, and directory walks. Not ported or verified.
-- `src/kubrick/corpus/build_motif_graph.py`: YAML graph builder with leakage and brief-constraint imports. Not ported or verified.
 - `src/kubrick/corpus/propose_pattern_evolution.py`: proposal-only YAML/hash workflow. Not ported or verified.
 - `src/kubrick/corpus/retrieve_symbolic_patterns.py`: retrieval with YAML, regex, datetime, and hashes. Not ported or verified.
 - `src/kubrick/corpus/retrieve_symbolic_patterns_registry.py`: registry retrieval with YAML, datetime, and hashes. Not ported or verified.
@@ -117,7 +124,6 @@ Each path below is still Python-only. The reason is why a faithful Blood or Rust
 - `src/kubrick/gates/board_image_gate.py`: board gate with datetime and Kubrick vision imports. Not ported or verified.
 - `src/kubrick/gates/board_qc.py`: board QC gate. Not ported or verified.
 - `src/kubrick/plan/kubrick_compile.py`: compiler using YAML, jsonschema, and subprocesses. Not ported or verified.
-- `src/kubrick/plan/propagate_graph_state.py`: YAML graph-state propagation. Not ported or verified.
 - `src/kubrick/plan/retime_plan.py`: retime planner. Not ported or verified.
 - `src/kubrick/plan/take_ledger.py`: take ledger. Not ported or verified.
 - `src/kubrick/providers/video_cues.py`: video cue planner. Not ported or verified.

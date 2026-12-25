@@ -462,6 +462,18 @@ pub fn as_f64(v: &Json) -> f64 {
     }
 }
 
+pub fn is_bool(v: &Json) -> bool {
+    match v {
+        Json.Bool(_) => true,
+        Json.Null => false,
+        Json.Int(_) => false,
+        Json.Float(_) => false,
+        Json.Str(_) => false,
+        Json.Array(_) => false,
+        Json.Object(_) => false,
+    }
+}
+
 pub fn is_null(v: &Json) -> bool {
     match v {
         Json.Null => true,

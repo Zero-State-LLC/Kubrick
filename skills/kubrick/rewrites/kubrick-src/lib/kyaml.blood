@@ -475,7 +475,7 @@ pub fn dump_at(v: &kjson.Json, indent: i32, out: &mut String, top: bool) {
                                     }
                                     kjson.Json.Array(ch) => {
                                         if ch.len() == 0 { out.push_str(" []\n"); }
-                                        else { out.push(10 as char); dump_at(&vv, indent + 4, out, false); }
+                                        else { out.push(10 as char); dump_at(&vv, indent + 2, out, false); }
                                     }
                                     kjson.Json.Null => { out.push_str(" null\n"); }
                                     kjson.Json.Bool(b) => { if b { out.push_str(" true\n"); } else { out.push_str(" false\n"); } }

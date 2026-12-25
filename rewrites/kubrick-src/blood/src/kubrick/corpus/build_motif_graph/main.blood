@@ -1,0 +1,485 @@
+mod kutil;
+mod kjson;
+mod kyaml;
+mod kpath;
+
+fn as_list(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_array(v) { kjson.clone_json(v) } else { kjson.json_array() }
+}
+fn as_map(v: &kjson.Json) -> kjson.Json {
+    if kjson.is_object(v) { kjson.clone_json(v) } else { kjson.json_object() }
+}
+
+fn is_token_char(b: u8) -> bool {
+    (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+}
+
+fn tokens_of(v: &kjson.Json) -> Vec<String> {
+    let dumped = kjson.dumps(v, 0, false, false);
+    let lower = kutil.to_lower_ascii(dumped.as_str());
+    let b = lower.as_bytes();
+    let mut out: Vec<String> = Vec.new();
+    let mut i: usize = 0;
+    while i < b.len() {
+        if is_token_char(b[i]) {
+            let start = i;
+            while i < b.len() && is_token_char(b[i]) { i += 1; }
+            let tok = kutil.slice_str(lower.as_str(), start, i);
+            let mut found = false;
+            let mut j: usize = 0;
+            while j < out.len() { if str_eq(out[j].as_str(), tok.as_str()) { found = true; } j += 1; }
+            if !found { out.push(tok); }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn named_hit(tok: &str) -> bool {
+    str_eq(tok, "nigredo") || str_eq(tok, "albedo") || str_eq(tok, "rubedo") || str_eq(tok, "athanor") || str_eq(tok, "rebis") || str_eq(tok, "ouroboros") || str_eq(tok, "sephirot") || str_eq(tok, "tarot") || str_eq(tok, "qabalah") || str_eq(tok, "kabbalah") || str_eq(tok, "hermetic") || str_eq(tok, "alchemy") || str_eq(tok, "alchemical") || str_eq(tok, "syzygy") || str_eq(tok, "egregore")
+}
+
+fn collapse_ws(s: &str) -> String {
+    let t = kutil.to_lower_ascii(kutil.trim_ascii(s).as_str());
+    let b = t.as_bytes();
+    let mut out = String.new();
+    let mut i: usize = 0;
+    let mut space = false;
+    while i < b.len() {
+        if b[i] == 32 || b[i] == 9 || b[i] == 10 || b[i] == 13 {
+            space = true;
+        } else {
+            if space && out.len() > 0 { out.push(32 as char); }
+            space = false;
+            out.push(b[i] as char);
+        }
+        i += 1;
+    }
+    out
+}
+
+fn collect_strings(v: &kjson.Json, out: &mut Vec<String>) {
+    if kjson.is_str(v) {
+        out.push(kjson.as_str(v));
+        return;
+    }
+    if kjson.is_array(v) {
+        let n = kjson.array_len(v);
+        let mut i: usize = 0;
+        while i < n {
+            collect_strings(&kjson.array_get(v, i), out);
+            i += 1;
+        }
+    }
+}
+
+fn word_count(s: &str) -> i32 {
+    let b = s.as_bytes();
+    if b.len() == 0 { return 0; }
+    let mut n = 1;
+    let mut i: usize = 0;
+    while i < b.len() {
+        if b[i] == 32 { n += 1; }
+        i += 1;
+    }
+    n
+}
+
+fn leakage_findings(layers: &kjson.Json) -> kjson.Json {
+    let keys = ["layout_geometry", "semantics_function", "attributes_states"];
+    let mut phrases: Vec<String> = Vec.new();
+    let mut owners0: Vec<String> = Vec.new();
+    let mut owners1: Vec<String> = Vec.new();
+    let mut owners2: Vec<String> = Vec.new();
+    let mut ki: usize = 0;
+    while ki < 3 {
+        let mut strs: Vec<String> = Vec.new();
+        collect_strings(&kjson.object_get(layers, keys[ki]), &mut strs);
+        let mut seen: Vec<String> = Vec.new();
+        let mut si: usize = 0;
+        while si < strs.len() {
+            let phrase = collapse_ws(strs[si].as_str());
+            if word_count(phrase.as_str()) >= 2 {
+                let mut already = false;
+                let mut j: usize = 0;
+                while j < seen.len() { if str_eq(seen[j].as_str(), phrase.as_str()) { already = true; } j += 1; }
+                if !already {
+                    seen.push(kutil.string_from_str(phrase.as_str()));
+                    let mut idx: i64 = 0 - 1;
+                    j = 0;
+                    while j < phrases.len() { if str_eq(phrases[j].as_str(), phrase.as_str()) { idx = j as i64; } j += 1; }
+                    if idx < 0 {
+                        phrases.push(kutil.string_from_str(phrase.as_str()));
+                        owners0.push(kutil.string_from_str(""));
+                        owners1.push(kutil.string_from_str(""));
+                        owners2.push(kutil.string_from_str(""));
+                        idx = (phrases.len() - 1) as i64;
+                    }
+                    if ki == 0 { owners0[idx as usize] = kutil.string_from_str(keys[ki]); }
+                    if ki == 1 { owners1[idx as usize] = kutil.string_from_str(keys[ki]); }
+                    if ki == 2 { owners2[idx as usize] = kutil.string_from_str(keys[ki]); }
+                }
+            }
+            si += 1;
+        }
+        ki += 1;
+    }
+    let mut order: Vec<String> = Vec.new();
+    let mut i: usize = 0;
+    while i < phrases.len() { order.push(kutil.string_from_str(phrases[i].as_str())); i += 1; }
+    kutil.sort_strings(&mut order);
+    let mut findings = kjson.json_array();
+    i = 0;
+    while i < order.len() {
+        let mut idx: usize = 0;
+        let mut j: usize = 0;
+        while j < phrases.len() { if str_eq(phrases[j].as_str(), order[i].as_str()) { idx = j; } j += 1; }
+        let mut layers_used: Vec<String> = Vec.new();
+        if owners0[idx].len() > 0 { layers_used.push(kutil.string_from_str(owners0[idx].as_str())); }
+        if owners1[idx].len() > 0 { layers_used.push(kutil.string_from_str(owners1[idx].as_str())); }
+        if owners2[idx].len() > 0 { layers_used.push(kutil.string_from_str(owners2[idx].as_str())); }
+        if layers_used.len() >= 2 {
+            let mut a: usize = 0;
+            while a < layers_used.len() {
+                let mut bidx = a + 1;
+                while bidx < layers_used.len() {
+                    let mut msg = kutil.string_from_str("attribute leakage detected across disentangled layers: phrase '");
+                    msg.push_str(order[i].as_str());
+                    msg.push_str("' is repeated in ");
+                    msg.push_str(layers_used[a].as_str());
+                    msg.push_str(" and ");
+                    msg.push_str(layers_used[bidx].as_str());
+                    findings = kjson.array_push(findings, kjson.json_str(msg.as_str()));
+                    bidx += 1;
+                }
+                a += 1;
+            }
+        }
+        i += 1;
+    }
+    findings
+}
+
+fn empty_surface() -> kjson.Json {
+    let mut s = kjson.json_object();
+    s = kjson.object_set(s, "audience_prompt", kjson.json_str(""));
+    s = kjson.object_set(s, "geometry", kjson.json_array());
+    s = kjson.object_set(s, "light", kjson.json_array());
+    s = kjson.object_set(s, "material", kjson.json_array());
+    s = kjson.object_set(s, "state_differentials", kjson.json_array());
+    s = kjson.object_set(s, "convergence", kjson.json_array());
+    s = kjson.object_set(s, "residue", kjson.json_array());
+    s
+}
+
+fn get_or_str(obj: &kjson.Json, key: &str, fallback: &str) -> kjson.Json {
+    if kjson.object_has(obj, key) { kjson.object_get(obj, key) } else { kjson.json_str(fallback) }
+}
+
+fn copy_carried(spec: &kjson.Json) -> kjson.Json {
+    let mut carried = kjson.json_object();
+    let keys = ["character_locks", "production_constraints", "aspect_ratio", "characters", "props"];
+    let mut i: usize = 0;
+    while i < 5 {
+        if kjson.object_has(spec, keys[i]) {
+            let v = kjson.object_get(spec, keys[i]);
+            let empty = kjson.is_null(&v) || (kjson.is_str(&v) && kjson.as_str(&v).len() == 0) || (kjson.is_array(&v) && kjson.array_len(&v) == 0);
+            if !empty {
+                carried = kjson.object_set(carried, keys[i], v);
+            }
+        }
+        i += 1;
+    }
+    if !kjson.object_has(&carried, "aspect_ratio") {
+        let alias = kjson.object_get(spec, "aspectRatio");
+        if kjson.is_str(&alias) && kutil.trim_ascii(kjson.as_str(&alias).as_str()).len() > 0 {
+            carried = kjson.object_set(carried, "aspect_ratio", kjson.json_str(kutil.trim_ascii(kjson.as_str(&alias).as_str()).as_str()));
+        }
+    }
+    carried
+}
+
+fn unknown_references(nodes: &kjson.Json, edges: &kjson.Json, sites: &kjson.Json) -> kjson.Json {
+    let mut unknown = kjson.json_array();
+    let mut ids: Vec<String> = Vec.new();
+    let mut i: usize = 0;
+    while i < kjson.array_len(nodes) {
+        ids.push(kpath.py_str(&kjson.object_get(&kjson.array_get(nodes, i), "id")));
+        i += 1;
+    }
+    i = 0;
+    while i < kjson.array_len(edges) {
+        let e = kjson.array_get(edges, i);
+        let src = kpath.py_str(&kjson.object_get(&e, "source"));
+        let tgt = kpath.py_str(&kjson.object_get(&e, "target"));
+        let mut has_s = false;
+        let mut has_t = false;
+        let mut j: usize = 0;
+        while j < ids.len() {
+            if str_eq(ids[j].as_str(), src.as_str()) { has_s = true; }
+            if str_eq(ids[j].as_str(), tgt.as_str()) { has_t = true; }
+            j += 1;
+        }
+        if !has_s {
+            let mut m = kutil.string_from_str("edge[");
+            m.push_str(kutil.i64_to_string(i as i64).as_str());
+            m.push_str("].source:");
+            m.push_str(src.as_str());
+            unknown = kjson.array_push(unknown, kjson.json_str(m.as_str()));
+        }
+        if !has_t {
+            let mut m = kutil.string_from_str("edge[");
+            m.push_str(kutil.i64_to_string(i as i64).as_str());
+            m.push_str("].target:");
+            m.push_str(tgt.as_str());
+            unknown = kjson.array_push(unknown, kjson.json_str(m.as_str()));
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < kjson.array_len(sites) {
+        let s = kjson.array_get(sites, i);
+        let sid = kpath.py_str(&kjson.object_get(&s, "site_id"));
+        let nids = as_list(&kjson.object_get(&s, "node_ids"));
+        let mut j: usize = 0;
+        while j < kjson.array_len(&nids) {
+            let nid = kpath.py_str(&kjson.array_get(&nids, j));
+            let mut has = false;
+            let mut k: usize = 0;
+            while k < ids.len() { if str_eq(ids[k].as_str(), nid.as_str()) { has = true; } k += 1; }
+            if !has {
+                let mut m = kutil.string_from_str("site:");
+                m.push_str(sid.as_str());
+                m.push_str(".node:");
+                m.push_str(nid.as_str());
+                unknown = kjson.array_push(unknown, kjson.json_str(m.as_str()));
+            }
+            j += 1;
+        }
+        let eids = as_list(&kjson.object_get(&s, "edge_ids"));
+        j = 0;
+        while j < kjson.array_len(&eids) {
+            let ev = kjson.array_get(&eids, j);
+            let mut bad = true;
+            if kjson.is_number(&ev) {
+                let n = kjson.as_i64(&ev);
+                if n >= 0 && n < kjson.array_len(edges) as i64 { bad = false; }
+            }
+            if bad {
+                let mut m = kutil.string_from_str("site:");
+                m.push_str(sid.as_str());
+                m.push_str(".edge:");
+                m.push_str(kpath.py_str(&ev).as_str());
+                unknown = kjson.array_push(unknown, kjson.json_str(m.as_str()));
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    unknown
+}
+
+fn unique_len(v: &kjson.Json) -> usize {
+    let mut seen: Vec<String> = Vec.new();
+    let n = kjson.array_len(v);
+    let mut i: usize = 0;
+    while i < n {
+        let s = kpath.py_repr(&kjson.array_get(v, i));
+        let mut found = false;
+        let mut j: usize = 0;
+        while j < seen.len() { if str_eq(seen[j].as_str(), s.as_str()) { found = true; } j += 1; }
+        if !found { seen.push(s); }
+        i += 1;
+    }
+    seen.len()
+}
+
+fn site_errors(sites: &kjson.Json) -> kjson.Json {
+    let mut errors = kjson.json_array();
+    let n = kjson.array_len(sites);
+    if n < 1 || n > 2 {
+        errors = kjson.array_push(errors, kjson.json_str("exactly one or two convergence sites are required"));
+    }
+    let mut i: usize = 0;
+    while i < n {
+        let s = kjson.array_get(sites, i);
+        let nids = as_list(&kjson.object_get(&s, "node_ids"));
+        let eids = as_list(&kjson.object_get(&s, "edge_ids"));
+        if unique_len(&nids) < 2 || unique_len(&eids) < 1 {
+            let mut m = kutil.string_from_str("convergence site ");
+            m.push_str(kpath.py_str(&kjson.object_get(&s, "site_id")).as_str());
+            m.push_str(" lacks relational density");
+            errors = kjson.array_push(errors, kjson.json_str(m.as_str()));
+        }
+        i += 1;
+    }
+    errors
+}
+
+fn validate(graph: kjson.Json) -> kjson.Json {
+    let mut g = graph;
+    let mut errors = kjson.json_array();
+    let nodes = as_list(&kjson.object_get(&g, "nodes"));
+    let edges = as_list(&kjson.object_get(&g, "edges"));
+    let sites = as_list(&kjson.object_get(&g, "convergence_sites"));
+    let layers_v = kjson.object_get(&g, "layers");
+    let layers = if kjson.is_object(&layers_v) { kjson.clone_json(&layers_v) } else { kjson.json_object() };
+    let unknown = unknown_references(&nodes, &edges, &sites);
+    if kjson.array_len(&unknown) > 0 {
+        errors = kjson.array_push(errors, kjson.json_str("unknown graph references"));
+    }
+    let se = site_errors(&sites);
+    let mut i: usize = 0;
+    while i < kjson.array_len(&se) {
+        errors = kjson.array_push(errors, kjson.array_get(&se, i));
+        i += 1;
+    }
+    let leakage = leakage_findings(&layers);
+    i = 0;
+    while i < kjson.array_len(&leakage) {
+        errors = kjson.array_push(errors, kjson.array_get(&leakage, i));
+        i += 1;
+    }
+    let surface = kjson.object_get(&g, "surface_output");
+    let toks = tokens_of(&surface);
+    let mut named: Vec<String> = Vec.new();
+    i = 0;
+    while i < toks.len() {
+        if named_hit(toks[i].as_str()) { named.push(kutil.string_from_str(toks[i].as_str())); }
+        i += 1;
+    }
+    kutil.sort_strings(&mut named);
+    let mut named_arr = kjson.json_array();
+    i = 0;
+    while i < named.len() {
+        named_arr = kjson.array_push(named_arr, kjson.json_str(named[i].as_str()));
+        i += 1;
+    }
+    if named.len() > 0 {
+        errors = kjson.array_push(errors, kjson.json_str("named esoterica leaked into observable output"));
+    }
+    let denom = if kjson.array_len(&nodes) > 1 { kjson.array_len(&nodes) } else { 1 };
+    let density = kpath.round4((kjson.array_len(&edges) as f64) / (denom as f64));
+    if density < 0.5 {
+        errors = kjson.array_push(errors, kjson.json_str("graph edge density below 0.5"));
+    }
+    let mut validation = kjson.json_object();
+    validation = kjson.object_set(validation, "attribute_leakage", leakage);
+    validation = kjson.object_set(validation, "convergence_density", kjson.json_float(density));
+    validation = kjson.object_set(validation, "named_esoterica_surface", named_arr);
+    validation = kjson.object_set(validation, "unknown_references", unknown);
+    validation = kjson.object_set(validation, "errors", errors);
+    if kjson.array_len(&errors) == 0 {
+        validation = kjson.object_set(validation, "status", kjson.json_str("VALID"));
+    } else {
+        validation = kjson.object_set(validation, "status", kjson.json_str("INVALID"));
+    }
+    g = kjson.object_set(g, "validation", validation);
+    g
+}
+
+fn build(spec: &kjson.Json) -> kjson.Json {
+    let intent = as_map(&kjson.object_get(spec, "symbolic_intent"));
+    let observed = as_list(&kjson.object_get(spec, "observed_forms"));
+    let mut nodes = kjson.json_array();
+    let mut i: usize = 0;
+    while i < kjson.array_len(&observed) {
+        let x = kjson.array_get(&observed, i);
+        let mut node = kjson.json_object();
+        if kjson.object_has(&x, "id") {
+            node = kjson.object_set(node, "id", kjson.object_get(&x, "id"));
+        } else {
+            let mut nid = kutil.string_from_str("node_");
+            nid.push_str(kutil.i64_to_string((i as i64) + 1).as_str());
+            node = kjson.object_set(node, "id", kjson.json_str(nid.as_str()));
+        }
+        node = kjson.object_set(node, "kind", get_or_str(&x, "kind", "motif"));
+        if kjson.object_has(&x, "observed_form") {
+            node = kjson.object_set(node, "observed_form", kjson.object_get(&x, "observed_form"));
+        } else if kjson.object_has(&x, "form") {
+            node = kjson.object_set(node, "observed_form", kjson.object_get(&x, "form"));
+        } else {
+            node = kjson.object_set(node, "observed_form", kjson.json_str(""));
+        }
+        node = kjson.object_set(node, "initial_state", get_or_str(&x, "initial_state", "unresolved"));
+        if kjson.object_has(&x, "target_state") {
+            node = kjson.object_set(node, "target_state", kjson.object_get(&x, "target_state"));
+        } else if kjson.object_has(&intent, "desired_state_change") {
+            node = kjson.object_set(node, "target_state", kjson.object_get(&intent, "desired_state_change"));
+        } else {
+            node = kjson.object_set(node, "target_state", kjson.json_str("transformed"));
+        }
+        node = kjson.object_set(node, "provenance_label", get_or_str(&x, "provenance_label", "OBSERVED"));
+        if kjson.object_has(&x, "lexicon_links") { node = kjson.object_set(node, "lexicon_links", kjson.object_get(&x, "lexicon_links")); }
+        else { node = kjson.object_set(node, "lexicon_links", kjson.json_array()); }
+        if kjson.object_has(&x, "pattern_links") { node = kjson.object_set(node, "pattern_links", kjson.object_get(&x, "pattern_links")); }
+        else { node = kjson.object_set(node, "pattern_links", kjson.json_array()); }
+        nodes = kjson.array_push(nodes, node);
+        i += 1;
+    }
+    let rels = as_list(&kjson.object_get(spec, "relations"));
+    let mut edges = kjson.json_array();
+    i = 0;
+    while i < kjson.array_len(&rels) {
+        let r = kjson.array_get(&rels, i);
+        let mut e = kjson.json_object();
+        e = kjson.object_set(e, "source", kjson.object_get(&r, "source"));
+        e = kjson.object_set(e, "target", kjson.object_get(&r, "target"));
+        e = kjson.object_set(e, "relation", get_or_str(&r, "relation", "opposes"));
+        let mut pressure = 0.5;
+        if kjson.object_has(&r, "pressure") { pressure = kjson.as_f64(&kjson.object_get(&r, "pressure")); }
+        e = kjson.object_set(e, "pressure", kjson.json_float(pressure));
+        e = kjson.object_set(e, "transformation", get_or_str(&r, "transformation", "relation changes under pressure"));
+        edges = kjson.array_push(edges, e);
+        i += 1;
+    }
+    let mut graph = kjson.json_object();
+    graph = kjson.object_set(graph, "schema_version", kjson.json_str("1.1.0"));
+    graph = kjson.object_set(graph, "graph_id", get_or_str(spec, "graph_id", "kubrick-graph"));
+    let mut intent_out = kjson.json_object();
+    intent_out = kjson.object_set(intent_out, "dramatic_function", get_or_str(&intent, "dramatic_function", "transform"));
+    intent_out = kjson.object_set(intent_out, "emotional_force", get_or_str(&intent, "emotional_force", "pressure"));
+    intent_out = kjson.object_set(intent_out, "desired_state_change", get_or_str(&intent, "desired_state_change", "transformed"));
+    graph = kjson.object_set(graph, "intent", intent_out);
+    graph = kjson.object_set(graph, "nodes", nodes);
+    graph = kjson.object_set(graph, "edges", edges);
+    if kjson.object_has(spec, "layers") {
+        graph = kjson.object_set(graph, "layers", kjson.object_get(spec, "layers"));
+    } else {
+        let mut layers = kjson.json_object();
+        layers = kjson.object_set(layers, "layout_geometry", kjson.json_array());
+        layers = kjson.object_set(layers, "semantics_function", kjson.json_array());
+        layers = kjson.object_set(layers, "attributes_states", kjson.json_array());
+        graph = kjson.object_set(graph, "layers", layers);
+    }
+    if kjson.object_has(spec, "convergence_sites") { graph = kjson.object_set(graph, "convergence_sites", kjson.object_get(spec, "convergence_sites")); }
+    else { graph = kjson.object_set(graph, "convergence_sites", kjson.json_array()); }
+    if kjson.object_has(spec, "residue") { graph = kjson.object_set(graph, "residue", kjson.object_get(spec, "residue")); }
+    else { graph = kjson.object_set(graph, "residue", kjson.json_array()); }
+    if kjson.object_has(spec, "surface_output") { graph = kjson.object_set(graph, "surface_output", kjson.object_get(spec, "surface_output")); }
+    else { graph = kjson.object_set(graph, "surface_output", empty_surface()); }
+    graph = kjson.object_set(graph, "validation", kjson.json_object());
+    let carried = copy_carried(spec);
+    let ck = kjson.object_keys(&carried);
+    i = 0;
+    while i < ck.len() {
+        graph = kjson.object_set(graph, ck[i].as_str(), kjson.object_get(&carried, ck[i].as_str()));
+        i += 1;
+    }
+    validate(graph)
+}
+
+fn main() -> i32 {
+    let input = kutil.arg_option("--input");
+    let output = kutil.arg_option("--output");
+    let g = build(&kyaml.load_mapping_file(input.as_str()));
+    let text = kyaml.dump_yaml(&g);
+    if output.len() > 0 {
+        kpath.write_text_bounded(output.as_str(), text.as_str());
+    } else {
+        kpath.print_yaml(text.as_str());
+    }
+    let st = kjson.as_str(&kjson.object_get(&kjson.object_get(&g, "validation"), "status"));
+    if str_eq(st.as_str(), "VALID") { 0 } else { 1 }
+}
