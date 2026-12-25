@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 24
-- Rewritten in Rust: 27
-- Not rewritten: 11
+- Rewritten in Rust: 28
+- Not rewritten: 10
 
 ## Blood (15)
 
@@ -222,16 +222,19 @@ Verification: `check` with no judge URL matched stdout and exit code. `fail-clos
 Port: `rewrites/kubrick-src/rust/vlm_proxy.rs`
 Verification: public bind refusal and missing upstream refusal matched stderr and exit code. The fail-closed health path also exercised a dead upstream 502.
 
+### `src/kubrick/plan/kubrick_compile.py`
+Port: `rewrites/kubrick-src/rust/large/src/bin/kubrick_compile.rs`
+Verification: signal-lantern brief in `diagnostic`, `single-frame`, `storyboard`, and `single-frame` with provider `generic` matched stdout, stderr, exit code, and written artifacts after normalizing clock timestamps and retrieval receipt log names. `--help` matched. The original compiler runs the same Python scripts; the port keeps those calls.
+
 ### `src/kubrick/adapters/build_model_adapter_packet.py`
 Port: `rewrites/kubrick-src/rust/large/src/bin/build_model_adapter_packet.rs`
 Verification: copied motif graph with provider `generic` matched stdout YAML and exit code.
 
-## Not rewritten (11)
+## Not rewritten (10)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
 - `src/kubrick/gates/board_image_gate.py`: board gate with datetime and Kubrick vision imports. Not ported or verified.
-- `src/kubrick/plan/kubrick_compile.py`: compiler using YAML, jsonschema, and subprocesses. Not ported or verified.
 - `src/kubrick/providers/video_cues.py`: video cue planner. Not ported or verified.
 - `src/kubrick/providers/video_runbook.py`: video runbook. Not ported or verified.
 - `src/kubrick/qc/closed_loop_visual_qa.py`: YAML QA loop with subprocesses and hashes. Not ported or verified.
@@ -248,4 +251,4 @@ Blood `match` on an enum copies `Vec` payloads, so JSON object updates rebuild t
 
 `adapt_grok_imagine.py` is itself a wrapper: it calls `scripts/adapt_provider.py` with `--provider grok-imagine` and inherits stdio and the child exit code. The Blood port keeps that behavior. `cli.py` is a dispatcher: it routes intents and then runs the same scripts the original CLI runs. The Rust CLI reimplements routing, aliases, and help, and dispatches those same scripts.
 
-`--help` was compared for `propose_pattern_evolution`, `validate_artifact`, `cli.py`, and `hold_vision_eval`. Other counted ports still need a help-text comparison. The verified cases exercised real inputs, outputs, exit codes, and written files.
+`--help` was compared for `propose_pattern_evolution`, `validate_artifact`, `cli.py`, `hold_vision_eval`, and `kubrick_compile`. Other counted ports still need a help-text comparison. The verified cases exercised real inputs, outputs, exit codes, and written files.

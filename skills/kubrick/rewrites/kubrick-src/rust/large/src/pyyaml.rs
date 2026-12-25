@@ -11,6 +11,135 @@ pub fn safe_dump(v: &Value) -> String {
     out
 }
 
+pub fn safe_dump_aliases(v: &Value) -> String {
+    let mut state = AliasState::default();
+    collect_aliases(v, &mut state);
+    let mut out = String::new();
+    dump_node_aliases(v, 0, true, &mut out, &mut state);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+fn dump_node_aliases(v: &Value, indent: usize, root: bool, out: &mut String, state: &mut AliasState) {
+    match v {
+        Value::Object(map) => dump_mapping_aliases(map, indent, root, out, state),
+        Value::Array(items) => dump_sequence_aliases(items, indent, out, state),
+        _ => {
+            write_scalar(v, indent, indent, out);
+            out.push('\n');
+        }
+    }
+}
+
+fn dump_mapping_aliases(map: &serde_json::Map<String, Value>, indent: usize, _root: bool, out: &mut String, state: &mut AliasState) {
+    if map.is_empty() {
+        out.push_str("{}");
+        return;
+    }
+    for (k, val) in map {
+        out.push_str(&" ".repeat(indent));
+        write_key(k, indent, out);
+        out.push(':');
+        if let Some(alias) = alias_prefix(val, state, out) {
+            if !alias.is_empty() {
+                out.push(' ');
+                out.push_str(&alias);
+                out.push('\n');
+                continue;
+            }
+        }
+        match val {
+            Value::Object(child) if child.is_empty() => out.push_str(" {}\n"),
+            Value::Array(child) if child.is_empty() => out.push_str(" []\n"),
+            Value::Object(child) => {
+                out.push('\n');
+                dump_mapping_aliases(child, indent + 2, false, out, state);
+            }
+            Value::Array(child) => {
+                out.push('\n');
+                dump_sequence_aliases(child, indent, out, state);
+            }
+            _ => {
+                out.push(' ');
+                write_scalar(val, indent, indent + 2, out);
+                out.push('\n');
+            }
+        }
+    }
+}
+
+fn dump_sequence_aliases(items: &[Value], indent: usize, out: &mut String, state: &mut AliasState) {
+    if items.is_empty() {
+        out.push_str("[]");
+        return;
+    }
+    for item in items {
+        out.push_str(&" ".repeat(indent));
+        out.push('-');
+        if let Some(alias) = alias_prefix(item, state, out) {
+            if !alias.is_empty() {
+                out.push(' ');
+                out.push_str(&alias);
+            }
+            out.push('\n');
+            continue;
+        }
+        match item {
+            Value::Object(child) if child.is_empty() => out.push_str(" {}\n"),
+            Value::Array(child) if child.is_empty() => out.push_str(" []\n"),
+            Value::Object(child) => {
+                let mut first = true;
+                for (k, val) in child {
+                    if first {
+                        out.push(' ');
+                        first = false;
+                    } else {
+                        out.push_str(&" ".repeat(indent + 2));
+                    }
+                    write_key(k, indent + 2, out);
+                    out.push(':');
+                    if let Some(alias) = alias_prefix(val, state, out) {
+                        if !alias.is_empty() {
+                            out.push(' ');
+                            out.push_str(&alias);
+                        }
+                        out.push('\n');
+                        continue;
+                    }
+                    match val {
+                        Value::Object(n) if n.is_empty() => out.push_str(" {}\n"),
+                        Value::Array(n) if n.is_empty() => out.push_str(" []\n"),
+                        Value::Object(n) => {
+                            out.push('\n');
+                            dump_mapping_aliases(n, indent + 4, false, out, state);
+                        }
+                        Value::Array(n) => {
+                            out.push('\n');
+                            dump_sequence_aliases(n, indent + 2, out, state);
+                        }
+                        _ => {
+                            out.push(' ');
+                            write_scalar(val, indent + 2, indent + 4, out);
+                            out.push('\n');
+                        }
+                    }
+                }
+            }
+            Value::Array(child) => {
+                out.push('\n');
+                dump_sequence_aliases(child, indent + 2, out, state);
+            }
+            _ => {
+                out.push(' ');
+                write_scalar(item, indent, indent + 2, out);
+                out.push('\n');
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct AliasState {
     counts: std::collections::HashMap<String, usize>,

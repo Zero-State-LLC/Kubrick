@@ -307,8 +307,449 @@ fn validate_artifact(root: &Path, out: &Path, artifact: &Path, schema: &str, lab
     report.file_name().unwrap().to_string_lossy().to_string()
 }
 
+fn value_digest(v: &Value) -> String {
+    sha256_hex(python_json_dumps_ex(v, None, true, false, true).as_bytes())
+}
+
+fn revision_digest(v: &Value) -> String {
+    value_digest(v)[..16].to_string()
+}
+
+fn as_map(v: &Value) -> Map<String, Value> {
+    v.as_object().cloned().unwrap_or_default()
+}
+
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().unwrap_or(0.0) != 0.0,
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+fn file_sha256(path: &Path) -> Option<String> {
+    fs::read(path).ok().map(|b| sha256_hex(&b))
+}
+
+fn carrier_value(value: &Value, base: Option<&Path>, reference: bool, cache: &mut Map<String, Value>) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (k, item) in map {
+                let next_ref = matches!(k.as_str(), "asset" | "board_image" | "reference_images" | "referenceImages" | "url")
+                    || (reference && k == "path");
+                out.insert(k.clone(), carrier_value(item, base, next_ref, cache));
+            }
+            Value::Object(out)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(|item| carrier_value(item, base, reference, cache)).collect()),
+        Value::String(s) if reference && !s.is_empty() && base.is_some() => {
+            if let Some(hit) = cache.get(s) {
+                return hit.clone();
+            }
+            let mut resolved = json!({"unresolved_reference": s});
+            let path = Path::new(s);
+            let local = if path.is_absolute() { path.to_path_buf() } else { base.unwrap().join(path) };
+            if local.is_file() {
+                if let Some(digest) = file_sha256(&local) {
+                    resolved = json!({"sha256": digest});
+                }
+            }
+            cache.insert(s.clone(), resolved.clone());
+            resolved
+        }
+        other => other.clone(),
+    }
+}
+
+fn on_screen(frame: &Value, names: &[String]) -> Vec<String> {
+    if let Some(cast) = frame.get("cast").and_then(|v| v.as_array()) {
+        let present: Vec<String> = cast.iter().filter_map(|v| v.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect();
+        return names.iter().filter(|n| present.iter().any(|p| p == *n)).cloned().collect();
+    }
+    if let Some(chars) = frame.get("characters").and_then(|v| v.as_array()) {
+        let present: Vec<String> = chars.iter().filter_map(|v| v.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect();
+        if !present.is_empty() {
+            return names.iter().filter(|n| present.iter().any(|p| p == *n)).cloned().collect();
+        }
+    }
+    names.to_vec()
+}
+
+fn identity_view_paths(spec: &Value, base: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let pack = spec.get("ref_pack").cloned().unwrap_or(json!({}));
+    for group in ["views", "head_lock"] {
+        let raw = pack.get(group).cloned().unwrap_or(Value::Null);
+        let rows = if raw.is_object() { vec![raw] } else { raw.as_array().cloned().unwrap_or_default() };
+        for row in rows {
+            let role = row.get("ref_role").and_then(|v| v.as_str()).unwrap_or("identity");
+            if let Some(path) = row.get("path").and_then(|v| v.as_str()) {
+                if !path.is_empty() && role == "identity" {
+                    let p = Path::new(path);
+                    found.push(if p.is_absolute() { p.to_path_buf() } else { base.join(p) });
+                }
+            }
+        }
+    }
+    found
+}
+
+fn fields(source: &Value, names: &[&str]) -> Map<String, Value> {
+    let mut out = Map::new();
+    for name in names {
+        if let Some(v) = source.get(*name) {
+            out.insert((*name).to_string(), v.clone());
+        }
+    }
+    out
+}
+
+fn artifact_keys(
+    shot: &str,
+    facts: &Value,
+    frame: &Value,
+    authored: &Value,
+    public: &Value,
+    shared: &Value,
+    document: &Value,
+    prior: &[(String, Value)],
+    source: Option<(String, Value)>,
+    base: Option<&Path>,
+    cache: &mut Map<String, Value>,
+) -> (Value, Value) {
+    let take_names = ["action", "videoPrompt", "video_prompt", "sound", "audio", "audio_sound", "speech_lines", "dialogue", "lines", "speech", "end_framing"];
+    let editorial_names = ["title", "cut", "join", "trim", "duration_frames", "rate", "delivery"];
+    let timing = ["duration_seconds", "durationSeconds", "duration"];
+    let mut inputs = as_map(authored);
+    for (k, v) in as_map(frame) { inputs.insert(k, v); }
+    for (k, v) in as_map(public) { inputs.insert(k, v); }
+    let inputs_v = Value::Object(inputs);
+    let motion = Value::Object(fields(&inputs_v, &take_names));
+    let editorial = Value::Object(fields(&inputs_v, &editorial_names));
+    let mut duration = Value::Null;
+    for src in [public, frame, authored] {
+        for key in timing {
+            if let Some(v) = src.get(key) {
+                duration = v.clone();
+                break;
+            }
+        }
+        if !duration.is_null() { break; }
+    }
+    if let Some(n) = duration.as_f64() {
+        if !duration.is_boolean() {
+            duration = json!(n);
+        }
+    }
+    let mut visual = as_map(public);
+    for name in take_names.iter().chain(timing.iter()).chain(editorial_names.iter()).chain(["source_graph_id", "ordinal", "frame_id"].iter()) {
+        visual.remove(*name);
+    }
+    for (k, v) in fields(&inputs_v, &["board_image", "board_view", "start_frame", "reference_images", "cast", "camera", "framing", "location_ref", "screen_side", "wardrobe"]) {
+        visual.insert(k, v);
+    }
+    let characters = document.get("characters").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    let names: Vec<String> = characters.keys().cloned().collect();
+    let mut refs = Map::new();
+    if let Some(base) = base {
+        let mut merged = as_map(authored);
+        for (k, v) in as_map(frame) { merged.insert(k, v); }
+        for name in on_screen(&Value::Object(merged), &names) {
+            if characters.get(&name).and_then(|c| c.get("ref_pack")).is_some() {
+                let paths = identity_view_paths(characters.get(&name).unwrap(), base);
+                let hashed: Vec<Value> = paths.iter().map(|p| carrier_value(&json!(p.to_string_lossy()), Some(base), true, cache)).collect();
+                refs.insert(name, Value::Array(hashed));
+            }
+        }
+    }
+    let mut fact_map = as_map(facts);
+    fact_map.remove("prior_state");
+    let own_board = value_digest(&json!([
+        "shot-artifacts/2",
+        shot,
+        Value::Object(fact_map),
+        carrier_value(&Value::Object(visual), base, false, cache),
+        shared,
+        Value::Object(refs),
+        prior.iter().map(|(n, _)| json!(n)).collect::<Vec<_>>(),
+    ]));
+    let own_take = value_digest(&json!([own_board, duration, motion]));
+    let own_edit = value_digest(&json!([own_take, editorial, document.get("delivery").cloned().unwrap_or(Value::Null)]));
+    let direct = json!({"provider_packet": own_take, "board": own_board, "take": own_take, "editorial": own_edit});
+    let mut up_board: Vec<Value> = prior.iter().map(|(n, keys)| json!([n, keys.get("board").cloned().unwrap_or(Value::Null)])).collect();
+    let up_take: Vec<Value> = prior.iter().map(|(n, keys)| json!([n, keys.get("take").cloned().unwrap_or(Value::Null)])).collect();
+    let up_edit: Vec<Value> = prior.iter().map(|(n, keys)| json!([n, keys.get("editorial").cloned().unwrap_or(Value::Null)])).collect();
+    if let Some((name, key)) = source {
+        up_board.push(json!([name, key]));
+    }
+    let board = value_digest(&json!([own_board, up_board]));
+    let take = value_digest(&json!([own_take, board, up_take]));
+    let edit = value_digest(&json!([own_edit, take, up_edit]));
+    let current = json!({
+        "provider_packet": value_digest(&json!(["shot-artifacts/2", "provider_packet", board, take])),
+        "board": board,
+        "take": take,
+        "editorial": edit,
+    });
+    (current, direct)
+}
+
+fn compile_review(brief: &Value, state: &Value, packet: &Value, plan: Option<&Value>, asset_base: Option<&Path>) -> Value {
+    let rules = brief.get("shot_contract").cloned().unwrap_or(json!({}));
+    let frames = state.get("frames").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let mut errors = Vec::new();
+    let mut shots = Vec::new();
+    let mut keys: Map<String, Value> = Map::new();
+    let mut cache = Map::new();
+    let mut document = as_map(state);
+    if let Some(plan) = plan {
+        for (k, v) in as_map(plan) { document.insert(k, v); }
+    }
+    let document_v = Value::Object(document);
+    let mut authored = Map::new();
+    if let Some(plan_frames) = plan.and_then(|p| p.get("frames")).and_then(|v| v.as_array()) {
+        for (i, spec) in plan_frames.iter().enumerate() {
+            let id = spec.get("frame_id").and_then(|v| v.as_str()).map(|s| s.to_string()).unwrap_or_else(|| format!("frame-{:03}", i + 1));
+            authored.insert(id, spec.clone());
+        }
+    }
+    let candidates = ["provider", "aspectRatio", "style", "qualityPreset", "referenceImages", "reference_images"];
+    let mut shared_src = Map::new();
+    for name in candidates {
+        if let Some(v) = packet.get(name) { shared_src.insert(name.to_string(), v.clone()); }
+    }
+    for name in ["reference_images", "board_image_gate"] {
+        if let Some(v) = document_v.get(name) { shared_src.insert(name.to_string(), v.clone()); }
+    }
+    if let Some(latent) = packet.get("shared_latent_graph") {
+        for name in ["continuity_rules", "prohibited_resets"] {
+            if let Some(v) = latent.get(name) {
+                if truthy(v) { shared_src.insert(name.to_string(), v.clone()); }
+            }
+        }
+    }
+    let shared = carrier_value(&Value::Object(shared_src), asset_base, false, &mut cache);
+    let by_id: Map<String, Value> = frames.iter().filter_map(|f| f.get("frame_id").and_then(|v| v.as_str()).map(|id| (id.to_string(), f.clone()))).collect();
+    for frame in &frames {
+        let shot = frame.get("frame_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let rule = rules.get(&shot).cloned().unwrap_or(json!({}));
+        if rules.as_object().map(|o| !o.is_empty()).unwrap_or(false) && rule.as_object().map(|o| o.is_empty()).unwrap_or(true) {
+            errors.push(format!("{shot}: missing shot contract"));
+        }
+        let prior_names: Vec<String> = rule.get("depends_on").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+        if prior_names.iter().any(|p| !keys.contains_key(p)) {
+            errors.push(format!("{shot}: dependencies must identify earlier frames"));
+        }
+        let facts = rule.get("facts").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        if rule.as_object().map(|o| !o.is_empty()).unwrap_or(false) && facts.is_empty() {
+            errors.push(format!("{shot}: missing visible lock"));
+        }
+        let mut verified = Vec::new();
+        for fact in &facts {
+            let field = fact.get("field").and_then(|v| v.as_str()).unwrap_or("");
+            let key = fact.get("key").and_then(|v| v.as_str());
+            let expected = fact.get("value").cloned().unwrap_or(Value::Null);
+            if !truthy(&expected) {
+                errors.push(format!("{shot}: missing {}.{}", field, key.unwrap_or("")));
+                continue;
+            }
+            let observed = frame.get(field).cloned().unwrap_or(json!({}));
+            let matched = if let Some(map) = observed.as_object() {
+                map.get(key.unwrap_or("")) == Some(&expected)
+            } else if let Some(arr) = observed.as_array() {
+                arr.iter().any(|v| v == &expected)
+            } else {
+                false
+            };
+            if !matched {
+                errors.push(format!("{shot}: {}.{} expected {}, observed {}", field, key.unwrap_or(""), kcommon::jsonutil::python_repr(&expected), kcommon::jsonutil::python_repr(&observed)));
+            }
+            verified.push(expected);
+        }
+        let mut motif = Map::new();
+        if let Some(owners) = frame.get("motif_ownership").and_then(|v| v.as_object()) {
+            for (k, v) in owners {
+                if truthy(v) { motif.insert(k.clone(), v.clone()); }
+            }
+        }
+        let mut prior_state = Map::new();
+        for p in &prior_names {
+            if let Some(prev) = by_id.get(p) {
+                prior_state.insert(p.clone(), prev.get("object_states").cloned().unwrap_or(json!({})));
+            }
+        }
+        let cause = rule.get("cause").cloned().filter(truthy).unwrap_or_else(|| brief.get("dramatic_problem").cloned().unwrap_or(Value::Null));
+        let state_change = rule.get("change").cloned().filter(truthy).unwrap_or_else(|| frame.get("required_mutations").cloned().unwrap_or(Value::Null));
+        let facts_for_review = json!({
+            "cause": cause,
+            "motif_owner": Value::Object(motif),
+            "prior_state": Value::Object(prior_state),
+            "state_change": state_change,
+            "persistent_consequence": frame.get("residue").cloned().unwrap_or(json!([])),
+            "visible_locks": verified,
+            "object_states": frame.get("object_states").cloned().unwrap_or(json!({})),
+            "node_states": frame.get("node_states").cloned().unwrap_or(json!({})),
+            "material_states": frame.get("material_states").cloned().unwrap_or(json!({})),
+            "light_states": frame.get("light_states").cloned().unwrap_or(json!({})),
+        });
+        let prior_keys: Vec<(String, Value)> = prior_names.iter().map(|n| (n.clone(), keys.get(n).cloned().unwrap_or(json!({})))).collect();
+        let (current, direct) = artifact_keys(
+            &shot,
+            &facts_for_review,
+            frame,
+            authored.get(&shot).unwrap_or(&json!({})),
+            &json!({}),
+            &shared,
+            &document_v,
+            &prior_keys,
+            None,
+            asset_base,
+            &mut cache,
+        );
+        keys.insert(shot.clone(), current.clone());
+        let mut row = json!({
+            "shot_id": shot,
+            "evidence_key": value_digest(&current),
+            "artifact_keys": current,
+            "artifact_inputs": direct,
+        });
+        if let Some(obj) = row.as_object_mut() {
+            for (k, v) in as_map(&facts_for_review) { obj.insert(k, v); }
+        }
+        shots.push(row);
+    }
+    json!({
+        "authority": "PROPOSED",
+        "graph_id": state.get("graph_id").cloned().unwrap_or(Value::Null),
+        "evidence_key_version": "shot-artifacts/3",
+        "shots": shots,
+        "errors": errors,
+        "recheck": [],
+        "removed": [],
+    })
+}
+
+fn script_handoff(existing: &str, project_id: &str) -> Value {
+    let digest = revision_digest(&json!({"input": existing}));
+    let mut state_src = Map::new();
+    state_src.insert("project_id".into(), json!(project_id));
+    state_src.insert("input".into(), json!(existing));
+    let preview = existing.lines().map(|ln| ln.trim()).find(|ln| !ln.is_empty() && !ln.starts_with('#')).unwrap_or("NOT_COMPUTABLE");
+    let head: String = existing.chars().take(200).collect();
+    json!({
+        "schema_version": "0.16.0",
+        "artifact_id": format!("kubrick-script-handoff-{digest}"),
+        "artifact_type": "script-development-packet",
+        "surface": "script",
+        "action": "handoff",
+        "project_id": project_id,
+        "source_state_id": format!("state-{}", revision_digest(&Value::Object(state_src))),
+        "authority": "PROPOSED",
+        "status": "PROPOSED",
+        "generated_at": utc_timestamp(),
+        "provenance": {"observed": ["input"], "inferred": [], "speculative": [], "external_authoritative": []},
+        "shared_invariants": {
+            "preserve_identity": true,
+            "preserve_locked_facts": true,
+            "preserve_ownership": true,
+            "preserve_chronology": true,
+            "preserve_geometry": true,
+            "preserve_material_state": true,
+            "preserve_residue": true,
+        },
+        "not_computable": [],
+        "result": {
+            "implementation_state": "DOMAIN",
+            "source_script_revision": format!("s-{}", revision_digest(&json!(head))),
+            "handoff_targets": ["image", "video", "storyboard", "continuity-forge"],
+            "locked_invariants": ["preserve_identity", "preserve_ownership", "preserve_chronology", "preserve_residue"],
+            "packet_preview": {"observable_action": preview},
+        }
+    })
+}
+
+fn anchor_shared_object_states(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut blocks: Vec<(usize, usize, String)> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].trim_start() == "object_states:" || lines[i].contains("object_states:") && lines[i].trim_end().ends_with(':') {
+            let indent = lines[i].len() - lines[i].trim_start().len();
+            let mut j = i + 1;
+            let mut body = String::new();
+            while j < lines.len() {
+                let line = lines[j];
+                if line.trim().is_empty() { break; }
+                let ind = line.len() - line.trim_start().len();
+                if ind <= indent { break; }
+                body.push_str(line);
+                body.push('\n');
+                j += 1;
+            }
+            if !body.is_empty() {
+                blocks.push((i, j, body));
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    let mut out = text.to_string();
+    if blocks.is_empty() {
+        return out;
+    }
+    let shared = &blocks[0].2;
+    let first = lines[blocks[0].0].replacen("object_states:", "object_states: &id001", 1);
+    let mut replaced = false;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        if line.trim_start().ends_with(':') && !line.contains("object_states:") {
+            let indent = line.len() - line.trim_start().len();
+            let mut j = i + 1;
+            let mut body = String::new();
+            while j < lines.len() {
+                let nxt = lines[j];
+                if nxt.trim().is_empty() { break; }
+                let ind = nxt.len() - nxt.trim_start().len();
+                if ind <= indent { break; }
+                body.push_str(nxt);
+                body.push('\n');
+                j += 1;
+            }
+            let body_stripped: String = body.lines().map(|ln| ln.trim_start()).collect::<Vec<_>>().join("\n");
+            let shared_stripped: String = shared.lines().map(|ln| ln.trim_start()).collect::<Vec<_>>().join("\n");
+            if body_stripped == shared_stripped && i > blocks[0].0 {
+                let key = line.trim();
+                let replacement = format!("{}{} *id001\n", " ".repeat(indent), key);
+                let old = {
+                    let mut s = String::from(line);
+                    s.push('\n');
+                    s.push_str(&body);
+                    s
+                };
+                out = out.replacen(lines[blocks[0].0], &first, 1);
+                out = out.replacen(&old, &replacement, 1);
+                replaced = true;
+                break;
+            }
+        }
+        i += 1;
+    }
+    let _ = replaced;
+    out
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print!("usage: kubrick_compile.py [-h] --brief BRIEF [--ledger LEDGER]\n                          [--mode {{single-frame,scene,storyboard,diagnostic}}]\n                          [--storyboard-plan STORYBOARD_PLAN]\n                          [--provider {{none,generic,grok-imagine,flux,sd3,midjourney,keyframe}}]\n                          [--previous-review PREVIOUS_REVIEW] [--strict] --out\n                          OUT\n\noptions:\n  -h, --help            show this help message and exit\n  --brief BRIEF\n  --ledger LEDGER\n  --mode {{single-frame,scene,storyboard,diagnostic}}\n  --storyboard-plan STORYBOARD_PLAN\n  --provider {{none,generic,grok-imagine,flux,sd3,midjourney,keyframe}}\n  --previous-review PREVIOUS_REVIEW\n                        prior shot-review.json for revision impact\n  --strict\n  --out OUT\n");
+        return;
+    }
     let brief_path = arg_option(&args, "--brief").expect("--brief");
     let out = PathBuf::from(arg_option(&args, "--out").expect("--out"));
     let mode = arg_option(&args, "--mode").unwrap_or_else(|| "single-frame".into());
@@ -430,6 +871,35 @@ fn main() {
         "text_audit": "text-anti-slop-report.json",
     });
     let mut extras = json!({});
+    let mut storyboard_path: Option<PathBuf> = None;
+    if mode == "storyboard" {
+        let Some(plan_path) = arg_option(&args, "--storyboard-plan") else {
+            fail(&out, "storyboard", &["STORYBOARD_PLAN_REQUIRED".into()], None, &identity);
+        };
+        let storyboard = out.join("storyboard-symbolic-state.yaml");
+        let (pcode, pout, perr) = run(&root, &[
+            root.join("scripts/propagate_graph_state.py").to_string_lossy().to_string(),
+            "--graph".into(), graph_path.to_string_lossy().to_string(),
+            "--plan".into(), plan_path.clone(),
+            "--output".into(), storyboard.to_string_lossy().to_string(),
+        ]);
+        if pcode != 0 {
+            fail(&out, "storyboard", &["STORYBOARD_PROPAGATION_FAILED".into()], Some(&(pout + &perr)), &identity);
+        }
+        let transition = out.join("storyboard-transition-report.json");
+        let (ccode, cout, cerr) = run(&root, &[
+            root.join("scripts/compare_frame_state.py").to_string_lossy().to_string(),
+            "--storyboard".into(), storyboard.to_string_lossy().to_string(),
+            "--output".into(), transition.to_string_lossy().to_string(),
+        ]);
+        if ccode != 0 {
+            fail(&out, "storyboard", &["STORYBOARD_CONTINUITY_FAILED".into()], Some(&(cout + &cerr)), &identity);
+        }
+        schema_reports.insert("storyboard".into(), json!(validate_artifact(&root, &out, &storyboard, "schemas/storyboard-symbolic-state.schema.yaml", "storyboard", &identity)));
+        artifacts["storyboard_state"] = json!("storyboard-symbolic-state.yaml");
+        artifacts["storyboard_transitions"] = json!("storyboard-transition-report.json");
+        storyboard_path = Some(storyboard);
+    }
     if provider != "none" {
         let adapter_path = out.join("model-adapter-packet.yaml");
         let (adcode, _, _) = run(&root, &[
@@ -465,6 +935,35 @@ fn main() {
             }
         }
     }
+    let mut review = Value::Null;
+    if let Some(storyboard) = storyboard_path.as_ref() {
+        let state = load_structured(storyboard).unwrap_or(json!({}));
+        let packet_file = artifacts.get("provider_packet").and_then(|v| v.as_str()).map(|s| out.join(s));
+        let packet = packet_file.as_ref().and_then(|p| load_structured(p).ok()).unwrap_or(json!({}));
+        let plan_path = arg_option(&args, "--storyboard-plan").unwrap();
+        let asset_base = Path::new(&plan_path).canonicalize().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+        let mut locked = brief.clone();
+        let contract = brief.get("shot_contract").cloned().or_else(|| plan.as_ref().and_then(|p| p.get("shot_contract").cloned())).unwrap_or(json!({}));
+        locked["shot_contract"] = contract;
+        review = compile_review(&locked, &state, &packet, plan.as_ref(), asset_base.as_deref());
+        let _ = write_text(&out.join("shot-review.json"), &python_json_dumps(&review, Some(2), false, true));
+        let errors = review.get("errors").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        if !errors.is_empty() {
+            let text = errors.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("\n");
+            fail(&out, "shot-intent", &["SHOT_LOCK_MISMATCH".into()], Some(&text), &identity);
+        }
+        artifacts["shot_review"] = json!("shot-review.json");
+        let shots = review.get("shots").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let beats = shots.iter().map(|s| {
+            format!("{}: {} {}", s.get("shot_id").and_then(|v| v.as_str()).unwrap_or(""), s.get("cause").and_then(|v| v.as_str()).unwrap_or(""), s.get("state_change").and_then(|v| v.as_str()).unwrap_or(""))
+        }).collect::<Vec<_>>().join("\n");
+        let graph_id = review.get("graph_id").and_then(|v| v.as_str()).unwrap_or("");
+        let mut handoff = script_handoff(&beats, graph_id);
+        handoff["result"]["shots"] = json!(shots);
+        handoff["result"]["source_graph_id"] = json!(graph_id);
+        let _ = write_text(&out.join("script-handoff.yaml"), &anchor_shared_object_states(&safe_dump(&handoff)));
+        artifacts["script_handoff"] = json!("script-handoff.yaml");
+    }
     let mut final_obj = json!({
         "status": "COMPILED",
         "compiler_version": "0.3.0",
@@ -479,6 +978,9 @@ fn main() {
     final_obj["artifacts"] = artifacts;
     final_obj["schema_reports"] = Value::Object(schema_reports);
     final_obj["reason_vector"] = json!([]);
+    if storyboard_path.is_some() {
+        final_obj["shot_review_digest"] = json!(value_digest(&review));
+    }
     if let Some(w) = extras.get("prep_warnings") {
         final_obj["prep_warnings"] = w.clone();
     }

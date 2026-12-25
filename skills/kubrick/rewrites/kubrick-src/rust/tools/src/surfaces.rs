@@ -28,6 +28,11 @@ pub fn run(surface: &str, actions: &[&str]) -> i32 {
             return 4;
         }
         None => {
+            let argv: Vec<String> = std::env::args().skip(1).collect();
+            if argv.iter().any(|a| a == "-h" || a == "--help") {
+                print!("{}", surface_help(surface));
+                return 0;
+            }
             eprintln!("the following arguments are required: --surface-action");
             return 2;
         }
@@ -318,20 +323,243 @@ fn design_improve(input: &str, _evidence: Option<&str>, project_id: &str) -> Val
 
 fn design_validate(input: &str, project_id: &str) -> Value {
     if input.trim().is_empty() {
-        return insufficient("design", "validate", "Provide --input design.md");
+        return insufficient("design", "validate", "--input design.md is required");
     }
+    let sections = parse_design_md(input);
+    let missing: Vec<String> = DESIGN_SECTIONS
+        .iter()
+        .filter(|(sid, _)| {
+            sections
+                .iter()
+                .find(|(id, _)| id == sid)
+                .map(|(_, body)| body.trim().is_empty())
+                .unwrap_or(true)
+        })
+        .map(|(sid, _)| sid.to_string())
+        .collect();
+    let core_ok = ["dramatic-engine", "creative-objective"].iter().any(|sid| {
+        sections.iter().any(|(id, body)| {
+            id == sid
+                && !body.is_empty()
+                && !body.split('\n').next().unwrap_or("").contains("NOT_COMPUTABLE")
+        })
+    });
+    let mut inputs = Value::object();
+    inputs.set("input", Value::str(input));
+    let digest = sha256::sha256_hex(json::dumps_python_canonical(&inputs).as_bytes());
+    let mut state_src = Value::object();
+    state_src.set("project_id", Value::str(project_id));
+    state_src.set("input", Value::str(input));
+    let state = sha256::sha256_hex(json::dumps_python_canonical(&state_src).as_bytes());
     let mut result = Value::object();
-    result.set("project_id", Value::str(project_id));
-    result.set("bytes", Value::Int(input.len() as i64));
+    result.set("implementation_state", Value::str("DOMAIN"));
+    result.set("missing_sections", Value::Array(missing.iter().cloned().map(Value::str).collect()));
+    result.set("core_objective_present", Value::Bool(core_ok));
+    result.set("section_count", Value::Int((DESIGN_SECTIONS.len() - missing.len()) as i64));
+    result.set("valid", Value::Bool(core_ok));
     let mut out = Value::object();
-    out.set("status", Value::str("PROPOSED"));
-    out.set("authority", Value::str("PROPOSED"));
+    out.set("status", Value::str(if core_ok { "PROPOSED" } else { "NOT_COMPUTABLE" }));
+    out.set("authority", Value::str(if core_ok { "PROPOSED" } else { "NOT_COMPUTABLE" }));
+    out.set("surface", Value::str("design"));
+    out.set("action", Value::str("validate"));
+    out.set("project_id", Value::str(project_id));
+    out.set("artifact_id", Value::str(format!("kubrick-design-validate-{}", &digest[..16])));
+    out.set("artifact_type", Value::str("design-audit-report"));
+    out.set("source_state_id", Value::str(format!("state-{}", &state[..16])));
+    let mut prov = Value::object();
+    prov.set("observed", Value::Array(vec![Value::str("input")]));
+    prov.set("inferred", Value::array());
+    prov.set("speculative", Value::array());
+    prov.set("external_authoritative", Value::array());
+    out.set("provenance", prov);
+    if !core_ok {
+        out.set("not_computable", Value::Array(vec![Value::str("core dramatic/creative objective")]));
+    }
     out.set("result", result);
     out
 }
 
+const DESIGN_SECTIONS: &[(&str, &str)] = &[
+    ("document-status", "Document status and authority"),
+    ("project-identity", "Project identity and format"),
+    ("creative-objective", "Creative objective"),
+    ("audience-experience", "Audience experience"),
+    ("dramatic-engine", "Dramatic engine"),
+    ("world-rules", "World rules and boundaries"),
+    ("character-architecture", "Character identity and pressure architecture"),
+    ("visual-grammar", "Visual grammar"),
+    ("composition-camera", "Composition and camera language"),
+    ("lighting-color", "Lighting and color logic"),
+    ("environment-production", "Environment and production design"),
+    ("material-continuity", "Character, costume, prop, and material continuity"),
+    ("motif-lifecycle", "Motif lifecycle and convergence limits"),
+    ("motion-behavior", "Motion and physical behavior"),
+    ("editing-rhythm", "Editing, rhythm, and transition logic"),
+    ("sound-dialogue", "Dialogue, voice, sound, and music logic"),
+    ("image-rules", "Image-generation rules"),
+    ("video-rules", "Video-generation rules"),
+    ("negative-constraints", "Provider-independent negative constraints"),
+    ("safety-constraints", "Accessibility, cultural, legal, and safety constraints"),
+    ("continuity-invariants", "Continuity invariants and locked facts"),
+    ("production-handoff", "Production handoff requirements"),
+    ("open-questions", "Open questions and NOT_COMPUTABLE fields"),
+    ("provenance-map", "Provenance map"),
+    ("revision-history", "Revision history and decision log"),
+];
+
+fn is_placeholder_section(body: &str) -> bool {
+    let text = body.trim();
+    if text.is_empty() {
+        return true;
+    }
+    if text.to_ascii_lowercase().contains("insufficient evidence for this section") {
+        return true;
+    }
+    let lines: Vec<&str> = text.lines().map(|ln| ln.trim()).filter(|ln| !ln.is_empty()).collect();
+    lines.len() == 1 && lines[0].contains("NOT_COMPUTABLE") && lines[0].contains("Awaiting evidence")
+}
+
+fn parse_design_md(text: &str) -> Vec<(String, String)> {
+    let mut sections: Vec<(String, String)> = DESIGN_SECTIONS
+        .iter()
+        .map(|(sid, _)| (sid.to_string(), String::new()))
+        .collect();
+    let has_heading = text.lines().any(|ln| ln.starts_with("## "));
+    if !text.trim().is_empty() && !has_heading {
+        if let Some(slot) = sections.iter_mut().find(|(sid, _)| sid == "creative-objective") {
+            slot.1 = text.trim().to_string();
+        }
+        return sections;
+    }
+    let mut current: Option<String> = None;
+    let mut body = String::new();
+    let flush = |sections: &mut Vec<(String, String)>, current: &Option<String>, body: &str| {
+        if let Some(sid) = current {
+            if let Some(slot) = sections.iter_mut().find(|(id, _)| id == sid) {
+                slot.1 = body.trim().to_string();
+            } else {
+                sections.push((sid.clone(), body.trim().to_string()));
+            }
+        }
+    };
+    for line in text.lines() {
+        if let Some(title) = line.strip_prefix("## ") {
+            flush(&mut sections, &current, &body);
+            let title = title.trim();
+            let lowered = title.to_ascii_lowercase();
+            let mut sid = DESIGN_SECTIONS
+                .iter()
+                .find(|(_, t)| t.eq_ignore_ascii_case(title))
+                .map(|(id, _)| id.to_string());
+            if sid.is_none() {
+                for (candidate_sid, candidate_title) in DESIGN_SECTIONS {
+                    let ct = candidate_title.to_ascii_lowercase();
+                    if ct.contains(&lowered) || lowered.contains(&ct) {
+                        sid = Some(candidate_sid.to_string());
+                        break;
+                    }
+                }
+            }
+            current = Some(sid.unwrap_or_else(|| {
+                let slug: String = lowered
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                    .collect();
+                let slug = slug.trim_matches('-').chars().take(48).collect::<String>();
+                if slug.is_empty() { "custom".into() } else { slug }
+            }));
+            body.clear();
+        } else if current.is_some() {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    flush(&mut sections, &current, &body);
+    sections
+}
+
+fn design_revision(text: &str) -> String {
+    if let Some(start) = text.find("Revision:") {
+        let rest = &text[start + "Revision:".len()..];
+        if let Some(a) = rest.find('`') {
+            if let Some(b) = rest[a + 1..].find('`') {
+                return rest[a + 1..a + 1 + b].to_string();
+            }
+        }
+    }
+    let digest = sha256::sha256_hex(json::dumps_python_canonical(&Value::str(text.chars().take(2000).collect::<String>())).as_bytes());
+    format!("r-{}", &digest[..16])
+}
+
 fn design_summarize(input: &str, project_id: &str) -> Value {
-    design_validate(input, project_id)
+    if input.trim().is_empty() {
+        return insufficient("design", "summarize", "--input design.md is required");
+    }
+    let sections = parse_design_md(input);
+    let filled: Vec<String> = sections
+        .iter()
+        .filter(|(_, body)| !body.trim().is_empty() && !is_placeholder_section(body))
+        .map(|(sid, _)| sid.clone())
+        .collect();
+    let weak: Vec<String> = DESIGN_SECTIONS
+        .iter()
+        .filter(|(sid, _)| !filled.iter().any(|f| f == sid))
+        .map(|(sid, _)| sid.to_string())
+        .collect();
+    let objective = sections
+        .iter()
+        .find(|(sid, body)| sid == "creative-objective" && !body.is_empty())
+        .or_else(|| sections.iter().find(|(sid, body)| sid == "dramatic-engine" && !body.is_empty()))
+        .map(|(_, body)| body.clone())
+        .unwrap_or_default();
+    let mut lines = vec![
+        format!("# Design summary: {project_id}"),
+        String::new(),
+        format!("Revision: {}", design_revision(input)),
+        format!("Sections filled: {} / {}", filled.len(), DESIGN_SECTIONS.len()),
+        String::new(),
+        "## Core objective".into(),
+        if objective.trim().is_empty() { "NOT_COMPUTABLE".into() } else { objective.trim().to_string() },
+        String::new(),
+        "## Gaps".into(),
+    ];
+    for sid in weak.iter().take(12) {
+        lines.push(format!("- {sid}"));
+    }
+    lines.push(String::new());
+    let mut inputs = Value::object();
+    inputs.set("input", Value::str(input));
+    let digest = sha256::sha256_hex(json::dumps_python_canonical(&inputs).as_bytes());
+    let mut state_src = Value::object();
+    state_src.set("project_id", Value::str(project_id));
+    state_src.set("input", Value::str(input));
+    let state = sha256::sha256_hex(json::dumps_python_canonical(&state_src).as_bytes());
+    let mut result = Value::object();
+    result.set("implementation_state", Value::str("DOMAIN"));
+    result.set("filled_sections", Value::Array(filled.iter().cloned().map(Value::str).collect()));
+    result.set("gap_sections", Value::Array(weak.iter().cloned().map(Value::str).collect()));
+    result.set("document_markdown", Value::str(lines.join("\n")));
+    result.set(
+        "quality_score",
+        Value::Int((100 * filled.len() / DESIGN_SECTIONS.len().max(1)) as i64),
+    );
+    let mut out = Value::object();
+    out.set("status", Value::str("PROPOSED"));
+    out.set("authority", Value::str("PROPOSED"));
+    out.set("surface", Value::str("design"));
+    out.set("action", Value::str("summarize"));
+    out.set("project_id", Value::str(project_id));
+    out.set("artifact_id", Value::str(format!("kubrick-design-summarize-{}", &digest[..16])));
+    out.set("artifact_type", Value::str("design-audit-report"));
+    out.set("source_state_id", Value::str(format!("state-{}", &state[..16])));
+    let mut prov = Value::object();
+    prov.set("observed", Value::Array(vec![Value::str("input")]));
+    prov.set("inferred", Value::array());
+    prov.set("speculative", Value::array());
+    prov.set("external_authoritative", Value::array());
+    out.set("provenance", prov);
+    out.set("result", result);
+    out
 }
 
 fn script_create(
@@ -488,7 +716,7 @@ fn wrap(
     fingerprint.set("project_id", Value::str(project_id));
     fingerprint.set("format", Value::str(format));
     fingerprint.set("duration", Value::Float(duration));
-    let receipt_hash = sha256::sha256_hex(json::dumps_canonical_unicode(&fingerprint).as_bytes());
+    let receipt_hash = sha256::sha256_hex(json::dumps_python_canonical(&fingerprint).as_bytes());
     let receipt_id = format!("receipt-{}", &receipt_hash[..16]);
     let status = raw
         .get("status")
@@ -526,7 +754,7 @@ fn wrap(
     let mut hash_src = fingerprint.clone();
     hash_src.set("outputs", outputs.clone());
     hash_src.set("status", Value::str(&status));
-    let final_hash = sha256::sha256_hex(json::dumps_canonical_unicode(&hash_src).as_bytes());
+    let final_hash = sha256::sha256_hex(json::dumps_python_canonical(&hash_src).as_bytes());
     let mut receipt = Value::object();
     receipt.set("receipt_id", Value::str(&receipt_id));
     receipt.set("receipt_hash", Value::str(&final_hash[..32]));
@@ -535,7 +763,7 @@ fn wrap(
     receipt.set("surface", Value::str(surface));
     receipt.set("action", Value::str(action));
     receipt.set("version", Value::str("0.16.0"));
-    receipt.set("inputs", fingerprint);
+    receipt.set("inputs", fingerprint.clone());
     receipt.set("outputs", outputs);
     receipt.set(
         "warnings",
@@ -546,10 +774,22 @@ fn wrap(
     validation.set("errors", Value::array());
     receipt.set("validation", validation);
     let mut provenance = Value::object();
-    provenance.set("observed", Value::Array(vec![Value::str("request")]));
+    let mut observed = Vec::new();
+    for key in ["surface", "action", "brief", "input", "evidence", "design", "provider", "project_id", "format", "duration"] {
+        let present = match fingerprint.get(key) {
+            Some(Value::Str(s)) => !s.is_empty(),
+            Some(Value::Null) | None => false,
+            Some(_) => true,
+        };
+        if present {
+            observed.push(Value::str(key));
+        }
+    }
+    provenance.set("observed", Value::Array(observed));
     provenance.set("inferred", Value::array());
     provenance.set("speculative", Value::array());
     provenance.set("external_authoritative", Value::array());
+    let provenance = raw.get("provenance").cloned().unwrap_or(provenance);
     receipt.set("provenance", provenance.clone());
     let mut body = Value::object();
     body.set("schema_version", Value::str("0.16.0"));
@@ -561,7 +801,10 @@ fn wrap(
     body.set("authority", Value::str(authority));
     body.set("project_id", Value::str(project_id));
     body.set("generated_at", Value::str(timestamp));
-    body.set("source_state_id", Value::Null);
+    body.set(
+        "source_state_id",
+        raw.get("source_state_id").cloned().unwrap_or(Value::Null),
+    );
     body.set("provenance", provenance);
     let mut inv = Value::object();
     for k in [
@@ -724,6 +967,23 @@ fn write_tree(artifact: &Value, root: &str) {
             .unwrap(),
         &(json::dumps_indent2_sorted(artifact) + "\n"),
     );
+}
+
+fn surface_help(surface: &str) -> String {
+    let actions = match surface {
+        "design" => "{audit,build,create,drift,expand,improve,qa,reconcile,summarize,update,validate}",
+        "image" => "{adapt,batch,camera,composition,generate,improve,lighting,negative,prompt,qa,reference,sequence,symbol-extract}",
+        "script" => "{adapt,beat-validate,character-consistency,compress,continuity,continuity-check,create,diagnose,dialog-validate,expand,genre-validate,handoff,improve,qa,rewrite,scene-extract}",
+        "video" => "{adapt,animation,blocking,continuity,motion,prompt,qa,sequence,shot,timeline,transition}",
+        _ => "{}",
+    };
+    let pad = match surface {
+        "design" | "script" => "                         ",
+        _ => "                        ",
+    };
+    format!(
+        "usage: kubrick do {surface} [-h] --surface-action\n{pad}{actions}\n{pad}[--brief BRIEF] [--input INPUT] [--evidence EVIDENCE]\n{pad}[--design DESIGN] [--provider PROVIDER]\n{pad}[--project-id PROJECT_ID] [--output OUTPUT]\n{pad}[--format FORMAT] [--duration DURATION] [--strict]\n{pad}[--artifact-root ARTIFACT_ROOT]\n\noptions:\n  -h, --help            show this help message and exit\n  --surface-action {actions}\n  --brief BRIEF\n  --input INPUT\n  --evidence EVIDENCE\n  --design DESIGN       Optional design.md path for revision linkage\n  --provider PROVIDER\n  --project-id PROJECT_ID\n  --output OUTPUT\n  --format FORMAT\n  --duration DURATION\n  --strict\n  --artifact-root ARTIFACT_ROOT\n                        Optional directory for receipts/artifacts/qa/metadata\n                        tree\n"
+    )
 }
 
 #[allow(dead_code)]

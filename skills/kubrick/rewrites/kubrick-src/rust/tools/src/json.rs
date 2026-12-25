@@ -320,6 +320,35 @@ pub fn dumps_canonical_unicode(v: &Value) -> String {
     dumps(v, 0, true, false, false)
 }
 
+pub fn dumps_python_canonical(v: &Value) -> String {
+    python_canonical(v)
+}
+
+fn python_canonical(v: &Value) -> String {
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(true) => "true".into(),
+        Value::Bool(false) => "false".into(),
+        Value::Int(n) => n.to_string(),
+        Value::Float(n) => crate::value::json_number(*n),
+        Value::Str(s) => escape(s, false),
+        Value::Array(items) => {
+            let inner = items.iter().map(python_canonical).collect::<Vec<_>>().join(",");
+            format!("[{inner}]")
+        }
+        Value::Object(items) => {
+            let mut order: Vec<usize> = (0..items.len()).collect();
+            order.sort_by(|&a, &b| items[a].0.cmp(&items[b].0));
+            let inner = order
+                .iter()
+                .map(|&i| format!("{}:{}", escape(&items[i].0, false), python_canonical(&items[i].1)))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("{{{inner}}}")
+        }
+    }
+}
+
 fn escape(s: &str, ensure_ascii: bool) -> String {
     let mut out = String::from("\"");
     for ch in s.chars() {
