@@ -1,0 +1,241 @@
+mod strutil;
+mod fsutil;
+
+fn skill_root_default() -> String {
+    fsutil::skill_root()
+}
+
+fn capture_both(cmd: &str) -> (String, String, i32) {
+    let outp = fsutil::tmp_path("out");
+    let errp = fsutil::tmp_path("err");
+    let mut full = String::from(cmd);
+    full.push_str(" > ");
+    full.push_str(strutil::shell_quote(outp.as_str()).as_str());
+    full.push_str(" 2> ");
+    full.push_str(strutil::shell_quote(errp.as_str()).as_str());
+    let rc = system(full.as_str());
+    let stdout = if file_exists(outp.as_str()) { String::from(file_read_to_string(outp.as_str())) } else { String::new() };
+    let stderr = if file_exists(errp.as_str()) { String::from(file_read_to_string(errp.as_str())) } else { String::new() };
+    (stdout, stderr, rc)
+}
+
+fn has_emdash(s: &str) -> bool {
+    // UTF-8 e2 80 94
+    let b = s.as_bytes();
+    let mut i: usize = 0;
+    while i + 2 < b.len() {
+        if b[i] == 226 && b[i + 1] == 128 && b[i + 2] == 148 {
+            return true;
+        }
+        i = i + 1;
+    }
+    false
+}
+
+fn allowed_ext(path: &str) -> bool {
+    path.ends_with(".md") || path.ends_with(".py") || path.ends_with(".yaml") || path.ends_with(".yml")
+        || path.ends_with(".json") || path.ends_with(".txt") || path.ends_with(".toml") || path.ends_with(".sh")
+}
+
+fn find_hits_diff(diff: &str) -> Vec<String> {
+    let mut hits: Vec<String> = Vec::new();
+    let lines = strutil::split_lines(diff);
+    let mut path = String::new();
+    let mut line_no: i64 = 0;
+    let mut in_header = false;
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let line = lines[i].as_str();
+        if line.starts_with("diff --git ") {
+            path = String::new();
+            in_header = true;
+            i = i + 1;
+            continue;
+        }
+        if in_header && line.starts_with("+++ ") {
+            let mut p = strutil::str_slice(line, 4, line.as_bytes().len());
+            if p.as_str().starts_with("b/") {
+                p = strutil::str_slice(p.as_str(), 2, p.as_bytes().len());
+            }
+            if p.as_str() == "/dev/null" {
+                path = String::new();
+            } else {
+                path = p;
+            }
+            i = i + 1;
+            continue;
+        }
+        if line.starts_with("@@ ") {
+            // @@ -a,b +c,d @@
+            let plus = strutil::find_sub(line, "+");
+            if plus >= 0 {
+                let rest = strutil::str_slice(line, (plus as usize) + 1, line.as_bytes().len());
+                let mut num = String::new();
+                let rb = rest.as_bytes();
+                let mut k: usize = 0;
+                while k < rb.len() && strutil::is_digit_byte(rb[k]) {
+                    num.push_str(strutil::str_from_byte(rb[k]).as_str());
+                    k = k + 1;
+                }
+                line_no = parse_i64_radix(num.as_str(), 10);
+            }
+            in_header = false;
+            i = i + 1;
+            continue;
+        }
+        if line.starts_with("+") && path.as_bytes().len() > 0 && !in_header {
+            let text = strutil::str_slice(line, 1, line.as_bytes().len());
+            if has_emdash(text.as_str()) && !strutil::contains_str(text.as_str(), "em-dash: allow") && !path.as_str().starts_with("skills/kubrick/") {
+                let mut hit = String::from(path.as_str());
+                hit.push_str(":");
+                hit.push_str(i64_to_string(line_no));
+                hit.push_str("\t");
+                hit.push_str(text.as_str());
+                hits.push(hit);
+            }
+            line_no = line_no + 1;
+        }
+        i = i + 1;
+    }
+    hits
+}
+
+fn tracked_hits(root: &str) -> Vec<String> {
+    let mut hits: Vec<String> = Vec::new();
+    let mut cmd = String::from("git -C ");
+    cmd.push_str(strutil::shell_quote(root).as_str());
+    cmd.push_str(" -c core.quotePath=false ls-files -z");
+    let listing_path = fsutil::tmp_path("ls");
+    let mut full = String::from(cmd.as_str());
+    full.push_str(" > ");
+    full.push_str(strutil::shell_quote(listing_path.as_str()).as_str());
+    system(full.as_str());
+    // NUL-separated: read as text may break; use python? Stay in Blood: replace NUL via tr
+    let mut tr = String::from("tr '\\0' '\\n' < ");
+    tr.push_str(strutil::shell_quote(listing_path.as_str()).as_str());
+    let listing = fsutil::capture(tr.as_str());
+    let files = strutil::split_lines(listing.as_str());
+    let mut sorted = strutil::sort_strings(files);
+    let mut i: usize = 0;
+    while i < sorted.len() {
+        let rel = sorted[i].as_str();
+        if rel.as_bytes().len() == 0 || rel.starts_with("skills/kubrick/") || rel == "LICENSE" {
+            i = i + 1;
+            continue;
+        }
+        let path = strutil::path_join(root, rel);
+        let text = fsutil::read_text(path.as_str());
+        // skip binary-ish
+        if strutil::contains_str(text.as_str(), "\0") {
+            i = i + 1;
+            continue;
+        }
+        let lines = strutil::split_lines(text.as_str());
+        let mut n: usize = 0;
+        while n < lines.len() {
+            if has_emdash(lines[n].as_str()) && !strutil::contains_str(lines[n].as_str(), "em-dash: allow") {
+                let mut hit = String::from(rel);
+                hit.push_str(":");
+                hit.push_str(i64_to_string((n as i64) + 1));
+                hit.push_str("\t");
+                hit.push_str(lines[n].as_str());
+                hits.push(hit);
+            }
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    hits
+}
+
+fn print_fail(hits: Vec<String>, scope: &str) -> i32 {
+    let mut hdr = String::from("em dash check: FAIL (");
+    hdr.push_str(i64_to_string(hits.len() as i64));
+    hdr.push_str(" line(s) in ");
+    hdr.push_str(scope);
+    hdr.push_str(")");
+    eprintln(hdr.as_str());
+    let mut i: usize = 0;
+    while i < hits.len() {
+        let parts = strutil::split_char(hits[i].as_str(), 9);
+        let loc = parts[0].as_str();
+        let text = if parts.len() > 1 { parts[1].as_str() } else { "" };
+        let mut l1 = String::from(loc);
+        l1.push_str(": em dash; rewrite with a period, comma, colon, or parentheses");
+        eprintln(l1.as_str());
+        let trimmed = strutil::trim(text);
+        let shown = if trimmed.as_bytes().len() > 160 {
+            strutil::str_slice(trimmed.as_str(), 0, 160)
+        } else {
+            trimmed
+        };
+        let mut l2 = String::from("    ");
+        l2.push_str(shown.as_str());
+        eprintln(l2.as_str());
+        i = i + 1;
+    }
+    1
+}
+
+fn main() -> i32 {
+    let n = args_count();
+    let mut base = String::from("origin/main");
+    let mut root = skill_root_default();
+    let mut all = false;
+    let mut i = 1;
+    while i < n {
+        let a = args_get(i);
+        if a == "-h" || a == "--help" {
+            println("usage: check_no_new_em_dash.py [-h] [--base BASE] [--root ROOT] [--all]");
+            return 0;
+        } else if a == "--all" {
+            all = true;
+        } else if a == "--base" {
+            base = String::from(args_get(i + 1));
+            i = i + 1;
+        } else if a == "--root" {
+            root = String::from(args_get(i + 1));
+            i = i + 1;
+        }
+        i = i + 1;
+    }
+    let mut hits: Vec<String> = Vec::new();
+    if all {
+        hits = tracked_hits(root.as_str());
+    } else {
+        let mut cmd = String::from("git -C ");
+        cmd.push_str(strutil::shell_quote(root.as_str()).as_str());
+        cmd.push_str(" -c core.quotePath=false diff --unified=0 --no-color --no-ext-diff -M ");
+        cmd.push_str(base.as_str());
+        cmd.push_str("...HEAD -- *.md *.py *.yaml *.yml *.json *.txt *.toml *.sh");
+        let trip = capture_both(cmd.as_str());
+        if trip.2 != 0 {
+            let mut err = String::from("em dash check: ERROR (fail closed): ");
+            let detail = strutil::trim(trip.1.as_str());
+            if detail.as_bytes().len() > 0 {
+                err.push_str(detail.as_str());
+            } else {
+                err.push_str("git diff exited ");
+                err.push_str(i64_to_string(trip.2 as i64));
+            }
+            eprintln(err.as_str());
+            return 2;
+        }
+        hits = find_hits_diff(trip.0.as_str());
+    }
+    let scope = if all {
+        String::from("tracked files")
+    } else {
+        let mut s = String::from("lines added since ");
+        s.push_str(base.as_str());
+        s
+    };
+    if hits.len() > 0 {
+        return print_fail(hits, scope.as_str());
+    }
+    let mut ok = String::from("em dash check: PASS (no em dash in ");
+    ok.push_str(scope.as_str());
+    ok.push_str(")");
+    println(ok.as_str());
+    0
+}

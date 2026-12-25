@@ -1,0 +1,209 @@
+mod strutil;
+mod fsutil;
+mod json;
+
+fn required_fields() -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    v.push(String::from("cinematic_affordances"));
+    v.push(String::from("confidence"));
+    v.push(String::from("domain"));
+    v.push(String::from("dramatic_operations"));
+    v.push(String::from("misuse_risks"));
+    v.push(String::from("mutation_requirements"));
+    v.push(String::from("non_transferable_surface"));
+    v.push(String::from("observed_structure"));
+    v.push(String::from("pattern_id"));
+    v.push(String::from("production_cost"));
+    v.push(String::from("source_refs"));
+    v.push(String::from("source_tier"));
+    v.push(String::from("title"));
+    v.push(String::from("transferable_structure"));
+    v
+}
+
+fn obj_has(v: json::Json, key: &str) -> bool {
+    match v {
+        json::Json::Obj(keys, vals) => {
+            let mut i: usize = 0;
+            while i < keys.len() {
+                if keys[i].as_str() == key { return true; }
+                i = i + 1;
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn json_truthy(v: json::Json) -> bool {
+    match v {
+        json::Json::Null => false,
+        json::Json::Bool(b) => b,
+        json::Json::Int(n) => n != 0,
+        json::Json::Float(n) => n != 0.0,
+        json::Json::Str(s) => s.as_bytes().len() > 0,
+        json::Json::Arr(items) => items.len() > 0,
+        json::Json::Obj(keys, vals) => keys.len() > 0,
+    }
+}
+
+fn validate_file(path: &str) -> Vec<String> {
+    let mut errors: Vec<String> = Vec::new();
+    let text = fsutil::read_text(path);
+    let data = json::parse_json(text.as_str());
+    match json::clone_json(data) {
+        json::Json::Obj(_, _) => {}
+        _ => {
+            let mut msg = String::from(path);
+            msg.push_str(": invalid JSON: parsed value is not an object");
+            errors.push(msg);
+            return errors;
+        }
+    }
+    let req = required_fields();
+    let mut missing: Vec<String> = Vec::new();
+    let mut i: usize = 0;
+    while i < req.len() {
+        if !obj_has(json::clone_json(data), req[i].as_str()) {
+            missing.push(String::from(req[i].as_str()));
+        }
+        i = i + 1;
+    }
+    missing = strutil::sort_strings(missing);
+    if missing.len() > 0 {
+        let mut msg = String::from(path);
+        msg.push_str(": missing fields: ");
+        msg.push_str(strutil::join_str(missing, ", ").as_str());
+        errors.push(msg);
+    }
+    let stem = strutil::path_stem(path);
+    let pid = json::json_as_str(json::obj_get(json::clone_json(data), "pattern_id"));
+    if pid.as_str() != stem.as_str() {
+        let mut msg = String::from(path);
+        msg.push_str(": pattern_id must equal filename stem");
+        errors.push(msg);
+    }
+    if !json_truthy(json::obj_get(json::clone_json(data), "observed_structure")) {
+        let mut msg = String::from(path);
+        msg.push_str(": observed_structure must not be empty");
+        errors.push(msg);
+    }
+    let mutation = json::obj_get(json::clone_json(data), "mutation_requirements");
+    let required_ok = match json::obj_get(json::clone_json(mutation), "required") {
+        json::Json::Bool(true) => true,
+        _ => false,
+    };
+    let vars_ok = json_truthy(json::obj_get(mutation, "variables"));
+    if !required_ok || !vars_ok {
+        let mut msg = String::from(path);
+        msg.push_str(": mutation must be required and define variables");
+        errors.push(msg);
+    }
+    if !json_truthy(json::obj_get(json::clone_json(data), "source_refs")) {
+        let mut msg = String::from(path);
+        msg.push_str(": provenance is required");
+        errors.push(msg);
+    }
+    let conf = json::obj_get(json::clone_json(data), "confidence");
+    let mut conf_ok = false;
+    match conf {
+        json::Json::Int(n) => { conf_ok = n >= 0 && n <= 1; }
+        json::Json::Float(n) => { conf_ok = n >= 0.0 && n <= 1.0; }
+        _ => { conf_ok = false; }
+    }
+    if !conf_ok {
+        let mut msg = String::from(path);
+        msg.push_str(": confidence must be between 0 and 1");
+        errors.push(msg);
+    }
+    if !json_truthy(json::obj_get(json::clone_json(data), "transferable_structure"))
+        || !json_truthy(json::obj_get(json::clone_json(data), "non_transferable_surface")) {
+        let mut msg = String::from(path);
+        msg.push_str(": transferable and non-transferable structure are required");
+        errors.push(msg);
+    }
+    errors
+}
+
+fn main() -> i32 {
+    let n = args_count();
+    let mut root = fsutil::skill_root();
+    let mut i = 1;
+    while i < n {
+        let a = args_get(i);
+        if a == "-h" || a == "--help" {
+            println("usage: validate_pattern_corpus.py [-h] [--root ROOT]");
+            println("");
+            println("options:");
+            println("  -h, --help   show this help message and exit");
+            println("  --root ROOT  Skill root; defaults to parent of scripts/");
+            return 0;
+        } else if a == "--root" {
+            if i + 1 >= n {
+                eprintln("usage: validate_pattern_corpus.py [-h] [--root ROOT]");
+                eprintln("validate_pattern_corpus.py: error: argument --root: expected one argument");
+                return 2;
+            }
+            root = fsutil::realpath(args_get(i + 1));
+            i = i + 1;
+        }
+        i = i + 1;
+    }
+    let pattern_root = strutil::path_join(root.as_str(), "references/patterns");
+    let paths = fsutil::list_files_find(pattern_root.as_str(), "*.json");
+    let mut errors: Vec<String> = Vec::new();
+    let mut seen_ids: Vec<String> = Vec::new();
+    let mut seen_paths: Vec<String> = Vec::new();
+    let mut p: usize = 0;
+    while p < paths.len() {
+        let path = paths[p].as_str();
+        let file_errs = validate_file(path);
+        let mut e: usize = 0;
+        while e < file_errs.len() {
+            errors.push(String::from(file_errs[e].as_str()));
+            e = e + 1;
+        }
+        let data = json::parse_json(fsutil::read_text(path).as_str());
+        let pid = json::json_as_str(json::obj_get(data, "pattern_id"));
+        if pid.as_bytes().len() > 0 {
+            let mut found = false;
+            let mut s: usize = 0;
+            while s < seen_ids.len() {
+                if seen_ids[s].as_str() == pid.as_str() {
+                    let mut msg = String::from("duplicate pattern_id ");
+                    msg.push_str(pid.as_str());
+                    msg.push_str(": ");
+                    msg.push_str(seen_paths[s].as_str());
+                    msg.push_str(" and ");
+                    msg.push_str(path);
+                    errors.push(msg);
+                    found = true;
+                    break;
+                }
+                s = s + 1;
+            }
+            if !found {
+                seen_ids.push(pid);
+                seen_paths.push(String::from(path));
+            }
+        }
+        p = p + 1;
+    }
+    let mut err_json = json::json_arr();
+    let mut k: usize = 0;
+    while k < errors.len() {
+        err_json = json::arr_push(err_json, json::json_str(errors[k].as_str()));
+        k = k + 1;
+    }
+    let mut report = json::json_obj();
+    if errors.len() == 0 {
+        report = json::obj_set(report, "status", json::json_str("PASS"));
+    } else {
+        report = json::obj_set(report, "status", json::json_str("FAIL"));
+    }
+    report = json::obj_set(report, "pattern_count", json::json_int(paths.len() as i64));
+    report = json::obj_set(report, "unique_pattern_ids", json::json_int(seen_ids.len() as i64));
+    report = json::obj_set(report, "errors", err_json);
+    println(json::dumps_indent2(report).as_str());
+    if errors.len() == 0 { 0 } else { 1 }
+}

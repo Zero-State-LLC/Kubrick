@@ -1,0 +1,311 @@
+mod strutil;
+mod fsutil;
+
+fn skip_dir(rel: &str) -> bool {
+    let parts = strutil::split_char(rel, 47);
+    let mut i: usize = 0;
+    while i < parts.len() {
+        let p = parts[i].as_str();
+        if p == ".git" || p == "skills" || p == "out" || p == "dist" || p == "__pycache__" || p == ".venv" {
+            return true;
+        }
+        i = i + 1;
+    }
+    false
+}
+
+fn visible_text(text: &str) -> String {
+    let lines = strutil::split_lines(text);
+    let mut out = String::new();
+    let mut fenced = false;
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let trimmed = strutil::trim(lines[i].as_str());
+        // keepends: original uses splitlines(keepends=True). We re-add newline.
+        if trimmed.as_str().starts_with("```") {
+            fenced = !fenced;
+            i = i + 1;
+            continue;
+        }
+        if !fenced {
+            out.push_str(lines[i].as_str());
+            out.push_str("\n");
+        }
+        i = i + 1;
+    }
+    out
+}
+
+fn unquote(s: &str) -> String {
+    // Minimal percent-decode for %20 and common sequences; full unquote for %HH.
+    let b = s.as_bytes();
+    let mut out = String::new();
+    let mut i: usize = 0;
+    while i < b.len() {
+        if b[i] == 37 && i + 2 < b.len() {
+            let h1 = hex_val(b[i + 1]);
+            let h2 = hex_val(b[i + 2]);
+            if h1 >= 0 && h2 >= 0 {
+                out.push_str(strutil::str_from_byte(((h1 * 16) + h2) as u8).as_str());
+                i = i + 3;
+                continue;
+            }
+        }
+        out.push_str(strutil::str_from_byte(b[i]).as_str());
+        i = i + 1;
+    }
+    out
+}
+
+fn hex_val(c: u8) -> i32 {
+    if c >= 48 && c <= 57 { (c - 48) as i32 }
+    else if c >= 65 && c <= 70 { (c - 55) as i32 }
+    else if c >= 97 && c <= 102 { (c - 87) as i32 }
+    else { -1 }
+}
+
+fn location(dest: &str) -> String {
+    let mut text = strutil::trim(dest);
+    if text.as_str().starts_with("<") {
+        let idx = strutil::find_sub(text.as_str(), ">");
+        if idx >= 0 {
+            text = strutil::str_slice(text.as_str(), 1, idx as usize);
+        }
+    }
+    let sp = strutil::find_sub(text.as_str(), " ");
+    if sp >= 0 {
+        text = strutil::str_slice(text.as_str(), 0, sp as usize);
+    }
+    if text.as_bytes().len() == 0 || text.as_str().starts_with("#") || text.as_str().starts_with("mailto:") {
+        return String::new();
+    }
+    if strutil::contains_str(text.as_str(), "://") || text.as_str().starts_with("//") {
+        return String::new();
+    }
+    let hash = strutil::find_sub(text.as_str(), "#");
+    if hash >= 0 {
+        text = strutil::str_slice(text.as_str(), 0, hash as usize);
+    }
+    let q = strutil::find_sub(text.as_str(), "?");
+    if q >= 0 {
+        text = strutil::str_slice(text.as_str(), 0, q as usize);
+    }
+    unquote(text.as_str())
+}
+
+fn collect_md_links(body: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let b = body.as_bytes();
+    let mut i: usize = 0;
+    while i < b.len() {
+        // image ![alt](dest) or [alt](dest)
+        let mut start = i;
+        if b[i] == 33 && i + 1 < b.len() && b[i + 1] == 91 {
+            start = i + 1;
+        }
+        if b[start] == 91 {
+            // find ](
+            let mut j = start + 1;
+            let mut closed = false;
+            while j < b.len() {
+                if b[j] == 93 && j + 1 < b.len() && b[j + 1] == 40 {
+                    closed = true;
+                    break;
+                }
+                if b[j] == 10 {
+                    break;
+                }
+                j = j + 1;
+            }
+            if closed {
+                let dest_start = j + 2;
+                let mut k = dest_start;
+                while k < b.len() && b[k] != 41 {
+                    k = k + 1;
+                }
+                if k < b.len() {
+                    let dest = strutil::str_slice(body, dest_start, k);
+                    let loc = location(dest.as_str());
+                    if loc.as_bytes().len() > 0 {
+                        found.push(loc);
+                    }
+                    i = k + 1;
+                    continue;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    found
+}
+
+fn collect_html(body: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let lower = strutil::ascii_lower(body);
+    let mut search_from: usize = 0;
+    loop {
+        let rest = strutil::str_slice(lower.as_str(), search_from, lower.as_bytes().len());
+        let href = strutil::find_sub(rest.as_str(), "href");
+        let src = strutil::find_sub(rest.as_str(), "src");
+        let mut idx: i64 = -1;
+        let mut keylen: usize = 0;
+        if href >= 0 && (src < 0 || href <= src) {
+            idx = href;
+            keylen = 4;
+        } else if src >= 0 {
+            idx = src;
+            keylen = 3;
+        }
+        if idx < 0 {
+            break;
+        }
+        let abs = search_from + (idx as usize) + keylen;
+        let b = body.as_bytes();
+        let mut p = abs;
+        while p < b.len() && strutil::is_space_byte(b[p]) { p = p + 1; }
+        if p < b.len() && b[p] == 61 {
+            p = p + 1;
+            while p < b.len() && strutil::is_space_byte(b[p]) { p = p + 1; }
+            if p < b.len() && (b[p] == 34 || b[p] == 39) {
+                let quote = b[p];
+                p = p + 1;
+                let start = p;
+                while p < b.len() && b[p] != quote { p = p + 1; }
+                let dest = strutil::str_slice(body, start, p);
+                let loc = location(dest.as_str());
+                if loc.as_bytes().len() > 0 {
+                    found.push(loc);
+                }
+            }
+        }
+        search_from = search_from + (idx as usize) + 1;
+        if search_from >= lower.as_bytes().len() {
+            break;
+        }
+    }
+    found
+}
+
+fn collect_refs(body: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let lines = strutil::split_lines(body);
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let line = lines[i].as_str();
+        let t = strutil::trim(line);
+        if t.as_str().starts_with("[") {
+            let close = strutil::find_sub(t.as_str(), "]:");
+            if close > 0 {
+                let rest = strutil::trim(strutil::str_slice(t.as_str(), (close as usize) + 2, t.as_bytes().len()).as_str());
+                let parts = strutil::split_ws(rest.as_str());
+                if parts.len() > 0 {
+                    let loc = location(parts[0].as_str());
+                    if loc.as_bytes().len() > 0 {
+                        found.push(loc);
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    found
+}
+
+fn destinations(text: &str) -> Vec<String> {
+    let body = visible_text(text);
+    let mut found = collect_md_links(body.as_str());
+    let html = collect_html(body.as_str());
+    let refs = collect_refs(body.as_str());
+    let mut i: usize = 0;
+    while i < html.len() {
+        found.push(String::from(html[i].as_str()));
+        i = i + 1;
+    }
+    i = 0;
+    while i < refs.len() {
+        found.push(String::from(refs[i].as_str()));
+        i = i + 1;
+    }
+    found
+}
+
+fn markdown_files(root: &str) -> Vec<String> {
+    let all = fsutil::list_files_find(root, "*.md");
+    let mut out: Vec<String> = Vec::new();
+    let mut i: usize = 0;
+    while i < all.len() {
+        let rel = fsutil::rel_to(root, all[i].as_str());
+        if !skip_dir(rel.as_str()) {
+            out.push(String::from(all[i].as_str()));
+        }
+        i = i + 1;
+    }
+    out
+}
+
+fn problems_in(root: &str, path: &str) -> Vec<String> {
+    let mut problems: Vec<String> = Vec::new();
+    let relative = fsutil::rel_to(root, path);
+    let text = fsutil::read_text(path);
+    let dests = destinations(text.as_str());
+    let parent = strutil::path_dirname(path);
+    let mut i: usize = 0;
+    while i < dests.len() {
+        let target = dests[i].as_str();
+        let joined = strutil::path_join(parent.as_str(), target);
+        let resolved = fsutil::realpath(joined.as_str());
+        let root_real = fsutil::realpath(root);
+        let mut prefix = String::from(root_real.as_str());
+        prefix.push_str("/");
+        if resolved.as_str() != root_real.as_str() && !resolved.as_str().starts_with(prefix.as_str()) {
+            let mut msg = String::from(relative.as_str());
+            msg.push_str(": link leaves the repo: ");
+            msg.push_str(target);
+            problems.push(msg);
+        } else if !file_exists(resolved.as_str()) && !fsutil::is_dir(resolved.as_str()) {
+            let mut msg = String::from(relative.as_str());
+            msg.push_str(": missing ");
+            msg.push_str(target);
+            problems.push(msg);
+        }
+        i = i + 1;
+    }
+    problems
+}
+
+fn main() -> i32 {
+    let n = args_count();
+    if n > 1 {
+        let a = args_get(1);
+        if a == "-h" || a == "--help" {
+            println("usage: check_doc_links.py [-h]");
+            return 0;
+        }
+    }
+    let root = fsutil::skill_root();
+    let files = markdown_files(root.as_str());
+    let mut problems: Vec<String> = Vec::new();
+    let mut i: usize = 0;
+    while i < files.len() {
+        let found = problems_in(root.as_str(), files[i].as_str());
+        let mut j: usize = 0;
+        while j < found.len() {
+            problems.push(String::from(found[j].as_str()));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    if problems.len() > 0 {
+        let mut k: usize = 0;
+        while k < problems.len() {
+            println(problems[k].as_str());
+            k = k + 1;
+        }
+        return 1;
+    }
+    let mut msg = String::from("doc links: PASS (");
+    msg.push_str(i64_to_string(files.len() as i64));
+    msg.push_str(" files)");
+    println(msg.as_str());
+    0
+}

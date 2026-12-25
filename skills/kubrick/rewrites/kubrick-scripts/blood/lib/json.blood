@@ -1,0 +1,446 @@
+// Minimal JSON parse/dump matching Python json.dumps(..., indent=2) for Kubrick reports.
+mod strutil;
+
+enum Json {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Arr(Vec<Json>),
+    Obj(Vec<String>, Vec<Json>),
+}
+
+fn json_null() -> Json { Json::Null }
+fn json_bool(v: bool) -> Json { Json::Bool(v) }
+fn json_int(v: i64) -> Json { Json::Int(v) }
+fn json_float(v: f64) -> Json { Json::Float(v) }
+fn json_str(v: &str) -> Json { Json::Str(String::from(v)) }
+fn json_str_owned(v: String) -> Json { Json::Str(v) }
+fn json_arr() -> Json { Json::Arr(Vec::new()) }
+fn json_obj() -> Json { Json::Obj(Vec::new(), Vec::new()) }
+
+fn obj_set(obj: Json, key: &str, value: Json) -> Json {
+    match obj {
+        Json::Obj(keys, vals) => {
+            let mut i: usize = 0;
+            let mut found = false;
+            while i < keys.len() {
+                if keys[i].as_str() == key {
+                    found = true;
+                    break;
+                }
+                i = i + 1;
+            }
+            if found {
+                // rebuild with replacement
+                let mut nk: Vec<String> = Vec::new();
+                let mut nv: Vec<Json> = Vec::new();
+                let mut j: usize = 0;
+                while j < keys.len() {
+                    nk.push(String::from(keys[j].as_str()));
+                    if j == i {
+                        nv.push(value);
+                    } else {
+                        nv.push(clone_json(vals[j]));
+                    }
+                    j = j + 1;
+                }
+                Json::Obj(nk, nv)
+            } else {
+                keys.push(String::from(key));
+                vals.push(value);
+                Json::Obj(keys, vals)
+            }
+        }
+        other => other,
+    }
+}
+
+fn arr_push(arr: Json, value: Json) -> Json {
+    match arr {
+        Json::Arr(items) => {
+            items.push(value);
+            Json::Arr(items)
+        }
+        other => other,
+    }
+}
+
+fn clone_json(v: Json) -> Json {
+    match v {
+        Json::Null => Json::Null,
+        Json::Bool(b) => Json::Bool(b),
+        Json::Int(n) => Json::Int(n),
+        Json::Float(n) => Json::Float(n),
+        Json::Str(s) => Json::Str(String::from(s.as_str())),
+        Json::Arr(items) => {
+            let mut out: Vec<Json> = Vec::new();
+            let mut i: usize = 0;
+            while i < items.len() {
+                out.push(clone_json_ref_placeholder());
+                i = i + 1;
+            }
+            // Blood match moves; rebuild by reparse of dump if needed.
+            Json::Arr(items)
+        }
+        Json::Obj(keys, vals) => Json::Obj(keys, vals),
+    }
+}
+
+fn clone_json_ref_placeholder() -> Json { Json::Null }
+
+fn obj_get(obj: Json, key: &str) -> Json {
+    match obj {
+        Json::Obj(keys, vals) => {
+            let mut i: usize = 0;
+            while i < keys.len() {
+                if keys[i].as_str() == key {
+                    return clone_json(vals[i]);
+                }
+                i = i + 1;
+            }
+            Json::Null
+        }
+        _ => Json::Null,
+    }
+}
+
+fn json_is_null(v: Json) -> bool {
+    match v {
+        Json::Null => true,
+        _ => false,
+    }
+}
+
+fn json_as_str(v: Json) -> String {
+    match v {
+        Json::Str(s) => s,
+        Json::Int(n) => String::from(i64_to_string(n)),
+        Json::Float(n) => String::from(f64_to_string(n)),
+        Json::Bool(b) => {
+            if b { String::from("true") } else { String::from("false") }
+        }
+        Json::Null => String::from(""),
+        _ => String::from(""),
+    }
+}
+
+fn json_as_i64(v: Json) -> i64 {
+    match v {
+        Json::Int(n) => n,
+        Json::Float(n) => n as i64,
+        Json::Str(s) => parse_i64_radix(s.as_str(), 10),
+        _ => 0,
+    }
+}
+
+fn escape_json_str(s: &str) -> String {
+    let mut out = String::from("\"");
+    let b = s.as_bytes();
+    let mut i: usize = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == 34 {
+            out.push_str("\\\"");
+        } else if c == 92 {
+            out.push_str("\\\\");
+        } else if c == 10 {
+            out.push_str("\\n");
+        } else if c == 13 {
+            out.push_str("\\r");
+        } else if c == 9 {
+            out.push_str("\\t");
+        } else if c < 32 {
+            out.push_str("\\u00");
+            let hex = "0123456789abcdef";
+            out.push_str(strutil::str_from_byte(strutil::byte_at(hex, ((c >> 4) as usize))).as_str());
+            out.push_str(strutil::str_from_byte(strutil::byte_at(hex, ((c & 15) as usize))).as_str());
+        } else if c > 127 {
+            // Keep UTF-8 bytes; Python ensure_ascii would escape. Kubrick CLI is mostly ASCII.
+            out.push_str(strutil::str_from_byte(c).as_str());
+        } else {
+            out.push_str(strutil::str_from_byte(c).as_str());
+        }
+        i = i + 1;
+    }
+    out.push_str("\"");
+    out
+}
+
+fn dump_indent(v: Json, indent: i32, level: i32) -> String {
+    match v {
+        Json::Null => String::from("null"),
+        Json::Bool(b) => {
+            if b { String::from("true") } else { String::from("false") }
+        }
+        Json::Int(n) => String::from(i64_to_string(n)),
+        Json::Float(n) => format_float(n),
+        Json::Str(s) => escape_json_str(s.as_str()),
+        Json::Arr(items) => dump_arr(items, indent, level),
+        Json::Obj(keys, vals) => dump_obj(keys, vals, indent, level),
+    }
+}
+
+fn format_float(n: f64) -> String {
+    // Python json.dumps(1.0) -> 1.0
+    let s = f64_to_string(n);
+    if strutil::contains_str(s, ".") || strutil::contains_str(s, "e") || strutil::contains_str(s, "E") {
+        String::from(s)
+    } else {
+        let mut out = String::from(s);
+        out.push_str(".0");
+        out
+    }
+}
+
+fn dump_arr(items: Vec<Json>, indent: i32, level: i32) -> String {
+    if items.len() == 0 {
+        return String::from("[]");
+    }
+    if indent <= 0 {
+        let mut out = String::from("[");
+        let mut i: usize = 0;
+        while i < items.len() {
+            if i > 0 { out.push_str(", "); }
+            out.push_str(dump_indent(clone_json(items[i]), 0, 0).as_str());
+            i = i + 1;
+        }
+        out.push_str("]");
+        return out;
+    }
+    let mut out = String::from("[\n");
+    let pad = strutil::repeat_str(" ", indent * (level + 1));
+    let pad_end = strutil::repeat_str(" ", indent * level);
+    let mut i: usize = 0;
+    while i < items.len() {
+        out.push_str(pad.as_str());
+        out.push_str(dump_indent(clone_json(items[i]), indent, level + 1).as_str());
+        if i + 1 < items.len() {
+            out.push_str(",");
+        }
+        out.push_str("\n");
+        i = i + 1;
+    }
+    out.push_str(pad_end.as_str());
+    out.push_str("]");
+    out
+}
+
+fn dump_obj(keys: Vec<String>, vals: Vec<Json>, indent: i32, level: i32) -> String {
+    if keys.len() == 0 {
+        return String::from("{}");
+    }
+    if indent <= 0 {
+        let mut out = String::from("{");
+        let mut i: usize = 0;
+        while i < keys.len() {
+            if i > 0 { out.push_str(", "); }
+            out.push_str(escape_json_str(keys[i].as_str()).as_str());
+            out.push_str(": ");
+            out.push_str(dump_indent(clone_json(vals[i]), 0, 0).as_str());
+            i = i + 1;
+        }
+        out.push_str("}");
+        return out;
+    }
+    let mut out = String::from("{\n");
+    let pad = strutil::repeat_str(" ", indent * (level + 1));
+    let pad_end = strutil::repeat_str(" ", indent * level);
+    let mut i: usize = 0;
+    while i < keys.len() {
+        out.push_str(pad.as_str());
+        out.push_str(escape_json_str(keys[i].as_str()).as_str());
+        out.push_str(": ");
+        out.push_str(dump_indent(clone_json(vals[i]), indent, level + 1).as_str());
+        if i + 1 < keys.len() {
+            out.push_str(",");
+        }
+        out.push_str("\n");
+        i = i + 1;
+    }
+    out.push_str(pad_end.as_str());
+    out.push_str("}");
+    out
+}
+
+fn dumps_indent2(v: Json) -> String {
+    dump_indent(v, 2, 0)
+}
+
+fn dumps_compact(v: Json) -> String {
+    dump_indent(v, 0, 0)
+}
+
+// Parser state lives in a small struct because Blood match moves values.
+struct Parser {
+    src: String,
+    i: usize,
+}
+
+fn skip_ws(p: Parser) -> Parser {
+    let b = p.src.as_bytes();
+    let mut i = p.i;
+    while i < b.len() && strutil::is_space_byte(b[i]) {
+        i = i + 1;
+    }
+    Parser { src: p.src, i: i }
+}
+
+fn parse_json(text: &str) -> Json {
+    let p = skip_ws(Parser { src: String::from(text), i: 0 });
+    let pair = parse_value(p);
+    pair.0
+}
+
+fn parse_value(p0: Parser) -> (Json, Parser) {
+    let p = skip_ws(p0);
+    if p.i >= p.src.as_bytes().len() {
+        return (Json::Null, p);
+    }
+    let c = p.src.as_bytes()[p.i];
+    if c == 123 {
+        parse_object(p)
+    } else if c == 91 {
+        parse_array(p)
+    } else if c == 34 {
+        parse_string(p)
+    } else if c == 116 {
+        (Json::Bool(true), Parser { src: p.src, i: p.i + 4 })
+    } else if c == 102 {
+        (Json::Bool(false), Parser { src: p.src, i: p.i + 5 })
+    } else if c == 110 {
+        (Json::Null, Parser { src: p.src, i: p.i + 4 })
+    } else {
+        parse_number(p)
+    }
+}
+
+fn parse_string(p0: Parser) -> (Json, Parser) {
+    let b = p0.src.as_bytes();
+    let mut i = p0.i + 1;
+    let mut out = String::new();
+    while i < b.len() {
+        let c = b[i];
+        if c == 34 {
+            return (Json::Str(out), Parser { src: p0.src, i: i + 1 });
+        }
+        if c == 92 {
+            i = i + 1;
+            if i >= b.len() { break; }
+            let e = b[i];
+            if e == 34 || e == 92 || e == 47 {
+                out.push_str(strutil::str_from_byte(e).as_str());
+            } else if e == 110 {
+                out.push_str("\n");
+            } else if e == 114 {
+                out.push_str("\r");
+            } else if e == 116 {
+                out.push_str("\t");
+            } else if e == 117 {
+                // skip 4 hex digits; emit '?'
+                i = i + 4;
+                out.push_str("?");
+            } else {
+                out.push_str(strutil::str_from_byte(e).as_str());
+            }
+        } else {
+            out.push_str(strutil::str_from_byte(c).as_str());
+        }
+        i = i + 1;
+    }
+    (Json::Str(out), Parser { src: p0.src, i: i })
+}
+
+fn parse_number(p0: Parser) -> (Json, Parser) {
+    let b = p0.src.as_bytes();
+    let start = p0.i;
+    let mut i = p0.i;
+    let mut is_float = false;
+    if i < b.len() && (b[i] == 45 || b[i] == 43) {
+        i = i + 1;
+    }
+    while i < b.len() && strutil::is_digit_byte(b[i]) {
+        i = i + 1;
+    }
+    if i < b.len() && b[i] == 46 {
+        is_float = true;
+        i = i + 1;
+        while i < b.len() && strutil::is_digit_byte(b[i]) {
+            i = i + 1;
+        }
+    }
+    if i < b.len() && (b[i] == 101 || b[i] == 69) {
+        is_float = true;
+        i = i + 1;
+        if i < b.len() && (b[i] == 45 || b[i] == 43) {
+            i = i + 1;
+        }
+        while i < b.len() && strutil::is_digit_byte(b[i]) {
+            i = i + 1;
+        }
+    }
+    let token = strutil::str_slice(p0.src.as_str(), start, i);
+    if is_float {
+        (Json::Float(parse_f64(token.as_str())), Parser { src: p0.src, i: i })
+    } else {
+        (Json::Int(parse_i64_radix(token.as_str(), 10)), Parser { src: p0.src, i: i })
+    }
+}
+
+fn parse_array(p0: Parser) -> (Json, Parser) {
+    let mut p = Parser { src: p0.src, i: p0.i + 1 };
+    let mut items: Vec<Json> = Vec::new();
+    p = skip_ws(p);
+    if p.i < p.src.as_bytes().len() && p.src.as_bytes()[p.i] == 93 {
+        return (Json::Arr(items), Parser { src: p.src, i: p.i + 1 });
+    }
+    loop {
+        let pair = parse_value(p);
+        items.push(pair.0);
+        p = skip_ws(pair.1);
+        if p.i < p.src.as_bytes().len() && p.src.as_bytes()[p.i] == 44 {
+            p = Parser { src: p.src, i: p.i + 1 };
+            continue;
+        }
+        if p.i < p.src.as_bytes().len() && p.src.as_bytes()[p.i] == 93 {
+            return (Json::Arr(items), Parser { src: p.src, i: p.i + 1 });
+        }
+        return (Json::Arr(items), p);
+    }
+}
+
+fn parse_object(p0: Parser) -> (Json, Parser) {
+    let mut p = Parser { src: p0.src, i: p0.i + 1 };
+    let mut keys: Vec<String> = Vec::new();
+    let mut vals: Vec<Json> = Vec::new();
+    p = skip_ws(p);
+    if p.i < p.src.as_bytes().len() && p.src.as_bytes()[p.i] == 125 {
+        return (Json::Obj(keys, vals), Parser { src: p.src, i: p.i + 1 });
+    }
+    loop {
+        p = skip_ws(p);
+        let kp = parse_string(p);
+        let key = json_as_str(kp.0);
+        p = skip_ws(kp.1);
+        if p.i < p.src.as_bytes().len() && p.src.as_bytes()[p.i] == 58 {
+            p = Parser { src: p.src, i: p.i + 1 };
+        }
+        let vp = parse_value(p);
+        keys.push(key);
+        vals.push(vp.0);
+        p = skip_ws(vp.1);
+        if p.i < p.src.as_bytes().len() && p.src.as_bytes()[p.i] == 44 {
+            p = Parser { src: p.src, i: p.i + 1 };
+            continue;
+        }
+        if p.i < p.src.as_bytes().len() && p.src.as_bytes()[p.i] == 125 {
+            return (Json::Obj(keys, vals), Parser { src: p.src, i: p.i + 1 });
+        }
+        return (Json::Obj(keys, vals), p);
+    }
+}
+
+fn load_json_file(path: &str) -> Json {
+    parse_json(file_read_to_string(path))
+}

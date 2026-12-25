@@ -1,0 +1,113 @@
+mod strutil;
+mod fsutil;
+mod json;
+
+fn py_importable(modname: &str) -> bool {
+    let mut cmd = String::from("python3 -c ");
+    let mut code = String::from("import ");
+    code.push_str(modname);
+    cmd.push_str(strutil::shell_quote(code.as_str()).as_str());
+    let mut quiet = String::from(cmd.as_str());
+    quiet.push_str(" >/dev/null 2>&1");
+    system(quiet.as_str()) == 0
+}
+
+fn json_as_array_strings(v: json::Json) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    match v {
+        json::Json::Arr(items) => {
+            let mut i: usize = 0;
+            while i < items.len() {
+                match json::clone_json(items[i]) {
+                    json::Json::Str(s) => out.push(s),
+                    _ => {}
+                }
+                i = i + 1;
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+fn main() -> i32 {
+    let n = args_count();
+    if n > 1 {
+        let a = args_get(1);
+        if a == "-h" || a == "--help" {
+            println("usage: check_deps.py [-h]");
+            println("");
+            println("Report Kubrick validation dependency availability.");
+            println("");
+            println("options:");
+            println("  -h, --help  show this help message and exit");
+            return 0;
+        }
+        eprintln("usage: check_deps.py [-h]");
+        let mut err = String::from("check_deps.py: error: unrecognized arguments: ");
+        err.push_str(a);
+        eprintln(err.as_str());
+        return 2;
+    }
+    let root = fsutil::skill_root();
+    let manifest_path = strutil::path_join(root.as_str(), "kubrick.manifest.yaml");
+    let manifest = json::load_json_file(manifest_path.as_str());
+    let yaml_ok = py_importable("yaml");
+    let schema_ok = py_importable("jsonschema");
+    let mut missing_yaml = !yaml_ok;
+    let mut missing_schema = !schema_ok;
+
+    let mut yaml_mod = json::json_obj();
+    yaml_mod = json::obj_set(yaml_mod, "package", json::json_str("PyYAML"));
+    yaml_mod = json::obj_set(yaml_mod, "available", json::json_bool(yaml_ok));
+    let mut schema_mod = json::json_obj();
+    schema_mod = json::obj_set(schema_mod, "package", json::json_str("jsonschema"));
+    schema_mod = json::obj_set(schema_mod, "available", json::json_bool(schema_ok));
+    let mut modules = json::json_obj();
+    modules = json::obj_set(modules, "yaml", yaml_mod);
+    modules = json::obj_set(modules, "jsonschema", schema_mod);
+
+    let mut blocked: Vec<String> = Vec::new();
+    match json::obj_get(json::clone_json(manifest), "action_requirements") {
+        json::Json::Obj(keys, vals) => {
+            let mut i: usize = 0;
+            while i < keys.len() {
+                let mods = json_as_array_strings(json::clone_json(vals[i]));
+                let mut hit = false;
+                let mut j: usize = 0;
+                while j < mods.len() {
+                    if mods[j].as_str() == "yaml" && missing_yaml { hit = true; }
+                    if mods[j].as_str() == "jsonschema" && missing_schema { hit = true; }
+                    j = j + 1;
+                }
+                if hit {
+                    blocked.push(String::from(keys[i].as_str()));
+                }
+                i = i + 1;
+            }
+        }
+        _ => {}
+    }
+    blocked = strutil::sort_strings(blocked);
+    let mut blocked_json = json::json_arr();
+    let mut k: usize = 0;
+    while k < blocked.len() {
+        blocked_json = json::arr_push(blocked_json, json::json_str(blocked[k].as_str()));
+        k = k + 1;
+    }
+
+    let degraded = missing_yaml || missing_schema;
+    let mut report = json::json_obj();
+    report = json::obj_set(report, "schema_version", json::json_str("1.0.0"));
+    if degraded {
+        report = json::obj_set(report, "status", json::json_str("DEGRADED"));
+    } else {
+        report = json::obj_set(report, "status", json::json_str("READY"));
+    }
+    report = json::obj_set(report, "modules", modules);
+    report = json::obj_set(report, "blocked_actions", blocked_json);
+    report = json::obj_set(report, "install", json::json_str("python3 -m pip install -r requirements.txt"));
+    report = json::obj_set(report, "authority", json::json_str("OBSERVATION"));
+    println(json::dumps_indent2(report).as_str());
+    if degraded { 3 } else { 0 }
+}
