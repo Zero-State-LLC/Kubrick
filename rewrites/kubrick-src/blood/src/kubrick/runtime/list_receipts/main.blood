@@ -1,0 +1,76 @@
+mod kutil;
+mod kjson;
+
+fn main() -> i32 {
+    let mut root_arg = kutil.arg_option("--root");
+    if root_arg.len() == 0 {
+        root_arg = kutil.string_from_str("out");
+    }
+    let receipt_id = kutil.arg_option("--receipt-id");
+    let mut limit_s = kutil.arg_option("--limit");
+    let mut limit: i64 = 20;
+    if limit_s.len() > 0 {
+        limit = kutil.parse_i64(limit_s.as_str());
+    }
+    // Unpinned CLI: resolve_bounded_path allows the path.
+    let root = root_arg;
+    let receipts_sub = kutil.join_path(root.as_str(), "receipts");
+    let mut receipts_dir = kutil.string_from_str(root.as_str());
+    if kutil.is_dir(receipts_sub.as_str()) {
+        receipts_dir = receipts_sub;
+    }
+    if !kutil.path_exists_str(receipts_dir.as_str()) && !kutil.is_dir(receipts_dir.as_str()) {
+        let mut payload = kjson.json_object();
+        payload = kjson.object_set(payload, "status", kjson.json_str("NOT_COMPUTABLE"));
+        let mut msg = String.new();
+        msg.push_str("no receipts under ");
+        msg.push_str(root.as_str());
+        payload = kjson.object_set(payload, "message", kjson.json_str(msg.as_str()));
+        println_str(kjson.dumps_indent2(&payload).as_str());
+        return 4;
+    }
+    let mut names = kutil.listdir(receipts_dir.as_str());
+    kutil.sort_strings(&mut names);
+    let mut files: Vec<String> = Vec.new();
+    let mut i: usize = 0;
+    while i < names.len() {
+        if kutil.ends_with_str(names[i].as_str(), ".json") {
+            if receipt_id.len() == 0 || kutil.contains_str(names[i].as_str(), receipt_id.as_str()) {
+                files.push(kutil.join_path(receipts_dir.as_str(), names[i].as_str()));
+            }
+        }
+        i += 1;
+    }
+    let mut cap = limit;
+    if cap < 1 { cap = 1; }
+    let mut items = kjson.json_array();
+    i = 0;
+    let mut taken: i64 = 0;
+    while i < files.len() && taken < cap {
+        let text = kutil.read_text(files[i].as_str());
+        if kjson.parse_ok(text.as_str()) {
+            let data = kjson.parse_json(text.as_str());
+            let mut item = kjson.json_object();
+            item = kjson.object_set(item, "path", kjson.json_str(files[i].as_str()));
+            let rid = kjson.object_get(&data, "receipt_id");
+            if kjson.is_null(&rid) || (kjson.is_str(&rid) && kjson.as_str(&rid).len() == 0) {
+                item = kjson.object_set(item, "receipt_id", kjson.json_str(kutil.stem_of(files[i].as_str()).as_str()));
+            } else {
+                item = kjson.object_set(item, "receipt_id", rid);
+            }
+            item = kjson.object_set(item, "receipt_hash", kjson.object_get(&data, "receipt_hash"));
+            item = kjson.object_set(item, "surface", kjson.object_get(&data, "surface"));
+            item = kjson.object_set(item, "action", kjson.object_get(&data, "action"));
+            item = kjson.object_set(item, "timestamp", kjson.object_get(&data, "timestamp"));
+            items = kjson.array_push(items, item);
+            taken += 1;
+        }
+        i += 1;
+    }
+    let mut payload = kjson.json_object();
+    payload = kjson.object_set(payload, "status", kjson.json_str("PASS"));
+    payload = kjson.object_set(payload, "count", kjson.json_int(kjson.array_len(&items) as i64));
+    payload = kjson.object_set(payload, "receipts", items);
+    println_str(kjson.dumps_indent2_sorted(&payload).as_str());
+    0
+}
