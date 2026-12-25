@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 65
-- Not rewritten: 43
+- Rewritten in Rust: 66
+- Not rewritten: 42
 
 ## Blood (9)
 
@@ -623,7 +623,18 @@ The port calls the verified Rust ports of `provider_capabilities`,
 billed credits, prop assignments, and prompt lines. It does not execute
 `scripts/spend_plan.py`.
 
-## Not rewritten (43)
+### `scripts/film_grammar.py` -> `rust/ports/film_grammar.rs`
+
+Library module. Harness called `load_grammar`, `frame_prep_warnings`,
+`storyboard_warning_lines`, `direction_clauses`, and `shot_camera`.
+Compared the live grammar file, the copied myslef-minder frames, and
+constructed camera, cut, lens, negated-move, unknown-field, and chain
+cases. Results matched. A grammar file with too few entries raises the
+same schema message. A missing file reports the same path error. With
+PyYAML or jsonschema absent, both exit 4 with the install message.
+No-args, `--help`, and `--bogus` print nothing and exit 0.
+
+## Not rewritten (42)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -637,7 +648,6 @@ continues on this branch.
 - `scripts/build_model_adapter_packet.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed
 - `scripts/extract_forge_signals.py`: verified port not completed
-- `scripts/film_grammar.py`: verified port not completed
 - `scripts/graph_operators.py`: verified port not completed
 - `scripts/hold_vision.py`: verified port not completed
 - `scripts/image_surface.py`: verified port not completed
