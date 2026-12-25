@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 40
-- Not rewritten: 68
+- Rewritten in Rust: 41
+- Not rewritten: 67
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (40)
+## Rust (41)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -364,7 +364,17 @@ available, `json.dumps` of those results matches the port, including
 same provider frames. `image_packet({})` still matches without jsonschema.
 No-args and `--help` match the Python script: both print nothing and exit 0.
 
-## Not rewritten (68)
+### `scripts/edit_route.py` -> `rust/ports/edit_route.rs`
+
+Library module. Harness called `route`, `trigger_kinds`, `validate_drafts`,
+and `apply_drafts`. Compared hold review, material mask, unknown label,
+bad mask provider, nail instruction, ambiguous draft, schema failures,
+approval refusal, and a written patch. Results and written bytes matched.
+With jsonschema absent, `validate_drafts` exits 4 with the dependency
+message. No-args and `--help` match the Python script: both print nothing
+and exit 0.
+
+## Not rewritten (67)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -383,7 +393,6 @@ continues on this branch.
 - `scripts/continuity_locks.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed
 - `scripts/drift_registry.py`: verified port not completed
-- `scripts/edit_route.py`: verified port not completed
 - `scripts/extract_forge_signals.py`: verified port not completed
 - `scripts/film_grammar.py`: verified port not completed
 - `scripts/framing.py`: verified port not completed
