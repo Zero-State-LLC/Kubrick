@@ -88,7 +88,7 @@ Verification: 3 of 3 cases matched stdout, written JSON, and exit code. Cases: m
 
 ### `src/kubrick/corpus/build_motif_graph.py`
 Port: `rewrites/kubrick-src/blood/src/kubrick/corpus/build_motif_graph/main.blood`
-Verification: copied two-node spec matched stdout YAML and exit code, including nested `node_ids` and `edge_ids` list indent.
+Verification: copied two-node spec matched stdout YAML and exit code, including nested `node_ids` and `edge_ids` list indent. The lantern spec with flow lists `node_ids: [lantern, shutter]` and `edge_ids: [0]` matched the written graph, including `status: VALID`, and exit code. `--help` matched.
 
 ### `src/kubrick/runtime/check_lint_ratchet.py`
 Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/check_lint_ratchet/main.blood`
@@ -100,7 +100,7 @@ Verification: default canonical compile-twice run matched stdout, stderr, and ex
 
 ### `src/kubrick/plan/propagate_graph_state.py`
 Port: `rewrites/kubrick-src/blood/src/kubrick/plan/propagate_graph_state/main.blood`
-Verification: copied graph plus two-frame plan matched stdout YAML and exit code.
+Verification: copied graph plus two-frame plan matched stdout YAML and exit code. The lantern graph plus `examples/signal-lantern/storyboard-plan.yaml` matched stdout and the `--output` file, including observed node states, ownership, residue, and the unknown `location` warnings. `--help` matched.
 
 ### `src/kubrick/runtime/audit_release_version.py`
 Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/audit_release_version/main.blood`

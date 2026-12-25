@@ -175,7 +175,145 @@ pub fn parse_list(lines: &Vec<String>, idx: &mut usize, list_indent: i32) -> kjs
     arr
 }
 
+pub fn skip_flow_space(s: &str, i: &mut usize) {
+    let b = s.as_bytes();
+    while *i < b.len() && (b[*i] == 32 || b[*i] == 9) {
+        *i += 1;
+    }
+}
+
+pub fn parse_flow(s: &str, i: &mut usize) -> kjson.Json {
+    skip_flow_space(s, i);
+    let b = s.as_bytes();
+    if *i >= b.len() {
+        return kjson.json_null();
+    }
+    if b[*i] == 91 {
+        *i += 1;
+        let mut arr = kjson.json_array();
+        skip_flow_space(s, i);
+        if *i < b.len() && b[*i] == 93 {
+            *i += 1;
+            return arr;
+        }
+        loop {
+            arr = kjson.array_push(arr, parse_flow(s, i));
+            skip_flow_space(s, i);
+            if *i < b.len() && b[*i] == 44 {
+                *i += 1;
+                continue;
+            }
+            if *i < b.len() && b[*i] == 93 {
+                *i += 1;
+            }
+            break;
+        }
+        return arr;
+    }
+    if b[*i] == 123 {
+        *i += 1;
+        let mut obj = kjson.json_object();
+        skip_flow_space(s, i);
+        if *i < b.len() && b[*i] == 125 {
+            *i += 1;
+            return obj;
+        }
+        loop {
+            skip_flow_space(s, i);
+            let key_start = *i;
+            if *i < b.len() && (b[*i] == 34 || b[*i] == 39) {
+                let q = b[*i];
+                *i += 1;
+                while *i < b.len() && b[*i] != q {
+                    *i += 1;
+                }
+                if *i < b.len() {
+                    *i += 1;
+                }
+            } else {
+                while *i < b.len() && b[*i] != 58 && b[*i] != 44 && b[*i] != 125 {
+                    *i += 1;
+                }
+            }
+            let key = kutil.trim_ascii(kutil.slice_str(s, key_start, *i).as_str());
+            let key_text = if (kutil.starts_with_str(key.as_str(), "\"") && kutil.ends_with_str(key.as_str(), "\"")) || (kutil.starts_with_str(key.as_str(), "'") && kutil.ends_with_str(key.as_str(), "'")) {
+                kutil.slice_str(key.as_str(), 1, key.len() - 1)
+            } else {
+                key
+            };
+            skip_flow_space(s, i);
+            if *i < b.len() && b[*i] == 58 {
+                *i += 1;
+            }
+            let val = parse_flow(s, i);
+            obj = kjson.object_set(obj, key_text.as_str(), val);
+            skip_flow_space(s, i);
+            if *i < b.len() && b[*i] == 44 {
+                *i += 1;
+                continue;
+            }
+            if *i < b.len() && b[*i] == 125 {
+                *i += 1;
+            }
+            break;
+        }
+        return obj;
+    }
+    if b[*i] == 34 || b[*i] == 39 {
+        let q = b[*i];
+        *i += 1;
+        let start = *i;
+        while *i < b.len() && b[*i] != q {
+            *i += 1;
+        }
+        let text = kutil.slice_str(s, start, *i);
+        if *i < b.len() {
+            *i += 1;
+        }
+        return kjson.json_str(text.as_str());
+    }
+    let start = *i;
+    while *i < b.len() && b[*i] != 44 && b[*i] != 93 && b[*i] != 125 {
+        *i += 1;
+    }
+    let token = kutil.trim_ascii(kutil.slice_str(s, start, *i).as_str());
+    parse_plain(token.as_str())
+}
+
+pub fn parse_plain(s: &str) -> kjson.Json {
+    if str_eq(s, "null") || str_eq(s, "~") || str_eq(s, "Null") {
+        return kjson.json_null();
+    }
+    if str_eq(s, "true") || str_eq(s, "True") {
+        return kjson.json_bool(true);
+    }
+    if str_eq(s, "false") || str_eq(s, "False") {
+        return kjson.json_bool(false);
+    }
+    let b = s.as_bytes();
+    let mut i: usize = 0;
+    if b.len() > 0 && (b[0] == 45 || b[0] == 43) { i = 1; }
+    let mut digits = false;
+    let mut dot = false;
+    let mut ok = i < b.len();
+    while i < b.len() {
+        if b[i] >= 48 && b[i] <= 57 { digits = true; }
+        else if b[i] == 46 && !dot { dot = true; }
+        else { ok = false; break; }
+        i += 1;
+    }
+    if ok && digits {
+        if dot { return kjson.json_float(kutil.parse_f64(s)); }
+        return kjson.json_int(kutil.parse_i64(s));
+    }
+    kjson.json_str(s)
+}
+
 pub fn parse_scalar(s: &str) -> kjson.Json {
+    if kutil.starts_with_str(s, "[") || kutil.starts_with_str(s, "{") {
+        let mut i: usize = 0;
+        return parse_flow(s, &mut i);
+    }
     if str_eq(s, "null") || str_eq(s, "~") || str_eq(s, "Null") {
         return kjson.json_null();
     }
@@ -245,7 +383,7 @@ pub fn needs_quote(s: &str) -> bool {
         let c = b[i];
         if c == 35 && i > 0 && b[i - 1] == 32 { return true; }
         if c == 58 && i + 1 < b.len() && b[i + 1] == 32 { return true; }
-        if c == 10 { return true; }
+        if c == 10 || c == 39 { return true; }
         i += 1;
     }
     let sc = parse_scalar(s);
@@ -278,7 +416,17 @@ pub fn dump_scalar(v: &kjson.Json) -> String {
             if needs_quote(s.as_str()) {
                 let mut o = String.new();
                 o.push(39 as char);
-                o.push_str(s.as_str());
+                let b = s.as_bytes();
+                let mut i: usize = 0;
+                while i < b.len() {
+                    if b[i] == 39 {
+                        o.push(39 as char);
+                        o.push(39 as char);
+                    } else {
+                        o.push(b[i] as char);
+                    }
+                    i += 1;
+                }
                 o.push(39 as char);
                 o
             } else {

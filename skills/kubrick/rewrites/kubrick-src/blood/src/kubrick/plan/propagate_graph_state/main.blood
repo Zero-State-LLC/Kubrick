@@ -374,6 +374,10 @@ fn propagate(graph: &kjson.Json, plan: &kjson.Json) -> kjson.Json {
 }
 
 fn main() -> i32 {
+    if kutil.arg_flag("--help") || kutil.arg_flag("-h") {
+        print_str("usage: propagate_graph_state.py [-h] --graph GRAPH --plan PLAN\n                                [--output OUTPUT]\n\noptions:\n  -h, --help       show this help message and exit\n  --graph GRAPH\n  --plan PLAN\n  --output OUTPUT\n");
+        return 0;
+    }
     let graph = kyaml.load_mapping_file(kutil.arg_option("--graph").as_str());
     let plan = kyaml.load_mapping_file(kutil.arg_option("--plan").as_str());
     let output = kutil.arg_option("--output");

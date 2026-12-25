@@ -471,6 +471,10 @@ fn build(spec: &kjson.Json) -> kjson.Json {
 }
 
 fn main() -> i32 {
+    if kutil.arg_flag("--help") || kutil.arg_flag("-h") {
+        print_str("usage: build_motif_graph.py [-h] --input INPUT [--output OUTPUT]\n\noptions:\n  -h, --help       show this help message and exit\n  --input INPUT\n  --output OUTPUT\n");
+        return 0;
+    }
     let input = kutil.arg_option("--input");
     let output = kutil.arg_option("--output");
     let g = build(&kyaml.load_mapping_file(input.as_str()));
