@@ -1,0 +1,129 @@
+mod kutil;
+
+fn contains_i(hay: &str, needle: &str) -> bool {
+    let h = kutil.to_lower_ascii(hay);
+    let n = kutil.to_lower_ascii(needle);
+    kutil.contains_str(h.as_str(), n.as_str())
+}
+
+fn stem_foreign(name: &str) -> bool {
+    let stem = kutil.stem_of(name);
+    contains_i(stem.as_str(), "noema") || contains_i(stem.as_str(), "deploy") || contains_i(stem.as_str(), "pin")
+}
+
+fn is_word(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+}
+
+fn name_line_foreign(text: &str) -> bool {
+    let lines = kutil.split_lines_str(text);
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let line = kutil.to_lower_ascii(lines[i].as_str());
+        let trimmed = kutil.trim_ascii(line.as_str());
+        // (?m)^name:\s*.*\b(deploy|pin|noema)\b
+        if kutil.starts_with_str(lines[i].as_str(), "name:") || kutil.starts_with_str(kutil.trim_ascii(lines[i].as_str()).as_str(), "name:") {
+            let line_raw = lines[i].as_str();
+            // find name: at start after optional? regex is ^name:
+            if kutil.starts_with_str(line_raw, "name:") {
+                let lower = kutil.to_lower_ascii(line_raw);
+                let words: Vec<String> = {
+                    let mut v: Vec<String> = Vec.new();
+                    v.push(kutil.string_from_str("deploy"));
+                    v.push(kutil.string_from_str("pin"));
+                    v.push(kutil.string_from_str("noema"));
+                    v
+                };
+                let hb = lower.as_bytes();
+                let mut p: usize = 0;
+                while p < hb.len() {
+                    let mut w: usize = 0;
+                    while w < words.len() {
+                        let word = words[w].as_str();
+                        if p + word.len() <= hb.len() {
+                            let sl = kutil.slice_str(lower.as_str(), p, p + word.len());
+                            if str_eq(sl.as_str(), word) {
+                                let left = if p == 0 { false } else { is_word(hb[p - 1]) };
+                                let right = if p + word.len() >= hb.len() { false } else { is_word(hb[p + word.len()]) };
+                                if !left && !right {
+                                    return true;
+                                }
+                            }
+                        }
+                        w += 1;
+                    }
+                    p += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn scan(root: &str) -> Vec<String> {
+    let mut problems: Vec<String> = Vec.new();
+    let folder = kutil.join_path(root, ".github/workflows");
+    if !kutil.is_dir(folder.as_str()) {
+        let mut msg = String.new();
+        msg.push_str("missing workflow directory: ");
+        msg.push_str(folder.as_str());
+        problems.push(msg);
+        return problems;
+    }
+    let mut names = kutil.listdir(folder.as_str());
+    kutil.sort_strings(&mut names);
+    let mut i: usize = 0;
+    while i < names.len() {
+        let path = kutil.join_path(folder.as_str(), names[i].as_str());
+        if kutil.is_dir(path.as_str()) {
+            i += 1;
+            continue;
+        }
+        if !kutil.path_exists_str(path.as_str()) {
+            i += 1;
+            continue;
+        }
+        if stem_foreign(names[i].as_str()) {
+            let mut msg = String.new();
+            msg.push_str("foreign workflow file: ");
+            msg.push_str(names[i].as_str());
+            problems.push(msg);
+        }
+        let text = kutil.read_text(path.as_str());
+        if contains_i(text.as_str(), "noema") {
+            let mut msg = String.new();
+            msg.push_str("Noema reference in ");
+            msg.push_str(names[i].as_str());
+            problems.push(msg);
+        }
+        if name_line_foreign(text.as_str()) {
+            let mut msg = String.new();
+            msg.push_str("foreign workflow name in ");
+            msg.push_str(names[i].as_str());
+            problems.push(msg);
+        }
+        i += 1;
+    }
+    problems
+}
+
+fn main() -> i32 {
+    let mut root = kutil.arg_option("--root");
+    if root.len() == 0 {
+        root = kutil.find_skill_root();
+    }
+    let problems = scan(root.as_str());
+    if problems.len() > 0 {
+        eprintln_str("workflow check: FAIL");
+        let mut i: usize = 0;
+        while i < problems.len() {
+            eprint_str("  - ");
+            eprintln_str(problems[i].as_str());
+            i += 1;
+        }
+        return 1;
+    }
+    println_str("workflow check: PASS");
+    0
+}
