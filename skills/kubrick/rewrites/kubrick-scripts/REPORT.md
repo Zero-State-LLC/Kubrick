@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 39
-- Not rewritten: 69
+- Rewritten in Rust: 40
+- Not rewritten: 68
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (39)
+## Rust (40)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -350,7 +350,16 @@ tracebacks formatted by the port. Those paths do not execute
 local interpreter, including whether `runpy.run_module` and `main()` are
 underlined.
 
-## Not rewritten (69)
+### `scripts/provider_limits.py` -> `rust/ports/provider_limits.rs`
+
+Library module. Harness called `model_limits`, `duration_refusal`,
+`reference_aspect_refusal`, `packet_reference_refusals`, `image_packet`,
+`billed_credits`, and `short_beat_threshold`. Compared in-range and
+out-of-range durations, reference aspects, a packet refusal, a board
+packet with and without aspect, and billed credits. Results matched.
+No-args and `--help` match the Python script: both print nothing and exit 0.
+
+## Not rewritten (68)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -392,7 +401,6 @@ continues on this branch.
 - `scripts/prompt_lint.py`: verified port not completed
 - `scripts/propose_pattern_evolution.py`: verified port not completed
 - `scripts/provider_capabilities.py`: verified port not completed
-- `scripts/provider_limits.py`: verified port not completed
 - `scripts/ref_pack.py`: verified port not completed
 - `scripts/reference_lint.py`: verified port not completed
 - `scripts/retime_plan.py`: verified port not completed
