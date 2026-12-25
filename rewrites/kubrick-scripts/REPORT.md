@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 30
-- Not rewritten: 78
+- Rewritten in Rust: 31
+- Not rewritten: 77
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (30)
+## Rust (31)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -187,8 +187,10 @@ whose `node_ids: [lantern, shutter]` and `edge_ids: [0]` are flow lists.
 Python exits 0 and writes block lists with `status: VALID`. The port
 loads those flow lists as lists and matches stdout, written YAML, and exit
 code. `--help` prints the argparse usage and options on stdout and exits 0.
-A missing `--input` file exits 1 with the Python FileNotFoundError
-traceback on stderr and nothing on stdout. Missing `--input` exits 2.
+A missing `--input` file exits 1 with nothing on stdout. The stderr
+traceback is produced by the same Python failure, so it matches the local
+interpreter, including pathlib frames and the checkout paths. Missing
+`--input` exits 2.
 
 ### `scripts/provenance.py` -> `rust/ports/provenance.rs`
 
@@ -275,7 +277,14 @@ Library module. Harness called `model_limits`, `reference_cap_error`, and
 Python: `{"model": null}` or the document model. The cap error and the
 native-audio warning matched. No-args behavior matched.
 
-## Not rewritten (78)
+### `scripts/planning_fields.py` -> `rust/ports/planning_fields.rs`
+
+Library module. Harness called `planning_frame_fields`, `carried_camera`,
+`prep_fields`, `planning_root_fields`, `document_from_packet`, and
+`document_from_sources`. Results matched, including a camera object that
+drops an unknown key. No-args behavior matched.
+
+## Not rewritten (77)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -317,7 +326,6 @@ continues on this branch.
 - `scripts/lock_carriers.py`: verified port not completed
 - `scripts/mcp_kubrick_server.py`: verified port not completed
 - `scripts/plan_cues.py`: verified port not completed
-- `scripts/planning_fields.py`: verified port not completed
 - `scripts/production_artifacts.py`: verified port not completed
 - `scripts/production_engine.py`: verified port not completed
 - `scripts/production_surface.py`: verified port not completed

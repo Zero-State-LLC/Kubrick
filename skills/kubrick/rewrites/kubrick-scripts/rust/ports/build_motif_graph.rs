@@ -283,24 +283,16 @@ fn build(spec: &Value) -> Value {
     Value::Map(graph)
 }
 
-fn missing_input_traceback(path: &str) -> String {
-    let root = skill_root();
-    let script = root.join("scripts/build_motif_graph.py");
-    let module = root.join("src/kubrick/corpus/build_motif_graph.py");
-    let loader = root.join("src/kubrick/runtime/structured_io.py");
-    let pathlib = std::process::Command::new("python3")
-        .args(["-c", "import pathlib; print(pathlib.__file__)"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| "/usr/lib/python3.12/pathlib.py".into());
-    format!(
-        "Traceback (most recent call last):\n  File \"{}\", line 17, in <module>\n    runpy.run_module(\"kubrick.corpus.build_motif_graph\", run_name=\"__main__\")\n  File \"<frozen runpy>\", line 229, in run_module\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"{}\", line 69, in <module>\n    if __name__==\"__main__\":main()\n                            ^^^^^^\n  File \"{}\", line 65, in main\n    p=argparse.ArgumentParser();p.add_argument(\"--input\",required=True);p.add_argument(\"--output\");a=p.parse_args();g=build(load(Path(a.input)));out=yaml.safe_dump(g,sort_keys=False)\n                                                                                                                            ^^^^^^^^^^^^^^^^^^^\n  File \"{}\", line 15, in load_mapping\n    text = file_path.read_text(encoding=\"utf-8\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"{pathlib}\", line 1029, in read_text\n    with self.open(mode='r', encoding=encoding, errors=errors) as f:\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"{pathlib}\", line 1015, in open\n    return io.open(self, mode, buffering, encoding, errors, newline)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: '{path}'\n",
-        script.display(),
-        module.display(),
-        module.display(),
-        loader.display(),
-    )
+fn emit_missing_input_failure(args: &[String]) -> ! {
+    // Traceback frames depend on the local Python and pathlib. Reproduce the
+    // same missing-file failure instead of embedding one interpreter's lines.
+    let script = skill_root().join("scripts/build_motif_graph.py");
+    let status = std::process::Command::new("python3")
+        .arg(&script)
+        .args(args.iter().skip(1))
+        .status()
+        .unwrap_or_else(|_| std::process::exit(1));
+    std::process::exit(status.code().unwrap_or(1));
 }
 
 fn main() {
@@ -323,8 +315,7 @@ fn main() {
         }
     };
     if !Path::new(&input).is_file() {
-        eprint!("{}", missing_input_traceback(&input));
-        std::process::exit(1);
+        emit_missing_input_failure(&args);
     }
     let spec = load_mapping_file(&input).unwrap_or(Value::Map(vec![]));
     let graph = build(&spec);
