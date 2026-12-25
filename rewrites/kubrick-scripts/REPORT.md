@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 37
-- Not rewritten: 71
+- Rewritten in Rust: 38
+- Not rewritten: 70
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (37)
+## Rust (38)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -329,7 +329,15 @@ execute `scripts/propagate_graph_state.py`. With jsonschema absent, a
 camera frame exits 4 with the dependency message. stdout, stderr, exit
 code, and written files matched.
 
-## Not rewritten (71)
+### `scripts/check_lint_ratchet.py` -> `rust/ports/check_lint_ratchet.rs`
+
+Verified: live PASS with 43 tracked files, `--help`, missing baseline on a
+copied tree, `--update` rewritten baseline bytes, and a copied baseline
+lowered so the ratchet fails. The port runs `python3 -m ruff` and
+`python3 -m mypy`, the same modules the original runs. stdout, stderr,
+exit code, and written baseline matched.
+
+## Not rewritten (70)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -343,7 +351,6 @@ continues on this branch.
 - `scripts/board_qc.py`: verified port not completed
 - `scripts/board_vision.py`: verified port not completed
 - `scripts/build_model_adapter_packet.py`: verified port not completed
-- `scripts/check_lint_ratchet.py`: verified port not completed
 - `scripts/check_repeatability.py`: verified port not completed
 - `scripts/closed_loop_visual_qa.py`: verified port not completed
 - `scripts/continuity_locks.py`: verified port not completed
