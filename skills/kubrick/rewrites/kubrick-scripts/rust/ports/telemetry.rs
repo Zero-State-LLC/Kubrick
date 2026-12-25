@@ -1,4 +1,5 @@
 include!("../common.rs");
+include!("../sqlite.rs");
 
 fn state_dir() -> PathBuf {
     let home = env::var("HOME").unwrap_or_else(|_| ".".into());
@@ -12,15 +13,8 @@ fn state_dir() -> PathBuf {
 }
 
 fn sqlite(db: &Path, sql: &str) -> Result<String, String> {
-    let output = std::process::Command::new("sqlite3")
-        .arg(db)
-        .arg(sql)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).to_string());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+    let rows = sqlite_query(db, sql)?;
+    Ok(rows.into_iter().map(|row| row.join("|")).collect::<Vec<_>>().join("\n"))
 }
 
 fn db_path(dir: &Path) -> PathBuf {
@@ -37,11 +31,19 @@ fn ensure_db(dir: &Path, create: bool) -> Result<Option<PathBuf>, String> {
     }
     if create {
         fs::create_dir_all(dir).map_err(|_| "STATE_UNAVAILABLE".to_string())?;
-        let _ = std::process::Command::new("chmod").args(["700", &dir.to_string_lossy()]).status();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+        }
         if !db.exists() {
             fs::write(&db, "").map_err(|_| "STATE_UNAVAILABLE".to_string())?;
         }
-        let _ = std::process::Command::new("chmod").args(["600", &db.to_string_lossy()]).status();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&db, fs::Permissions::from_mode(0o600));
+        }
     } else if !db.is_file() {
         return Ok(None);
     }
@@ -365,31 +367,37 @@ fn dumps_sorted_compact_spaced(v: &Value) -> String {
     dumps_sorted(v)
 }
 
-fn print_help() {
-    println!("usage: kubrick telemetry [-h] --action");
-    println!("                         {{status,enable,disable,preview,flush,feedback}}");
-    println!("                         [--scope {{usage,quality-feedback}}]");
-    println!("                         [--pattern-id PATTERN_ID]");
-    println!("                         [--vote {{useful,mixed,not_useful}}]");
-    println!();
-    println!("Inspect and control opt-in, privacy-minimal Kubrick telemetry.");
-    println!();
-    println!("options:");
-    println!("  -h, --help            show this help message and exit");
-    println!("  --action {{status,enable,disable,preview,flush,feedback}}");
-    println!("  --scope {{usage,quality-feedback}}");
-    println!("  --pattern-id PATTERN_ID");
-    println!("  --vote {{useful,mixed,not_useful}}");
-}
-
-fn usage_error(message: &str) -> ! {
-    eprintln!("usage: kubrick telemetry [-h] --action");
-    eprintln!("                         {{status,enable,disable,preview,flush,feedback}}");
-    eprintln!("                         [--scope {{usage,quality-feedback}}]");
-    eprintln!("                         [--pattern-id PATTERN_ID]");
-    eprintln!("                         [--vote {{useful,mixed,not_useful}}]");
-    eprintln!("kubrick telemetry: error: {message}");
-    std::process::exit(2);
+fn argparse_gate(args: &[String]) -> bool {
+    // Format help and argparse errors with the local interpreter's argparse.
+    // This does not execute scripts/telemetry.py.
+    let script = r#"
+import argparse, sys
+parser = argparse.ArgumentParser(
+    prog="kubrick telemetry",
+    description="Inspect and control opt-in, privacy-minimal Kubrick telemetry.",
+)
+parser.add_argument("--action", required=True, choices=("status", "enable", "disable", "preview", "flush", "feedback"))
+parser.add_argument("--scope", choices=("usage", "quality-feedback"))
+parser.add_argument("--pattern-id")
+parser.add_argument("--vote", choices=("useful", "mixed", "not_useful"))
+parser.parse_args(sys.argv[1:])
+"#;
+    let output = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(script)
+        .args(args.iter().skip(1))
+        .output();
+    let Ok(output) = output else { return false };
+    if output.status.success() {
+        if !output.stdout.is_empty() {
+            let _ = io::stdout().write_all(&output.stdout);
+            return false;
+        }
+        return true;
+    }
+    let _ = io::stdout().write_all(&output.stdout);
+    let _ = io::stderr().write_all(&output.stderr);
+    std::process::exit(output.status.code().unwrap_or(2));
 }
 
 fn python_minor() -> String {
@@ -409,16 +417,10 @@ fn uuid4() -> String {
 
 fn main() {
     let args = args();
-    if flag_present(&args, "-h") || flag_present(&args, "--help") {
-        print_help();
+    if !argparse_gate(&args) {
         return;
     }
-    let action = flag_value(&args, "--action");
-    let Some(action) = action else { usage_error("the following arguments are required: --action"); };
-    let choices = ["status", "enable", "disable", "preview", "flush", "feedback"];
-    if !choices.contains(&action.as_str()) {
-        usage_error(&format!("argument --action: invalid choice: '{action}' (choose from 'status', 'enable', 'disable', 'preview', 'flush', 'feedback')"));
-    }
+    let action = flag_value(&args, "--action").unwrap_or_default();
     let dir = state_dir();
     let endpoint = env::var("KUBRICK_TELEMETRY_ENDPOINT").ok();
     let token = env::var("KUBRICK_TELEMETRY_TOKEN").ok();

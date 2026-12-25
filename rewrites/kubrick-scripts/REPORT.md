@@ -414,11 +414,13 @@ stderr, and exit code matched.
 
 ### `scripts/check_repeatability.py` -> `rust/ports/check_repeatability.rs`
 
-Verified: `--help`, the live PASS report, and a written `--output` file.
-The original compiles the authority-transfer example twice through
-`scripts/kubrick.py`. The port runs that same command, then hashes the
-stable loaded artifacts in Rust. stdout, stderr, exit code, and the written
-report matched.
+Verified: `--help`, `-h`, `--bogus`, `--output` with no value, the live
+PASS report, and a written `--output` file. With jsonschema absent, no-args
+writes the compile jsonschema message to stderr and exits 1, matching
+Python. `--bogus` still exits 2 from argparse before compile. The original
+compiles the authority-transfer example twice through `scripts/kubrick.py`.
+The port runs that same command, then hashes the stable loaded artifacts
+in Rust. stdout, stderr, exit code, and the written report matched.
 
 The shared YAML loader now folds plain and quoted continuation lines and
 resolves `&anchor` / `*alias`. After that change, structured loads of the
@@ -427,14 +429,16 @@ Python.
 
 ### `scripts/telemetry.py` -> `rust/ports/telemetry.rs`
 
-Verified on isolated `XDG_STATE_HOME` copies: `--help`, missing `--action`,
-an invalid action, status, enable without a scope, enable usage, status
-after enable, preview, flush with no endpoint, flush with an HTTP endpoint,
-feedback without consent, enable quality feedback, feedback queued, preview
-of the queued event, disable, and a rejected pattern id. Consent rows in
-the SQLite state matched. Preview event ids differ because each run creates
-its own UUID; the other event fields matched. stdout, stderr, and exit code
-matched.
+Verified on isolated `XDG_STATE_HOME` copies, including a PATH with no
+`sqlite3` command: `--help`, `-h`, no-args, missing `--action` value, an
+invalid action, status, enable without a scope, enable usage, status after
+enable, preview, flush with no endpoint, enable quality feedback, feedback
+queued, disable, and a rejected pattern id. The port links `libsqlite3`
+and does not call the `sqlite3` command. Help and argparse errors are
+formatted by the local interpreter's argparse. Preview event ids differ
+because each run creates its own UUID; the other event fields matched.
+stdout, stderr, and exit code matched. The written database is a SQLite
+file with the same consent rows.
 
 ## Not rewritten (61)
 

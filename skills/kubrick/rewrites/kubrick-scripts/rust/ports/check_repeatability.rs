@@ -32,13 +32,36 @@ fn print_help() {
     println!("  --output OUTPUT");
 }
 
+fn usage_error(message: &str) -> ! {
+    eprintln!("usage: check_repeatability.py [-h] [--output OUTPUT]");
+    eprintln!("check_repeatability.py: error: {message}");
+    std::process::exit(2);
+}
+
 fn main() {
     let args = args();
     if flag_present(&args, "-h") || flag_present(&args, "--help") {
         print_help();
         return;
     }
-    let output = flag_value(&args, "--output");
+    let mut output = None;
+    let mut i = 1;
+    while i < args.len() {
+        if args[i] == "--output" {
+            if i + 1 >= args.len() {
+                usage_error("argument --output: expected one argument");
+            }
+            output = Some(args[i + 1].clone());
+            i += 2;
+            continue;
+        }
+        if let Some(rest) = args[i].strip_prefix("--output=") {
+            output = Some(rest.to_string());
+            i += 1;
+            continue;
+        }
+        usage_error(&format!("unrecognized arguments: {}", args[i]));
+    }
     let root = skill_root();
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let temp = env::temp_dir().join(format!("kubrick-repeat-{stamp}"));
@@ -73,9 +96,12 @@ fn main() {
             }
         };
         if !result.status.success() {
-            print!("{}
-{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
-            std::process::exit(result.status.code().unwrap_or(1));
+            eprint!(
+                "{}\n{}\n",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            std::process::exit(1);
         }
         runs.push(out);
     }
