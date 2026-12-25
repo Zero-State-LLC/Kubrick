@@ -843,10 +843,7 @@ fn yaml_needs_quote(s: &str) -> bool {
     if s.starts_with(' ') || s.ends_with(' ') {
         return true;
     }
-    if s.contains(": ") || s.contains(" #") || s.starts_with('-') || s.starts_with('?') {
-        return true;
-    }
-    if s.contains(':') {
+    if s.contains(": ") || s.ends_with(':') || s.contains(" #") || s.starts_with('-') || s.starts_with('?') {
         return true;
     }
     if s.contains('\n') || s.contains('\'') {

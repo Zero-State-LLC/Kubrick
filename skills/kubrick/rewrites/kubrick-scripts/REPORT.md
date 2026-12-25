@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 35
-- Not rewritten: 73
+- Rewritten in Rust: 37
+- Not rewritten: 71
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (35)
+## Rust (37)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -313,7 +313,23 @@ Library module. Harness called `write_artifact_tree` for a design build
 with markdown, a video shot, and an image QA result. Directory layout and
 written JSON and markdown bytes matched. No-args behavior matched.
 
-## Not rewritten (73)
+### `scripts/version_surfaces.py` -> `rust/ports/version_surfaces.rs`
+
+Library module. Harness called `build_report` on the live tree (`READY`)
+and a copied tree whose `VERSION` was changed (`NOT_READY`, 10 mismatches).
+Results matched. No-args behavior matched.
+
+### `scripts/propagate_graph_state.py` -> `rust/ports/propagate_graph_state.rs`
+
+Verified: copied two-frame graph and plan, written YAML, `--help`, missing
+required args, invalid source graph, prohibited reset, unknown frame and
+camera fields, unknown grammar terms, and lens warnings. A missing graph
+or plan exits 1 with a traceback formatted by the port. That path does not
+execute `scripts/propagate_graph_state.py`. With jsonschema absent, a
+camera frame exits 4 with the dependency message. stdout, stderr, exit
+code, and written files matched.
+
+## Not rewritten (71)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -355,7 +371,6 @@ continues on this branch.
 - `scripts/production_engine.py`: verified port not completed
 - `scripts/production_surface.py`: verified port not completed
 - `scripts/prompt_lint.py`: verified port not completed
-- `scripts/propagate_graph_state.py`: verified port not completed
 - `scripts/propose_pattern_evolution.py`: verified port not completed
 - `scripts/provider_capabilities.py`: verified port not completed
 - `scripts/provider_limits.py`: verified port not completed
@@ -383,7 +398,6 @@ continues on this branch.
 - `scripts/telemetry.py`: verified port not completed
 - `scripts/validate_artifact.py`: original exits because jsonschema is not installed here; a port still has to reproduce that dependency failure and, when jsonschema is present, Draft validation. Neither path was verified
 - `scripts/validate_hermes_skill.py`: original uses CPython `ast.parse` on every `scripts/*.py` file; a port must reproduce those SyntaxError strings. That was not verified
-- `scripts/version_surfaces.py`: verified port not completed
 - `scripts/video_cues.py`: verified port not completed
 - `scripts/video_cut_qa.py`: verified port not completed
 - `scripts/video_packet_bridge.py`: verified port not completed
