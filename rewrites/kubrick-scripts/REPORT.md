@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 22
-- Not rewritten: 86
+- Rewritten in Rust: 23
+- Not rewritten: 85
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (22)
+## Rust (23)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -213,7 +213,14 @@ Verified: live tree PASS and `--json` PASS. stdout, stderr, and exit code
 matched. The port regenerates the hub with `scripts/sync_hub_skill.sh`,
 which is the original checker's own generator step.
 
-## Not rewritten (86)
+### `scripts/compile_brief.py` -> `rust/ports/compile_brief.rs`
+
+Library module. Harness called `complete_surface`, `fallback_forms`,
+`default_relations`, `graph_spec`, and `build_structured_packet` on a
+copied brief. Results matched, including the graph id hash. No-args
+behavior matched.
+
+## Not rewritten (85)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -234,7 +241,6 @@ continues on this branch.
 - `scripts/check_lint_ratchet.py`: verified port not completed
 - `scripts/check_repeatability.py`: verified port not completed
 - `scripts/closed_loop_visual_qa.py`: verified port not completed
-- `scripts/compile_brief.py`: verified port not completed
 - `scripts/continuity_locks.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed
 - `scripts/drift_registry.py`: verified port not completed
