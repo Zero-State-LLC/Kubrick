@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 59
-- Not rewritten: 49
+- Rewritten in Rust: 60
+- Not rewritten: 48
 
 ## Blood (9)
 
@@ -558,7 +558,16 @@ missing plan, an invalid scene threshold, custom threshold and tolerance,
 and a written YAML file. The proposed ffmpeg commands were not executed.
 Stdout, stderr, exit code, and the written file matched.
 
-## Not rewritten (49)
+### `scripts/run_hermes_evals.py` -> `rust/ports/run_hermes_evals.rs`
+
+The original dispatches to other scripts. The port runs those same
+`python3 scripts/...` commands. Compared no-args, `--help`, and `--bogus`.
+Each run passed 22 cases and wrote `out/kubrick/eval-report.json`. After
+replacing receipt filenames and compile timestamps, which change on every
+run, stdout, stderr, exit code, and the written report matched. With
+PyYAML absent, both print `pyyaml required` and exit 1.
+
+## Not rewritten (48)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -591,7 +600,6 @@ continues on this branch.
 - `scripts/propose_pattern_evolution.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
-- `scripts/run_hermes_evals.py`: verified port not completed
 - `scripts/script_surface.py`: verified port not completed
 - `scripts/shot_plan.py`: verified port not completed
 - `scripts/spend_plan.py`: verified port not completed
