@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 48
-- Not rewritten: 60
+- Rewritten in Rust: 49
+- Not rewritten: 59
 
 ## Blood (9)
 
@@ -449,7 +449,16 @@ size change, matching and split pack hashes, an empty movie list, and an
 incomplete pack. Results matched. No-args and `--help` match the Python
 script: both print nothing and exit 0.
 
-## Not rewritten (60)
+### `scripts/audio_screen_locks.py` -> `rust/ports/audio_screen_locks.rs`
+
+Library module. Harness called `guide_sound`, `asymmetry_lines`, and `lint`.
+Compared an external audio guide, a constructed plan with a long line, a
+screen-side flip, `speaks: false`, a `never_clone_of` match, mirrored
+references, and the copied myslef-minder plan. Results matched. No-args,
+`--help`, and `--bogus` match the Python script: both print nothing and
+exit 0.
+
+## Not rewritten (59)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -457,7 +466,6 @@ continues on this branch.
 - `scripts/adapt_grok_imagine.py`: original calls `adapt_provider.py` through Python; a finished port must reproduce adapter behavior, and that adapter is not ported yet
 - `scripts/adapt_keyframe.py`: verified port not completed
 - `scripts/adapt_provider.py`: verified port not completed
-- `scripts/audio_screen_locks.py`: verified port not completed
 - `scripts/board_image_gate.py`: verified port not completed
 - `scripts/board_pixels.py`: verified port not completed
 - `scripts/board_qc.py`: verified port not completed
