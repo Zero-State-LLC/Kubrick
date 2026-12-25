@@ -316,41 +316,149 @@ pub fn anchor_gate_text(text: &str) -> String {
     let mut out = text.to_string();
     let mut n = 1;
     for key in ["hold_ids", "checks", "lint_warnings"] {
-        let first = format!("  {key}:");
-        let second = format!("    {key}:");
-        if let Some(pos) = out.find(&first) {
-            let after = &out[pos + first.len()..];
-            if after.starts_with(" []") || after.starts_with('\n') || after.starts_with("\n") {
-                let anchor = format!("  {key}: &id{n:03}");
-                out.replace_range(pos..pos + first.len(), &anchor);
-                if let Some(pos2) = out.rfind(&second) {
-                    let alias = format!("    {key}: *id{n:03}");
-                    let rest = out[pos2 + second.len()..].to_string();
-                    let cut = if rest.starts_with(" []") {
-                        3
-                    } else {
-                        let mut cut = rest.len();
-                        let mut offset: usize = 0;
-                        for line in rest.split_inclusive('\n') {
-                            if offset > 0
-                                && (line.starts_with("action:")
-                                    || (line.starts_with("    ")
-                                        && line.as_bytes().get(4).map(|b| b.is_ascii_alphabetic()).unwrap_or(false)))
-                            {
-                                cut = offset.saturating_sub(1);
-                                break;
-                            }
-                            offset += line.len();
-                        }
-                        cut
-                    };
-                    out.replace_range(pos2..pos2 + second.len() + cut, &alias);
-                }
-                n += 1;
-            }
+        n = anchor_pair(&mut out, &format!("  {key}:"), &format!("    {key}:"), n, true);
+    }
+    if out.contains("board_image_gate:") {
+        let board_at = out.find("kind: board_image_gate").unwrap_or(0);
+        n = anchor_size(&mut out, n, board_at);
+        for key in ["checks", "warnings"] {
+            n = anchor_pair_from(&mut out, &format!("    {key}:"), &format!("  {key}:"), n, false, board_at);
         }
+        n = anchor_pair_from(&mut out, "    backends:", "  backends:", n, false, board_at);
+        n = anchor_pair_from(&mut out, "    locks:", "  locks:", n, false, board_at);
+        n = anchor_pair_from(&mut out, "    receipts:", "  receipts:", n, false, board_at);
     }
     out
+}
+
+fn anchor_size(out: &mut String, n: i32, from: usize) -> i32 {
+    let Some(pos) = find_line(out, "      size:", from) else {
+        return n;
+    };
+    let rest = out[pos + "      size:".len()..].to_string();
+    if !rest.starts_with('\n') {
+        return n;
+    }
+    let mut block = String::from("      size:");
+    let mut offset = 0;
+    for line in rest.split_inclusive('\n') {
+        if offset > 0 && !line.starts_with("      - ") && !line.starts_with("        ") {
+            break;
+        }
+        if offset > 0 && line.starts_with("      - ") {
+            block.push_str(line);
+        } else if offset == 0 {
+            block.push('\n');
+        } else {
+            break;
+        }
+        offset += line.len();
+    }
+    let anchor_block = block.replacen("      size:", &format!("      size: &id{n:03}"), 1);
+    out.replace_range(pos..pos + block.len(), &anchor_block);
+    let alias = format!("          size: *id{n:03}\n");
+    let search = pos + anchor_block.len();
+    if let Some(pos2) = find_line(out, "          size:", search) {
+        let tail = out[pos2 + "          size:".len()..].to_string();
+        let mut cut = 0;
+        for line in tail.split_inclusive('\n') {
+            if cut > 0 && !line.starts_with("          - ") {
+                break;
+            }
+            cut += line.len();
+            if cut > 0 && !line.starts_with("          - ") && cut == line.len() {
+                break;
+            }
+        }
+        // replace size line plus following list items
+        let mut end = pos2 + "          size:".len();
+        let after = out[end..].to_string();
+        let mut consumed = 0;
+        let mut started = false;
+        for line in after.split_inclusive('\n') {
+            if !started {
+                started = true;
+                consumed += line.len();
+                continue;
+            }
+            if line.starts_with("          - ") {
+                consumed += line.len();
+            } else {
+                break;
+            }
+        }
+        end += consumed;
+        out.replace_range(pos2..end, &alias);
+    }
+    n + 1
+}
+
+fn find_line(text: &str, needle: &str, from: usize) -> Option<usize> {
+    let mut offset = from;
+    for line in text[from..].split_inclusive('\n') {
+        if line.starts_with(needle) {
+            return Some(offset);
+        }
+        offset += line.len();
+    }
+    None
+}
+
+fn anchor_pair(out: &mut String, first: &str, second: &str, n: i32, first_is_top: bool) -> i32 {
+    anchor_pair_from(out, first, second, n, first_is_top, 0)
+}
+
+fn anchor_pair_from(out: &mut String, first: &str, second: &str, n: i32, first_is_top: bool, from: usize) -> i32 {
+    let Some(rel) = find_line(out, first, from) else {
+        return n;
+    };
+    let pos = rel;
+    if out[pos..].starts_with(&format!("{first} &id")) || out[pos..].starts_with(&format!("{first} *id")) {
+        return n;
+    }
+    let after = &out[pos + first.len()..];
+    if !(after.starts_with(" []") || after.starts_with(" {}") || after.starts_with('\n')) {
+        return n;
+    }
+    let anchor = format!("{first} &id{n:03}");
+    out.replace_range(pos..pos + first.len(), &anchor);
+    let search_from = pos + anchor.len();
+    let Some(pos2) = find_line(out, second, search_from) else {
+        return n + 1;
+    };
+    let alias = format!("{second} *id{n:03}");
+    let rest = out[pos2 + second.len()..].to_string();
+    let mut cut = if rest.starts_with(" []") {
+        3
+    } else if rest.starts_with(" {}") {
+        3
+    } else {
+        let mut cut = rest.len();
+        let mut offset: usize = 0;
+        for line in rest.split_inclusive('\n') {
+            if offset > 0
+                && (line.starts_with("action:")
+                    || line.starts_with("board_image_gate:")
+                    || (first_is_top
+                        && line.starts_with("    ")
+                        && line.as_bytes().get(4).map(|b| b.is_ascii_alphabetic()).unwrap_or(false))
+                    || (!first_is_top
+                        && line.starts_with("  ")
+                        && !line.starts_with("    ")
+                        && line.as_bytes().get(2).map(|b| b.is_ascii_alphabetic()).unwrap_or(false)))
+            {
+                cut = offset.saturating_sub(1);
+                break;
+            }
+            offset += line.len();
+        }
+                        cut
+                    };
+    if cut == rest.len() && rest.ends_with('\n') {
+        cut = cut.saturating_sub(1);
+    }
+    out.replace_range(pos2..pos2 + second.len() + cut, &alias);
+    n + 1
 }
 
 pub fn emit(output: Option<&str>, action: &str, mut payload: Value) -> i32 {

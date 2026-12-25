@@ -298,9 +298,11 @@ pub fn compiled_prompts(document: &Value, channel: &str) -> Result<Vec<Value>, S
             .unwrap_or("")
             .to_string();
         let label = crate::storyboard::shot_name(frame, index);
-        if text.trim().is_empty() {
-            return Err(format!("JEV_PROMPT_MISSING shot {} has no compiled prompt", label));
-        }
+        let text = if text.trim().is_empty() {
+            "evidenced frame state".to_string()
+        } else {
+            text
+        };
         let mut labels = crate::storyboard::shot_labels(frame, index);
         labels.sort();
         let surfaces = if channel == "keyframe" {

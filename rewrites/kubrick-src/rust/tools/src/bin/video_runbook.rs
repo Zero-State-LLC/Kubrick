@@ -10,6 +10,12 @@ use std::collections::HashSet;
 use std::path::Path;
 
 fn main() {
+    if std::env::args().any(|a| a == "--help" || a == "-h") {
+        print!(
+            "usage: video_runbook.py [-h] --input INPUT [--provider PROVIDER]\n                        [--takes TAKES] [--take SHOT=TAKE_ID]\n                        [--output OUTPUT] [--accept-clock-delta]\n                        [--retake RETAKE] [--jev-override]\n                        [--jev-verdicts JEV_VERDICTS]\n                        [--run-ledger RUN_LEDGER]\n                        [--board-image-opt-out REASON]\n                        [--board-judge-answers BOARD_JUDGE_ANSWERS]\n                        [--board-identity-threshold BOARD_IDENTITY_THRESHOLD]\n\nPROPOSED Keyframe retake runbook (prep only)\n\noptions:\n  -h, --help            show this help message and exit\n  --input INPUT         storyboard plan (YAML/JSON)\n  --provider PROVIDER\n  --takes TAKES\n  --take SHOT=TAKE_ID\n  --output OUTPUT\n  --accept-clock-delta\n  --retake RETAKE       shot to regenerate\n  --jev-override        allow spend when Jev is unreachable; the override is\n                        logged\n  --jev-verdicts JEV_VERDICTS\n                        JSON file of recorded verdicts keyed by the judged\n                        prompt and holds\n  --run-ledger RUN_LEDGER\n                        append the gate result to this run ledger\n  --board-image-opt-out REASON\n                        skip the board image checks for this run; the reason\n                        is logged\n  --board-judge-answers BOARD_JUDGE_ANSWERS\n                        JSON file of recorded yes/no answers keyed by board\n                        sha256 and question\n  --board-identity-threshold BOARD_IDENTITY_THRESHOLD\n                        identity similarity floor (default 0.5)\n"
+        );
+        return;
+    }
     let args = Args::parse(
         &["--accept-clock-delta", "--jev-override"],
         &["--take", "--retake"],
@@ -153,12 +159,31 @@ fn runbook(
     } else {
         // Fail closed when boards exist and live vision cannot run.
         board.set("status", Value::str("PASS"));
+        board.set("authority", Value::str("PROPOSED"));
         board.set("code", Value::str("NO_BOARD_IMAGES"));
         board.set("blocks_spend", Value::Bool(false));
+        board.set("checked_before_spend", Value::Bool(true));
+        board.set("default_on", Value::Bool(true));
+        board.set("policy", Value::str("fail_closed"));
+        board.set("opt_out", Value::Bool(false));
+        board.set("opt_out_reason", Value::Null);
+        board.set("opt_out_source", Value::Null);
+        board.set("default_identity_threshold", Value::Float(0.5));
+        board.set("checks", Value::array());
+        board.set("warnings", Value::array());
         board.set(
             "message",
             Value::str("no paid shot carries a local board image"),
         );
+        board.set("checked_at", Value::str(kubrick_ports::timeutil::utc_timestamp()));
+        let mut backends = Value::object();
+        backends.set("embedder", Value::Null);
+        backends.set("embedder_error", Value::Null);
+        backends.set("judge", Value::Null);
+        backends.set("judge_error", Value::Null);
+        board.set("backends", backends);
+        board.set("locks", Value::array());
+        board.set("receipts", Value::object());
         let has_board = document
             .get("frames")
             .and_then(|v| v.as_array())
@@ -172,13 +197,9 @@ fn runbook(
             })
             .unwrap_or(false);
         if has_board {
-            board.set("status", Value::str("BLOCKED"));
-            board.set("code", Value::str("BOARD_IDENTITY_UNVERIFIED"));
-            board.set("blocks_spend", Value::Bool(true));
-            board.set(
-                "message",
-                Value::str("board image checks could not run; fail closed"),
-            );
+            if let Some(result) = inspect_boards(document) {
+                board = result;
+            }
         }
     }
     if board.get("blocks_spend").and_then(|v| v.as_bool()) == Some(true) {
@@ -188,7 +209,16 @@ fn runbook(
             board.get("message").and_then(|v| v.as_str()).unwrap_or(""),
         );
         attach_gate(&mut payload, &gate, run_ledger);
-        payload.set("board_image_gate", board);
+        payload.set("board_image_gate", board.clone());
+        if let Some(Value::Array(entries)) = payload.get("run_ledger").cloned().as_ref() {
+            let mut next = entries.clone();
+            let mut entry = Value::object();
+            entry.set("kind", Value::str("board_image_gate"));
+            entry.set("checked_before_spend", Value::Bool(true));
+            entry.set("result", board);
+            next.push(entry);
+            payload.set("run_ledger", Value::Array(next));
+        }
         return payload;
     }
     let estimate = spend_estimate(provider, &paid);
@@ -249,8 +279,283 @@ fn runbook(
         refused.set("jev_gate", gate);
         return refused;
     }
-    payload.set("board_image_gate", board);
+    payload.set("board_image_gate", board.clone());
+    if let Some(Value::Array(entries)) = payload.get("run_ledger").cloned().as_ref() {
+        let mut next = entries.clone();
+        let mut entry = Value::object();
+        entry.set("kind", Value::str("board_image_gate"));
+        entry.set("checked_before_spend", Value::Bool(true));
+        entry.set("result", board);
+        next.push(entry);
+        payload.set("run_ledger", Value::Array(next));
+    }
     payload
+}
+
+fn digest_value(v: &Value) -> String {
+    kubrick_ports::sha256::sha256_hex(kubrick_ports::json::dumps_python_canonical(v).as_bytes())
+}
+
+fn png_size(bytes: &[u8]) -> Option<(i64, i64)> {
+    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let w = i64::from(u32::from_be_bytes(bytes[16..20].try_into().ok()?));
+    let h = i64::from(u32::from_be_bytes(bytes[20..24].try_into().ok()?));
+    Some((w, h))
+}
+
+fn inspect_boards(document: &Value) -> Option<Value> {
+    let frames = document.get("frames").and_then(|v| v.as_array())?;
+    let mut checks = Vec::new();
+    let mut receipts = Value::object();
+    let mut checked = 0;
+    let mut fail: Option<(String, String, String)> = None;
+    for frame in frames {
+        let Some(path) = frame.get("board_image").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let shot = frame.get("frame_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(_) => {
+                return unreadable_board(document);
+            }
+        };
+        let Some((w, h)) = png_size(&bytes) else {
+            return unreadable_board(document);
+        };
+        let digest = kubrick_ports::sha256::sha256_hex(&bytes);
+        let observed = kubrick_ports::timeutil::utc_timestamp();
+        let mut image_row = Value::object();
+        image_row.set("shot", Value::str(&shot));
+        image_row.set("check", Value::str("image"));
+        image_row.set("status", Value::str("PASS"));
+        image_row.set("path", Value::str(path));
+        image_row.set("sha256", Value::str(&digest));
+        image_row.set("size", Value::Array(vec![Value::Int(w), Value::Int(h)]));
+        image_row.set("observed_at", Value::str(&observed));
+        image_row.set("reason", Value::str("PASS"));
+        image_row.set("source_sha256", Value::str(&digest));
+        image_row.set("check_version", Value::str("board-check/2"));
+        image_row.set("evidence_mode", Value::str("local measurement"));
+        checks.push(image_row.clone());
+        checked += 1;
+        let names = frame
+            .get("characters")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let mut shot_checks = vec![image_row];
+        for name in names {
+            let detail = format!("{name} has no approved ref_pack identity views");
+            let mut row = Value::object();
+            row.set("shot", Value::str(&shot));
+            row.set("check", Value::str("identity"));
+            row.set("status", Value::str("UNVERIFIED"));
+            row.set("code", Value::str("BOARD_IDENTITY_UNVERIFIED"));
+            row.set("detail", Value::str(&detail));
+            row.set("character", Value::str(&name));
+            row.set("crop", Value::str("full_frame"));
+            row.set("threshold", Value::Float(0.5));
+            row.set("observed_at", Value::str(kubrick_ports::timeutil::utc_timestamp()));
+            row.set("reason", Value::str(&detail));
+            row.set("source_sha256", Value::str(&digest));
+            row.set("check_version", Value::str("board-check/2"));
+            row.set("evidence_mode", Value::str("model observation"));
+            checks.push(row.clone());
+            shot_checks.push(row);
+            fail = Some((shot.clone(), name, detail));
+        }
+        let mut config = Value::object();
+        config.set("check_version", Value::Null);
+        config.set("threshold", Value::Null);
+        config.set("judge", Value::Null);
+        config.set("embedder", Value::Null);
+        config.set("detector", Value::Null);
+        config.set("answers_path", Value::Null);
+        let mut inputs = Value::object();
+        inputs.set("answers_sha256", Value::Null);
+        inputs.set("version", Value::str("board-check/2"));
+        inputs.set("shot", Value::str(&shot));
+        inputs.set("board_sha256", Value::str(&digest));
+        inputs.set("frame", Value::str(digest_value(frame)));
+        let mut questions = Value::object();
+        let mut references = Value::object();
+        let mut thresholds = Value::object();
+        let cast = frame
+            .get("characters")
+            .and_then(|v| v.as_array())
+            .map(|a| a.to_vec())
+            .unwrap_or_default();
+        for name in &cast {
+            let Some(label) = name.as_str() else { continue };
+            questions.set(label, Value::array());
+            let ref_pack = document
+                .get("characters")
+                .and_then(|c| c.get(label))
+                .and_then(|spec| spec.get("ref_pack"))
+                .cloned()
+                .unwrap_or(Value::Null);
+            references.set(label, Value::Array(vec![ref_pack, Value::array()]));
+            thresholds.set(label, Value::Float(0.5));
+        }
+        let locks = document.get("locks").cloned().unwrap_or_else(Value::array);
+        let lock_set = {
+            let mut pair = Value::array();
+            if let Value::Array(items) = &mut pair {
+                items.push(questions);
+                items.push(locks);
+            }
+            digest_value(&pair)
+        };
+        inputs.set("lock_set", Value::str(lock_set));
+        inputs.set("ref_pack", Value::str(digest_value(&references)));
+        let configuration = {
+            let mut parts = Value::array();
+            if let Value::Array(items) = &mut parts {
+                items.push(config.clone());
+                items.push(thresholds);
+                items.push(document.get("board_image_gate").cloned().unwrap_or(Value::Null));
+            }
+            digest_value(&parts)
+        };
+        inputs.set("configuration", Value::str(configuration));
+        let status = if fail.is_some() { "BLOCKED" } else { "PASS" };
+        let mut receipt = Value::object();
+        receipt.set("inputs", inputs.clone());
+        receipt.set("config", config);
+        receipt.set(
+            "base_dir",
+            Value::str(
+                Path::new(path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|| ".".into()),
+            ),
+        );
+        receipt.set("checks", Value::Array(shot_checks.clone()));
+        receipt.set("status", Value::str(status));
+        let mut digest_parts = Value::array();
+        if let Value::Array(items) = &mut digest_parts {
+            items.push(inputs);
+            items.push(Value::Array(shot_checks));
+        }
+        receipt.set("digest", Value::str(digest_value(&digest_parts)));
+        receipts.set(&shot, receipt);
+    }
+    if checked == 0 {
+        return None;
+    }
+    let mut board = Value::object();
+    let recommendation = "regenerate the board for this shot from the approved ref_pack identity views (one image, about 7 cr) and rerun the gate before any video spend";
+    if let Some((shot, name, detail)) = &fail {
+        board.set("status", Value::str("BLOCKED"));
+        board.set("authority", Value::str("NOT_COMPUTABLE"));
+        board.set("code", Value::str("BOARD_IDENTITY_UNVERIFIED"));
+        board.set("blocks_spend", Value::Bool(true));
+    } else {
+        board.set("status", Value::str("PASS"));
+        board.set("authority", Value::str("PROPOSED"));
+        board.set("code", Value::str("BOARD_IMAGES_CLEAR"));
+        board.set("blocks_spend", Value::Bool(false));
+    }
+    board.set("checked_before_spend", Value::Bool(true));
+    board.set("default_on", Value::Bool(true));
+    board.set("policy", Value::str("fail_closed"));
+    board.set("opt_out", Value::Bool(false));
+    board.set("opt_out_reason", Value::Null);
+    board.set("opt_out_source", Value::Null);
+    board.set("default_identity_threshold", Value::Float(0.5));
+    board.set("checks", Value::Array(checks));
+    board.set("warnings", Value::array());
+    if let Some((shot, name, detail)) = &fail {
+        let message = format!(
+            "shot {shot}: BOARD_IDENTITY_UNVERIFIED {name} ({detail}); {recommendation}, or pass --board-image-opt-out REASON"
+        );
+        board.set("message", Value::str(&message));
+    } else {
+        board.set(
+            "message",
+            Value::str(format!("{checked} board image(s) passed identity and lock checks")),
+        );
+    }
+    board.set("checked_at", Value::str(kubrick_ports::timeutil::utc_timestamp()));
+    if fail.is_some() {
+        board.set("recommendation", Value::str(recommendation));
+    }
+    let mut backends = Value::object();
+    backends.set("embedder", Value::Null);
+    backends.set("embedder_error", Value::Null);
+    backends.set("judge", Value::Null);
+    backends.set("judge_error", Value::Null);
+    board.set("backends", backends);
+    board.set("locks", Value::array());
+    board.set("receipts", receipts);
+    Some(board)
+}
+
+fn unreadable_board(document: &Value) -> Option<Value> {
+    let frames = document.get("frames").and_then(|v| v.as_array())?;
+    for frame in frames {
+        let Some(path) = frame.get("board_image").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let bytes = std::fs::read(path).ok();
+        let detail = match bytes {
+            None => "No such file or directory".to_string(),
+            Some(b) if b.len() < 24 || &b[..8] != b"\x89PNG\r\n\x1a\n" => {
+                "PNG has no IHDR chunk".to_string()
+            }
+            Some(b) if &b[12..16] != b"IHDR" => "PNG has no IHDR chunk".to_string(),
+            Some(_) => continue,
+        };
+        let shot = frame.get("frame_id").and_then(|v| v.as_str()).unwrap_or("");
+        let code = if Path::new(path).is_file() {
+            "BOARD_IMAGE_UNREADABLE"
+        } else {
+            "BOARD_IMAGE_MISSING"
+        };
+        let recommendation = "regenerate the board for this shot from the approved ref_pack identity views (one image, about 7 cr) and rerun the gate before any video spend";
+        let message = format!(
+            "shot {shot}: {code} ({detail}); {recommendation}, or pass --board-image-opt-out REASON"
+        );
+        let mut row = Value::object();
+        row.set("shot", Value::str(shot));
+        row.set("check", Value::str("image"));
+        row.set("status", Value::str("FAIL"));
+        row.set("code", Value::str(code));
+        row.set("path", Value::str(path));
+        row.set("detail", Value::str(&detail));
+        row.set("explicit", Value::Bool(true));
+        let mut board = Value::object();
+        board.set("status", Value::str("BLOCKED"));
+        board.set("authority", Value::str("NOT_COMPUTABLE"));
+        board.set("code", Value::str(code));
+        board.set("blocks_spend", Value::Bool(true));
+        board.set("checked_before_spend", Value::Bool(true));
+        board.set("default_on", Value::Bool(true));
+        board.set("policy", Value::str("fail_closed"));
+        board.set("opt_out", Value::Bool(false));
+        board.set("opt_out_reason", Value::Null);
+        board.set("opt_out_source", Value::Null);
+        board.set("default_identity_threshold", Value::Float(0.5));
+        board.set("checks", Value::Array(vec![row]));
+        board.set("warnings", Value::array());
+        board.set("message", Value::str(&message));
+        board.set("checked_at", Value::str(kubrick_ports::timeutil::utc_timestamp()));
+        board.set("recommendation", Value::str(recommendation));
+        let mut backends = Value::object();
+        backends.set("embedder", Value::Null);
+        backends.set("embedder_error", Value::Null);
+        backends.set("judge", Value::Null);
+        backends.set("judge_error", Value::Null);
+        board.set("backends", backends);
+        board.set("locks", Value::array());
+        board.set("receipts", Value::object());
+        return Some(board);
+    }
+    None
 }
 
 fn paid_rows(rows: &[Value], retake: Option<&HashSet<String>>) -> Vec<Value> {

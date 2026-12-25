@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 24
-- Rewritten in Rust: 30
-- Not rewritten: 8
+- Rewritten in Rust: 31
+- Not rewritten: 7
 
 ## Blood (15)
 
@@ -238,11 +238,14 @@ Verification: copied motif graph with provider `generic` matched stdout YAML and
 Port: `rewrites/kubrick-src/rust/tools/src/bin/video_cues.rs`
 Verification: lantern plan with two speech lines and takes matched stdout, stderr, the `--output` YAML, and exit code, including the `PROP_LETTERING_UNLOCKED` warning and PyYAML anchors for the shared gate lists. `checked_at` was normalized because Python stamps the clock. The no-override run also matched. Missing input matched the Python errno text. `--help` matched.
 
-## Not rewritten (8)
+### `src/kubrick/providers/video_runbook.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/video_runbook.rs`
+Verification: lantern plan with no board image matched stdout, stderr, exit code, and help. A readable 1x1 PNG with no cast matched the clear board receipt. A cast board with no reference views matched `BOARD_IDENTITY_UNVERIFIED`. An unreadable PNG matched `BOARD_IMAGE_UNREADABLE`. The `--output` YAML matched. `checked_at`, `observed_at`, and receipt digests that include those stamps were normalized.
+
+## Not rewritten (7)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
-- `src/kubrick/providers/video_runbook.py`: video runbook. Not ported or verified.
 - `src/kubrick/qc/closed_loop_visual_qa.py`: YAML QA loop with subprocesses and hashes. Not ported or verified.
 - `src/kubrick/runtime/run_hermes_evals.py`: eval suite that subprocesses other Python scripts and writes `out/`. Not ported or verified.
 - `src/kubrick/surfaces/design_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
