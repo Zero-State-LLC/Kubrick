@@ -643,7 +643,7 @@ continues on this branch.
 - `scripts/adapt_provider.py`: verified port not completed
 - `scripts/board_image_gate.py`: verified port not completed
 - `scripts/board_pixels.py`: verified port not completed
-- `scripts/board_qc.py`: verified port not completed
+- `scripts/board_qc.py`: verified port not completed. The CLI matched all 19 copied board-gate cases, `--help`, a missing input, a missing case, and a written `--out` file. `prep_effects` still asks Python `board_receipt.matches` when a start-frame receipt is present, so the port is not counted.
 - `scripts/board_vision.py`: verified port not completed
 - `scripts/build_model_adapter_packet.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed
