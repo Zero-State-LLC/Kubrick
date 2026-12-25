@@ -1,0 +1,146 @@
+mod kutil;
+mod kjson;
+mod ksha256;
+mod kyaml;
+
+fn round4(n: f64) -> f64 {
+    // Match Python round half-even poorly for .xxxx5; Kubrick scores are usually already short.
+    let scaled = n * 10000.0;
+    let ip = scaled as i64;
+    let frac = scaled - (ip as f64);
+    let mut r = ip;
+    if frac > 0.5 { r = ip + 1; }
+    else if frac < (0.0 - 0.5) { r = ip - 1; }
+    else if frac == 0.5 || frac == (0.0 - 0.5) {
+        if ip % 2 != 0 {
+            if frac > 0.0 { r = ip + 1; } else { r = ip - 1; }
+        }
+    }
+    (r as f64) / 10000.0
+}
+
+fn main() -> i32 {
+    let compile_path = kutil.arg_option("--compile-receipt");
+    let retrieval_path = kutil.arg_option("--retrieval-receipt");
+    let project_id = kutil.arg_option("--project-id");
+    let mut outcome = kutil.arg_option("--outcome");
+    if outcome.len() == 0 { outcome = kutil.string_from_str("UNREVIEWED"); }
+    let output = kutil.arg_option("--output");
+    let notes = kutil.arg_option_all("--note");
+    let fidelity_paths = kutil.arg_option_all("--fidelity-report");
+    let feas_s = kutil.arg_option("--production-feasibility");
+    let payoff = kutil.arg_option("--payoff-realized");
+    let cultural = kutil.arg_option("--cultural-boundary-respected");
+
+    let compile_receipt = kyaml.load_mapping_file(compile_path.as_str());
+    let mut retrieval = kjson.json_object();
+    if retrieval_path.len() > 0 {
+        retrieval = kyaml.load_mapping_file(retrieval_path.as_str());
+    }
+    let mut rr = kjson.object_get(&retrieval, "retrieval_receipt");
+    if kjson.is_null(&rr) { rr = kjson.clone_json(&retrieval); }
+
+    let mut scores: Vec<f64> = Vec.new();
+    let mut fi: usize = 0;
+    while fi < fidelity_paths.len() {
+        let report = kyaml.load_mapping_file(fidelity_paths[fi].as_str());
+        let dims = kjson.object_get(&report, "dimensions");
+        let keys = kjson.object_keys(&dims);
+        let mut sum: f64 = 0.0;
+        let mut n: i64 = 0;
+        let mut ki: usize = 0;
+        while ki < keys.len() {
+            let d = kjson.object_get(&dims, keys[ki].as_str());
+            if kjson.is_object(&d) {
+                let sc = kjson.object_get(&d, "score");
+                if kjson.is_number(&sc) {
+                    sum = sum + kjson.as_f64(&sc);
+                    n += 1;
+                }
+            }
+            ki += 1;
+        }
+        if n > 0 { scores.push(sum / (n as f64)); }
+        fi += 1;
+    }
+
+    let mut selected = kjson.object_get(&compile_receipt, "selected_primary");
+    if kjson.is_null(&selected) || (kjson.is_str(&selected) && kjson.as_str(&selected).len() == 0) {
+        selected = kjson.object_get(&rr, "selected_primary_grammar");
+    }
+    let mut status = kjson.object_get(&compile_receipt, "status");
+    if kjson.is_null(&status) { status = kjson.json_str("NOT_COMPUTABLE"); }
+
+    let mut payload = kjson.json_object();
+    payload = kjson.object_set(payload, "schema_version", kjson.json_str("1.0.0"));
+    payload = kjson.object_set(payload, "project_id", kjson.json_str(project_id.as_str()));
+    payload = kjson.object_set(payload, "source_compile_receipt", kjson.json_str(compile_path.as_str()));
+    payload = kjson.object_set(payload, "compile_status", status);
+    let mut patterns = kjson.json_object();
+    patterns = kjson.object_set(patterns, "primary", selected);
+    if kjson.object_has(&rr, "selected_supporting_grammars") {
+        patterns = kjson.object_set(patterns, "supporting", kjson.object_get(&rr, "selected_supporting_grammars"));
+    } else {
+        patterns = kjson.object_set(patterns, "supporting", kjson.json_array());
+    }
+    payload = kjson.object_set(payload, "selected_patterns", patterns);
+
+    let mut signals = kjson.json_object();
+    let mut conf: f64 = 0.0;
+    if kjson.object_has(&rr, "confidence") { conf = kjson.as_f64(&kjson.object_get(&rr, "confidence")); }
+    signals = kjson.object_set(signals, "retrieval_confidence", kjson.json_float(conf));
+    let compiled = str_eq(kjson.as_str(&status).as_str(), "COMPILED");
+    signals = kjson.object_set(signals, "graph_valid", kjson.json_bool(compiled));
+    signals = kjson.object_set(signals, "anti_slop_pass", kjson.json_bool(compiled));
+    if feas_s.len() > 0 {
+        signals = kjson.object_set(signals, "production_feasibility", kjson.json_float(kutil.parse_f64(feas_s.as_str())));
+    } else {
+        signals = kjson.object_set(signals, "production_feasibility", kjson.json_null());
+    }
+    if scores.len() > 0 {
+        let mut sum: f64 = 0.0;
+        let mut i: usize = 0;
+        while i < scores.len() { sum = sum + scores[i]; i += 1; }
+        signals = kjson.object_set(signals, "visual_fidelity", kjson.json_float(round4(sum / (scores.len() as f64))));
+    } else {
+        signals = kjson.object_set(signals, "visual_fidelity", kjson.json_null());
+    }
+    signals = kjson.object_set(signals, "correction_iterations", kjson.json_int(fidelity_paths.len() as i64));
+    if payoff.len() == 0 {
+        signals = kjson.object_set(signals, "payoff_realized", kjson.json_null());
+    } else {
+        signals = kjson.object_set(signals, "payoff_realized", kjson.json_bool(str_eq(payoff.as_str(), "true")));
+    }
+    if cultural.len() == 0 {
+        signals = kjson.object_set(signals, "cultural_boundary_respected", kjson.json_null());
+    } else {
+        signals = kjson.object_set(signals, "cultural_boundary_respected", kjson.json_bool(str_eq(cultural.as_str(), "true")));
+    }
+    payload = kjson.object_set(payload, "signals", signals);
+
+    let mut outcome_obj = kjson.json_object();
+    outcome_obj = kjson.object_set(outcome_obj, "status", kjson.json_str(outcome.as_str()));
+    let mut note_arr = kjson.json_array();
+    let mut i: usize = 0;
+    while i < notes.len() {
+        note_arr = kjson.array_push(note_arr, kjson.json_str(notes[i].as_str()));
+        i += 1;
+    }
+    outcome_obj = kjson.object_set(outcome_obj, "notes", note_arr);
+    payload = kjson.object_set(payload, "outcome", outcome_obj);
+    let mut auth = kjson.json_object();
+    auth = kjson.object_set(auth, "state", kjson.json_str("OBSERVATION"));
+    auth = kjson.object_set(auth, "automatic_corpus_change_allowed", kjson.json_bool(false));
+    payload = kjson.object_set(payload, "authority", auth);
+
+    let canon = kjson.dumps_canonical(&payload);
+    let digest = ksha256.sha256_hex(canon.as_str());
+    payload = kjson.object_set(payload, "receipt_id", kjson.json_str(kutil.slice_str(digest.as_str(), 0, 16).as_str()));
+    let text = kyaml.dump_yaml(&payload);
+    let parent = kutil.parent_dir(output.as_str());
+    if parent.len() > 0 { kutil.mkdir_p(parent.as_str()); }
+    kutil.write_text(output.as_str(), text.as_str());
+    print_str(text.as_str());
+    println_str("");
+    0
+}

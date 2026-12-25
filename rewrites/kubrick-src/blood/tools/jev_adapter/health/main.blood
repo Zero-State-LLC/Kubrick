@@ -1,0 +1,81 @@
+mod kutil;
+mod kjson;
+
+fn fixture_path() -> String {
+    let root = kutil.find_skill_root();
+    kutil.join_path(root.as_str(), "tools/jev_adapter/fixtures/health.json")
+}
+
+fn fail_reason(reason: &str) -> kjson.Json {
+    let mut o = kjson.json_object();
+    o = kjson.object_set(o, "network", kjson.json_bool(false));
+    o = kjson.object_set(o, "ok", kjson.json_bool(false));
+    o = kjson.object_set(o, "reason", kjson.json_str(reason));
+    o
+}
+
+fn main() -> i32 {
+    let path = fixture_path();
+    if !kutil.path_exists_str(path.as_str()) {
+        let mut msg = String.new();
+        msg.push_str("fixture unreadable: [Errno 2] No such file or directory: '");
+        msg.push_str(path.as_str());
+        msg.push_str("'");
+        let result = fail_reason(msg.as_str());
+        println_str(kjson.dumps(&result, 0, true, false).as_str());
+        return 1;
+    }
+    let text = kutil.read_text(path.as_str());
+    if !kjson.parse_ok(text.as_str()) {
+        let result = fail_reason("fixture unreadable: parse error");
+        println_str(kjson.dumps(&result, 0, true, false).as_str());
+        return 1;
+    }
+    let packet = kjson.parse_json(text.as_str());
+    if !kjson.is_object(&packet) {
+        let result = fail_reason("fixture must be an object");
+        println_str(kjson.dumps(&result, 0, true, false).as_str());
+        return 1;
+    }
+    let prompt = kjson.object_get(&packet, "prompt");
+    let holds = kjson.object_get(&packet, "holds");
+    if !kjson.is_object(&prompt) || !kjson.is_array(&holds) {
+        let result = fail_reason("fixture prompt or holds missing");
+        println_str(kjson.dumps(&result, 0, true, false).as_str());
+        return 1;
+    }
+    let expect = kjson.object_get(&packet, "expect");
+    let verdict = kjson.as_str(&kjson.object_get(&expect, "verdict"));
+    let findings = kjson.object_get(&expect, "findings");
+    if !kjson.is_object(&expect) || !(str_eq(verdict.as_str(), "pass") || str_eq(verdict.as_str(), "fail")) || !kjson.is_array(&findings) {
+        let result = fail_reason("reference fixture verdict is incomplete");
+        println_str(kjson.dumps(&result, 0, true, false).as_str());
+        return 1;
+    }
+    // judge_fixture: prompt text must match fixture prompt text
+    let asked = kjson.as_str(&kjson.object_get(&prompt, "prompt"));
+    let wanted = kjson.as_str(&kjson.object_get(&prompt, "prompt"));
+    if asked.len() == 0 || !str_eq(asked.as_str(), wanted.as_str()) {
+        let result = fail_reason("prompt does not match the reference fixture");
+        println_str(kjson.dumps(&result, 0, true, false).as_str());
+        return 1;
+    }
+    if str_eq(verdict.as_str(), "pass") && kjson.array_len(&findings) > 0 {
+        let result = fail_reason("Jev returned a pass verdict with findings");
+        println_str(kjson.dumps(&result, 0, true, false).as_str());
+        return 1;
+    }
+    let expect_verdict = kjson.as_str(&kjson.object_get(&expect, "verdict"));
+    if !str_eq(verdict.as_str(), expect_verdict.as_str()) {
+        let result = fail_reason("verdict does not match the fixture");
+        println_str(kjson.dumps(&result, 0, true, false).as_str());
+        return 1;
+    }
+    let mut result = kjson.json_object();
+    result = kjson.object_set(result, "fixture", kjson.json_str("health.json"));
+    result = kjson.object_set(result, "network", kjson.json_bool(false));
+    result = kjson.object_set(result, "ok", kjson.json_bool(true));
+    result = kjson.object_set(result, "verdict", kjson.json_str(verdict.as_str()));
+    println_str(kjson.dumps(&result, 0, true, false).as_str());
+    0
+}

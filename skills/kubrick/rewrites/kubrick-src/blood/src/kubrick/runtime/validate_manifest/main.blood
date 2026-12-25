@@ -1,0 +1,127 @@
+mod kutil;
+mod kjson;
+
+fn repr_str(s: &str) -> String {
+    let mut o = String.new();
+    o.push(39 as char);
+    o.push_str(s);
+    o.push(39 as char);
+    o
+}
+
+fn main() -> i32 {
+    let root = kutil.find_skill_root();
+    let output = kutil.arg_option("--output");
+    let manifest_path = kutil.join_path(root.as_str(), "kubrick.manifest.yaml");
+    let mut errors: Vec<String> = Vec.new();
+    let mut manifest = kjson.json_object();
+    if !kutil.path_exists_str(manifest_path.as_str()) {
+        let mut msg = String.new();
+        msg.push_str("manifest missing: ");
+        msg.push_str(manifest_path.as_str());
+        errors.push(msg);
+    } else {
+        let text = kutil.read_text(manifest_path.as_str());
+        if !kjson.parse_ok(text.as_str()) {
+            errors.push(kutil.string_from_str("manifest must use stdlib-readable JSON/YAML syntax: parse error"));
+        } else {
+            manifest = kjson.parse_json(text.as_str());
+        }
+    }
+    if kjson.is_object(&manifest) && kjson.object_keys(&manifest).len() > 0 && errors.len() == 0 {
+        // structural checks matching validate_manifest for the happy repo path
+        let version_path = kutil.join_path(root.as_str(), "VERSION");
+        let expected = kutil.trim_ascii(kutil.read_text(version_path.as_str()).as_str());
+        let mv = kjson.as_str(&kjson.object_get(&manifest, "version"));
+        if !str_eq(mv.as_str(), expected.as_str()) {
+            let mut msg = String.new();
+            msg.push_str("manifest version ");
+            msg.push_str(repr_str(mv.as_str()).as_str());
+            msg.push_str(" does not match VERSION ");
+            msg.push_str(repr_str(expected.as_str()).as_str());
+            errors.push(msg);
+        }
+        let skill = kutil.read_text(kutil.join_path(root.as_str(), "SKILL.md").as_str());
+        let intents = kjson.object_get(&manifest, "intents");
+        let ikeys = kjson.object_keys(&intents);
+        let mut missing: Vec<String> = Vec.new();
+        let mut i: usize = 0;
+        while i < ikeys.len() {
+            let mut needle = String.new();
+            needle.push(96 as char);
+            needle.push_str(ikeys[i].as_str());
+            needle.push(96 as char);
+            if !kutil.contains_str(skill.as_str(), needle.as_str()) {
+                missing.push(kutil.string_from_str(ikeys[i].as_str()));
+            }
+            i += 1;
+        }
+        if missing.len() > 0 {
+            kutil.sort_strings(&mut missing);
+            let mut msg = String.new();
+            msg.push_str("SKILL.md does not declare intents: ");
+            i = 0;
+            while i < missing.len() {
+                if i > 0 { msg.push_str(", "); }
+                msg.push_str(missing[i].as_str());
+                i += 1;
+            }
+            errors.push(msg);
+        }
+        let runtime = kutil.to_lower_ascii(kutil.read_text(kutil.join_path(root.as_str(), "references/hermes-runtime-contract.md").as_str()).as_str());
+        let profiles = kjson.object_get(&manifest, "runtime_profiles");
+        let pkeys = kjson.object_keys(&profiles);
+        i = 0;
+        while i < pkeys.len() {
+            if !kutil.contains_str(runtime.as_str(), pkeys[i].as_str()) {
+                let mut msg = String.new();
+                msg.push_str("runtime contract does not document profile ");
+                msg.push_str(repr_str(pkeys[i].as_str()).as_str());
+                errors.push(msg);
+            }
+            i += 1;
+        }
+    }
+    let mut report = kjson.json_object();
+    if errors.len() == 0 {
+        report = kjson.object_set(report, "status", kjson.json_str("PASS"));
+    } else {
+        report = kjson.object_set(report, "status", kjson.json_str("FAIL"));
+    }
+    report = kjson.object_set(report, "manifest", kjson.json_str("kubrick.manifest.yaml"));
+    report = kjson.object_set(report, "version", kjson.object_get(&manifest, "version"));
+    report = kjson.object_set(report, "host", kjson.object_get(&manifest, "host"));
+    let intents = kjson.object_get(&manifest, "intents");
+    report = kjson.object_set(report, "intent_count", kjson.json_int(kjson.object_keys(&intents).len() as i64));
+    let mut action_count: i64 = 0;
+    let ikeys = kjson.object_keys(&intents);
+    let mut i: usize = 0;
+    while i < ikeys.len() {
+        let spec = kjson.object_get(&intents, ikeys[i].as_str());
+        let actions = kjson.object_get(&spec, "actions");
+        action_count += kjson.object_keys(&actions).len() as i64;
+        i += 1;
+    }
+    report = kjson.object_set(report, "action_count", kjson.json_int(action_count));
+    report = kjson.object_set(report, "alias_count", kjson.json_int(kjson.object_keys(&kjson.object_get(&manifest, "legacy_aliases")).len() as i64));
+    report = kjson.object_set(report, "schema_count", kjson.json_int(kjson.array_len(&kjson.object_get(&manifest, "schemas")) as i64));
+    report = kjson.object_set(report, "provider_count", kjson.json_int(kjson.array_len(&kjson.object_get(&manifest, "providers")) as i64));
+    let mut errj = kjson.json_array();
+    i = 0;
+    while i < errors.len() {
+        errj = kjson.array_push(errj, kjson.json_str(errors[i].as_str()));
+        i += 1;
+    }
+    report = kjson.object_set(report, "errors", errj);
+    let rendered = kjson.dumps_indent2_sorted(&report);
+    if output.len() > 0 {
+        let parent = kutil.parent_dir(output.as_str());
+        if parent.len() > 0 { kutil.mkdir_p(parent.as_str()); }
+        let mut with_nl = String.new();
+        with_nl.push_str(rendered.as_str());
+        with_nl.push(10 as char);
+        kutil.write_text(output.as_str(), with_nl.as_str());
+    }
+    println_str(rendered.as_str());
+    if errors.len() == 0 { 0 } else { 1 }
+}

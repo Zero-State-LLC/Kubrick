@@ -1,0 +1,171 @@
+mod kutil;
+
+fn has_emdash(line: &str) -> bool {
+    // UTF-8 for U+2014 is E2 80 94
+    let b = line.as_bytes();
+    let mut i: usize = 0;
+    while i + 2 < b.len() {
+        if b[i] == 226 && b[i + 1] == 128 && b[i + 2] == 148 {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn main() -> i32 {
+    let mut root = kutil.arg_option("--root");
+    if root.len() == 0 { root = kutil.find_skill_root(); }
+    let all = kutil.arg_flag("--all");
+    let mut base = kutil.arg_option("--base");
+    if base.len() == 0 { base = kutil.string_from_str("origin/main"); }
+    if all {
+        let mut cmd = String.new();
+        cmd.push_str("git -C ");
+        cmd.push_str(root.as_str());
+        cmd.push_str(" -c core.quotePath=false ls-files -z");
+        let listing = kutil.capture_command(cmd.as_str());
+        // split on NUL
+        let bytes = listing.as_bytes();
+        let mut files: Vec<String> = Vec.new();
+        let mut cur = String.new();
+        let mut i: usize = 0;
+        while i < bytes.len() {
+            if bytes[i] == 0 {
+                if cur.len() > 0 { files.push(cur); cur = String.new(); }
+            } else {
+                cur.push(bytes[i] as char);
+            }
+            i += 1;
+        }
+        if cur.len() > 0 { files.push(cur); }
+        kutil.sort_strings(&mut files);
+        let mut hits_n: i64 = 0;
+        let mut hit_lines: Vec<String> = Vec.new();
+        i = 0;
+        while i < files.len() {
+            let rel = files[i].as_str();
+            if kutil.starts_with_str(rel, "skills/kubrick/") || str_eq(rel, "LICENSE") {
+                i += 1;
+                continue;
+            }
+            let path = kutil.join_path(root.as_str(), rel);
+            let text = kutil.read_text(path.as_str());
+            // skip binary-ish: NUL already lost in string read; skip empty missing
+            let lines = kutil.split_lines_str(text.as_str());
+            let mut ln: usize = 0;
+            while ln < lines.len() {
+                if has_emdash(lines[ln].as_str()) && !kutil.contains_str(lines[ln].as_str(), "em-dash: allow") {
+                    hits_n += 1;
+                    let mut row = String.new();
+                    row.push_str(rel);
+                    row.push(58 as char);
+                    row.push_str(kutil.i64_to_string((ln + 1) as i64).as_str());
+                    row.push_str(": em dash; rewrite with a period, comma, colon, or parentheses");
+                    hit_lines.push(row);
+                    let mut row2 = String.new();
+                    row2.push_str("    ");
+                    row2.push_str(kutil.trim_ascii(lines[ln].as_str()).as_str());
+                    hit_lines.push(row2);
+                }
+                ln += 1;
+            }
+            i += 1;
+        }
+        if hits_n > 0 {
+            let mut msg = String.new();
+            msg.push_str("em dash check: FAIL (");
+            msg.push_str(kutil.i64_to_string(hits_n).as_str());
+            msg.push_str(" line(s) in tracked files)");
+            eprintln_str(msg.as_str());
+            i = 0;
+            while i < hit_lines.len() {
+                eprintln_str(hit_lines[i].as_str());
+                i += 1;
+            }
+            return 1;
+        }
+        println_str("em dash check: PASS (no em dash in tracked files)");
+        return 0;
+    }
+    // default diff mode: shell out to git and scan added lines
+    let mut cmd = String.new();
+    cmd.push_str("git -C ");
+    cmd.push_str(root.as_str());
+    cmd.push_str(" -c core.quotePath=false diff --unified=0 --no-color --no-ext-diff -M ");
+    cmd.push_str(base.as_str());
+    cmd.push_str("...HEAD -- '*.md' '*.py' '*.yaml' '*.yml' '*.json' '*.txt' '*.toml' '*.sh'");
+    let diff = kutil.capture_command(cmd.as_str());
+    let lines = kutil.split_lines_str(diff.as_str());
+    let mut path = String.new();
+    let mut line_no: i64 = 0;
+    let mut in_header = false;
+    let mut hits_n: i64 = 0;
+    let mut hit_lines: Vec<String> = Vec.new();
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let row = lines[i].as_str();
+        if kutil.starts_with_str(row, "diff --git ") {
+            path = String.new();
+            in_header = true;
+        } else if in_header && kutil.starts_with_str(row, "+++ ") {
+            let rest = kutil.slice_str(row, 4, row.len());
+            if str_eq(rest.as_str(), "/dev/null") {
+                path = String.new();
+            } else if kutil.starts_with_str(rest.as_str(), "b/") {
+                path = kutil.slice_str(rest.as_str(), 2, rest.len());
+            } else {
+                path = rest;
+            }
+        } else if kutil.starts_with_str(row, "@@ ") {
+            // @@ -a,b +c,d @@
+            let plus = kutil.index_of_str(row, "+");
+            if plus >= 0 {
+                let after = kutil.slice_str(row, (plus as usize) + 1, row.len());
+                line_no = kutil.parse_i64(after.as_str());
+            }
+            in_header = false;
+        } else if kutil.starts_with_str(row, "+") && path.len() > 0 && !in_header {
+            let text = kutil.slice_str(row, 1, row.len());
+            if has_emdash(text.as_str()) && !kutil.contains_str(text.as_str(), "em-dash: allow") && !kutil.starts_with_str(path.as_str(), "skills/kubrick/") {
+                hits_n += 1;
+                let mut msg = String.new();
+                msg.push_str(path.as_str());
+                msg.push(58 as char);
+                msg.push_str(kutil.i64_to_string(line_no).as_str());
+                msg.push_str(": em dash; rewrite with a period, comma, colon, or parentheses");
+                hit_lines.push(msg);
+                let mut msg2 = String.new();
+                msg2.push_str("    ");
+                msg2.push_str(kutil.trim_ascii(text.as_str()).as_str());
+                hit_lines.push(msg2);
+            }
+            line_no += 1;
+        }
+        i += 1;
+    }
+    let mut scope = String.new();
+    scope.push_str("lines added since ");
+    scope.push_str(base.as_str());
+    if hits_n > 0 {
+        let mut msg = String.new();
+        msg.push_str("em dash check: FAIL (");
+        msg.push_str(kutil.i64_to_string(hits_n).as_str());
+        msg.push_str(" line(s) in ");
+        msg.push_str(scope.as_str());
+        msg.push_str(")");
+        eprintln_str(msg.as_str());
+        i = 0;
+        while i < hit_lines.len() {
+            eprintln_str(hit_lines[i].as_str());
+            i += 1;
+        }
+        return 1;
+    }
+    let mut ok = String.new();
+    ok.push_str("em dash check: PASS (no em dash in ");
+    ok.push_str(scope.as_str());
+    ok.push_str(")");
+    println_str(ok.as_str());
+    0
+}

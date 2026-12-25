@@ -371,15 +371,47 @@ pub fn ends_with_str(s: &str, suffix: &str) -> bool {
     true
 }
 
-pub fn slice_str(s: &str, start: usize, end: usize) -> String {
-    let bytes = s.as_bytes();
-    let mut out = String.new();
+pub fn push_utf8_byte_run(out: &mut String, bytes: &[u8], start: usize, end: usize) {
     let stop = if end > bytes.len() { bytes.len() } else { end };
     let mut i = start;
     while i < stop {
-        out.push(bytes[i] as char);
-        i += 1;
+        let b = bytes[i];
+        if b < 128 {
+            out.push(b as char);
+            i += 1;
+        } else {
+            let mut cp: i32 = 0;
+            let mut extra: i32 = 0;
+            if b >= 240 {
+                cp = (b & 7) as i32;
+                extra = 3;
+            } else if b >= 224 {
+                cp = (b & 15) as i32;
+                extra = 2;
+            } else if b >= 192 {
+                cp = (b & 31) as i32;
+                extra = 1;
+            } else {
+                out.push(b as char);
+                i += 1;
+                continue;
+            }
+            let mut k: i32 = 0;
+            while k < extra && i + 1 < stop {
+                i += 1;
+                cp = (cp * 64) + (bytes[i] & 63) as i32;
+                k += 1;
+            }
+            out.push(cp as char);
+            i += 1;
+        }
     }
+}
+
+pub fn slice_str(s: &str, start: usize, end: usize) -> String {
+    let bytes = s.as_bytes();
+    let mut out = String.new();
+    push_utf8_byte_run(&mut out, bytes, start, end);
     out
 }
 
@@ -574,12 +606,39 @@ pub fn capture_command(cmd: &str) -> String {
         if n == 0 {
             break;
         }
+        let mut chunk: Vec<u8> = Vec.new();
         let mut i: usize = 0;
         while i < n {
             let b: u8 = @unsafe { *((buf as usize + i) as *const u8) };
-            out.push(b as char);
+            chunk.push(b);
             i += 1;
         }
+        // Preserve UTF-8 across fread chunks by decoding the chunk as a unit when complete.
+        // Incomplete trailing sequences are rare for command output; decode what we can.
+        let mut tmp = String.new();
+        let mut j: usize = 0;
+        while j < chunk.len() {
+            let b = chunk[j];
+            if b < 128 {
+                tmp.push(b as char);
+                j += 1;
+            } else {
+                let mut cp: i32 = 0;
+                let mut extra: i32 = 0;
+                if b >= 240 { cp = (b & 7) as i32; extra = 3; }
+                else if b >= 224 { cp = (b & 15) as i32; extra = 2; }
+                else { cp = (b & 31) as i32; extra = 1; }
+                let mut k: i32 = 0;
+                while k < extra && j + 1 < chunk.len() {
+                    j += 1;
+                    cp = (cp * 64) + (chunk[j] & 63) as i32;
+                    k += 1;
+                }
+                tmp.push(cp as char);
+                j += 1;
+            }
+        }
+        out.push_str(tmp.as_str());
     }
     libc.free(buf);
     libc.pclose(fp);

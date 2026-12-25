@@ -105,8 +105,21 @@ pub fn parse_string_raw(p: &mut Parser) -> String {
             } else {
                 out.push(e as char);
             }
-        } else {
+        } else if b < 128 {
             out.push(b as char);
+        } else {
+            let mut cp: i32 = 0;
+            let mut extra: i32 = 0;
+            if b >= 240 { cp = (b & 7) as i32; extra = 3; }
+            else if b >= 224 { cp = (b & 15) as i32; extra = 2; }
+            else { cp = (b & 31) as i32; extra = 1; }
+            let mut k: i32 = 0;
+            while k < extra && p.pos < p.len {
+                cp = (cp * 64) + (p.bytes[p.pos] & 63) as i32;
+                p.pos += 1;
+                k += 1;
+            }
+            out.push(cp as char);
         }
     }
     p.ok = false;

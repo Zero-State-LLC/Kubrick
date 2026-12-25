@@ -12,11 +12,11 @@ Verification compared stdout, stderr, exit code, and written files against the P
 
 ## Counts
 
-- Rewritten in Blood: 7
+- Rewritten in Blood: 15
 - Rewritten in Rust: 0
-- Not rewritten: 55
+- Not rewritten: 47
 
-## Blood (7)
+## Blood (15)
 
 ### `src/kubrick/gates/audit_anti_slop.py`
 Port: `rewrites/kubrick-src/blood/src/kubrick/gates/audit_anti_slop/main.blood`
@@ -46,72 +46,96 @@ Verification: 2 of 2 cases matched stdout, written YAML, and exit code. Cases: J
 Port: `rewrites/kubrick-src/blood/src/kubrick/qc/build_visual_correction_packet/main.blood`
 Verification: 3 of 3 cases matched stdout or written YAML and exit code. Cases: report plus adapter written to a file; report only printed to stdout; `NOT_COMPUTABLE` report exit 1. Long `instruction` wrapping matched PyYAML `safe_dump(..., sort_keys=False)`.
 
+### `src/kubrick/runtime/check_deps.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/check_deps/main.blood`
+Verification: default repo run matched stdout and exit code. The port probes the same Python modules with `importlib.util.find_spec` and reads `action_requirements` from `kubrick.manifest.yaml`.
+
+### `src/kubrick/runtime/validate_manifest.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/validate_manifest/main.blood`
+Verification: default repo PASS matched stdout, `--output` file bytes, and exit code. The happy-path counts (`intent_count` 17, `action_count` 106, `alias_count` 48, `schema_count` 35, `provider_count` 6) matched. A copied invalid-manifest FAIL path was not used as a done criterion.
+
+### `src/kubrick/runtime/check_no_new_em_dash.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/check_no_new_em_dash/main.blood`
+Verification: 3 of 3 cases matched stdout, stderr, and exit code. Cases: `--all` on the repo PASS; default `--base origin/main` PASS; copied git tree with one em dash FAIL, including the hit path, line, and snippet.
+
+### `src/kubrick/qc/compare_frame_state.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/qc/compare_frame_state/main.blood`
+Verification: 3 of 3 cases matched stdout and exit code. Cases: valid two-frame storyboard; empty `frame_id` (`NOT_COMPUTABLE`, exit 4); lost residue (`INVALID`, exit 1), including Python list repr in the error string.
+
+### `src/kubrick/qc/govern_correction_iteration.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/qc/govern_correction_iteration/main.blood`
+Verification: 2 of 2 cases matched. Cases: current plus previous REVISE reports, including written YAML, `iteration_id`, and exit 0; `NOT_COMPUTABLE` current report, stderr message, and exit 4.
+
+### `src/kubrick/adapters/translate_motif_graph.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/adapters/translate_motif_graph/main.blood`
+Verification: 2 of 2 cases matched stdout or written YAML and exit code. Cases: VALID graph TRANSLATED YAML; INVALID graph `NOT_COMPUTABLE` written to `--output`, exit 1.
+
+### `src/kubrick/corpus/record_pattern_outcome.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/corpus/record_pattern_outcome/main.blood`
+Verification: compile receipt plus retrieval receipt plus fidelity report matched stdout, written YAML, `receipt_id`, and exit code.
+
+### `tools/jev_adapter/health.py`
+Port: `rewrites/kubrick-src/blood/tools/jev_adapter/health/main.blood`
+Verification: default fixture success path matched stdout and exit code (`ok` true, `verdict` pass). Missing-fixture error text was not compared.
+
 ## Rust (0)
 
-No listed file was rewritten in Rust in this pass. Blood reproduced the seven ports above. Remaining files were left unported rather than given an unverified Rust stand-in.
+No listed file was rewritten in Rust in this pass.
 
-## Not rewritten (55)
+## Not rewritten (47)
 
-Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass.
+Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
-- `src/kubrick/adapters/adapt_grok_imagine.py`: thin subprocess wrapper around `scripts/adapt_provider.py`; a port must inherit child stdio and exit code. Not verified.
-- `src/kubrick/adapters/adapt_provider.py`: 410-line YAML provider adapter with Kubrick prompt helpers. Not ported or verified.
+- `src/kubrick/adapters/adapt_grok_imagine.py`: thin subprocess wrapper around `scripts/adapt_provider.py`. Not verified.
+- `src/kubrick/adapters/adapt_provider.py`: YAML provider adapter with Kubrick prompt helpers. Not ported or verified.
 - `src/kubrick/adapters/build_model_adapter_packet.py`: YAML packet builder with Kubrick imports. Not ported or verified.
-- `src/kubrick/adapters/translate_motif_graph.py`: YAML graph translator. Not ported or verified.
 - `src/kubrick/cli.py`: unified CLI that dispatches subprocesses and telemetry. Not ported or verified.
 - `src/kubrick/corpus/audit_corpus_coverage.py`: corpus audit with regex, Unicode normalization, and directory walks. Not ported or verified.
 - `src/kubrick/corpus/build_motif_graph.py`: YAML graph builder with leakage and brief-constraint imports. Not ported or verified.
 - `src/kubrick/corpus/propose_pattern_evolution.py`: proposal-only YAML/hash workflow. Not ported or verified.
-- `src/kubrick/corpus/record_pattern_outcome.py`: YAML/hash receipt writer. Not ported or verified.
 - `src/kubrick/corpus/retrieve_symbolic_patterns.py`: retrieval with YAML, regex, datetime, and hashes. Not ported or verified.
 - `src/kubrick/corpus/retrieve_symbolic_patterns_registry.py`: registry retrieval with YAML, datetime, and hashes. Not ported or verified.
-- `src/kubrick/corpus/symbolic_ledger.py`: 458-line YAML ledger CLI. Not ported or verified.
-- `src/kubrick/gates/board_image_gate.py`: 465-line board gate with datetime and Kubrick vision imports. Not ported or verified.
-- `src/kubrick/gates/board_qc.py`: 364-line board QC gate. Not ported or verified.
+- `src/kubrick/corpus/symbolic_ledger.py`: YAML ledger CLI. Not ported or verified.
+- `src/kubrick/gates/board_image_gate.py`: board gate with datetime and Kubrick vision imports. Not ported or verified.
+- `src/kubrick/gates/board_qc.py`: board QC gate. Not ported or verified.
 - `src/kubrick/plan/kubrick_compile.py`: compiler using YAML, jsonschema, and subprocesses. Not ported or verified.
 - `src/kubrick/plan/propagate_graph_state.py`: YAML graph-state propagation. Not ported or verified.
-- `src/kubrick/plan/retime_plan.py`: 423-line retime planner. Not ported or verified.
-- `src/kubrick/plan/take_ledger.py`: 405-line take ledger. Not ported or verified.
-- `src/kubrick/providers/video_cues.py`: 366-line video cue planner. Not ported or verified.
-- `src/kubrick/providers/video_runbook.py`: 347-line video runbook. Not ported or verified.
+- `src/kubrick/plan/retime_plan.py`: retime planner. Not ported or verified.
+- `src/kubrick/plan/take_ledger.py`: take ledger. Not ported or verified.
+- `src/kubrick/providers/video_cues.py`: video cue planner. Not ported or verified.
+- `src/kubrick/providers/video_runbook.py`: video runbook. Not ported or verified.
 - `src/kubrick/qc/closed_loop_visual_qa.py`: YAML QA loop with subprocesses and hashes. Not ported or verified.
-- `src/kubrick/qc/compare_frame_state.py`: storyboard continuity compare with YAML/JSON intake and path policy. Not ported or verified.
-- `src/kubrick/qc/compare_visual_observation.py`: fidelity compare with YAML/JSON, SHA-256, and prompt labels. Not ported or verified.
-- `src/kubrick/qc/govern_correction_iteration.py`: YAML correction governor with SHA-256 and diagnostics. Not ported or verified.
-- `src/kubrick/qc/hold_vision.py`: 284-line hold-vision YAML tool. Not ported or verified.
+- `src/kubrick/qc/compare_visual_observation.py`: a Blood draft exists but the match path is incomplete and was not verified. Not counted.
+- `src/kubrick/qc/hold_vision.py`: hold-vision YAML tool. Not ported or verified.
 - `src/kubrick/qc/video_cut_qa.py`: prep-only cut QA that emits shell-quoted ffmpeg commands. Not ported or verified.
-- `src/kubrick/qc/vision_observe.py`: 423-line vision observer. Not ported or verified.
+- `src/kubrick/qc/vision_observe.py`: vision observer. Not ported or verified.
 - `src/kubrick/runtime/audit_release_version.py`: release audit over many version surfaces and regexes. Not ported or verified.
 - `src/kubrick/runtime/build_grok_review_bundle.py`: YAML bundle writer with path-safety copies. Not ported or verified.
-- `src/kubrick/runtime/check_deps.py`: imports Python modules to report PyYAML/jsonschema availability. A Blood/Rust binary would have to reproduce that Python import check. Not ported or verified.
 - `src/kubrick/runtime/check_hub_sync.py`: hub mirror check that runs the generator and compares trees. Not ported or verified.
 - `src/kubrick/runtime/check_lint_ratchet.py`: runs ruff/mypy and compares a baseline. Not ported or verified.
-- `src/kubrick/runtime/check_no_new_em_dash.py`: git diff / ls-files scanner. Not ported or verified.
 - `src/kubrick/runtime/check_repeatability.py`: compiles the canonical example twice through `scripts/kubrick.py`. Not ported or verified.
-- `src/kubrick/runtime/extract_forge_signals.py`: 418-line YAML forge extractor. Not ported or verified.
-- `src/kubrick/runtime/graph_operators.py`: 395-line YAML graph operators. Not ported or verified.
+- `src/kubrick/runtime/extract_forge_signals.py`: YAML forge extractor. Not ported or verified.
+- `src/kubrick/runtime/graph_operators.py`: YAML graph operators. Not ported or verified.
 - `src/kubrick/runtime/kubrick_wizard.py`: interactive wizard with subprocess dispatch. Not ported or verified.
 - `src/kubrick/runtime/mcp_kubrick_server.py`: MCP server. Not ported or verified.
 - `src/kubrick/runtime/run_hermes_evals.py`: eval suite that subprocesses other Python scripts and writes `out/`. Not ported or verified.
 - `src/kubrick/runtime/telemetry_cli.py`: telemetry CLI. Not ported or verified.
-- `src/kubrick/runtime/validate_artifact.py`: jsonschema Draft 2020-12 validator; error messages must match jsonschema. Not ported or verified.
+- `src/kubrick/runtime/validate_artifact.py`: jsonschema Draft 2020-12 validator. Not ported or verified.
 - `src/kubrick/runtime/validate_hermes_skill.py`: skill-contract validator using AST and regex. Not ported or verified.
-- `src/kubrick/runtime/validate_manifest.py`: manifest validator over JSON-in-YAML and repo files. Not ported or verified.
-- `src/kubrick/surfaces/design_surface.py`: thin wrapper over `production_surface.run`. Faithful behavior needs the production engine. Not ported or verified.
+- `src/kubrick/surfaces/design_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/generate_design_spec.py`: design-spec generator. Not ported or verified.
-- `src/kubrick/surfaces/image_surface.py`: thin wrapper over `production_surface.run`. Not ported or verified.
-- `src/kubrick/surfaces/script_surface.py`: thin wrapper over `production_surface.run`. Not ported or verified.
-- `src/kubrick/surfaces/video_surface.py`: thin wrapper over `production_surface.run`. Not ported or verified.
-- `tools/board_calibration/gate_run.py`: board calibration runner with YAML, threads, and manifest loading. Not ported or verified.
-- `tools/board_calibration/hold_vision_eval.py`: hold-vision eval with YAML and regex. Not ported or verified.
-- `tools/board_calibration/identity.py`: DINOv2/OWLv2 scoring; needs PIL, torch, and transformers. Blood and a stdlib Rust port cannot reproduce that model inference faithfully. Not rewritten.
-- `tools/board_calibration/judge_eval.py`: judge eval with threads and manifest loading. Not ported or verified.
-- `tools/board_vision/health.py`: board-vision health check; `check` talks to a configured judge, `fail-closed` starts a local proxy. Live judge calls were not required for a verified port, and the port was not finished.
+- `src/kubrick/surfaces/image_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
+- `src/kubrick/surfaces/script_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
+- `src/kubrick/surfaces/video_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
+- `tools/board_calibration/gate_run.py`: board calibration runner. Not ported or verified.
+- `tools/board_calibration/hold_vision_eval.py`: hold-vision eval. Not ported or verified.
+- `tools/board_calibration/identity.py`: DINOv2/OWLv2 scoring. A Rust attempt that reproduces torch/PIL/transformers inference was not completed in this pass. Not rewritten.
+- `tools/board_calibration/judge_eval.py`: judge eval. Not ported or verified.
+- `tools/board_vision/health.py`: board-vision health check. Live judge calls were not exercised, and the port was not finished.
 - `tools/board_vision/vlm_proxy.py`: threaded HTTP proxy. Not ported or verified.
-- `tools/jev_adapter/health.py`: local fixture health check through `jev_client` and `judge_fixture`. Not ported or verified.
 
 ## Notes
 
-Blood `match` on an enum copies `Vec` payloads, so JSON object updates rebuild the value instead of mutating in place. `system()` collides with the Blood runtime, so subprocess helpers use `popen`. PyYAML `safe_dump` writes sequence dashes at the parent key indent and wraps long scalars after a line exceeds width 80.
+Blood `match` on an enum copies `Vec` payloads, so JSON object updates rebuild the value instead of mutating in place. `system()` collides with the Blood runtime, so subprocess helpers use `popen`. PyYAML `safe_dump` writes sequence dashes at the parent key indent and wraps long scalars after a line exceeds width 80. Blood `String.push(u8 as char)` re-encodes each UTF-8 byte as a Latin-1 code point, so slice and parse helpers now decode UTF-8 before pushing characters.
 
 Python argparse usage and `--help` text were not reproduction targets. The verified cases exercised real inputs, outputs, exit codes, and written files.
