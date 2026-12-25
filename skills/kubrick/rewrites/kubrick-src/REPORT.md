@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 23
-- Rewritten in Rust: 14
-- Not rewritten: 25
+- Rewritten in Rust: 17
+- Not rewritten: 22
 
 ## Blood (15)
 
@@ -154,6 +154,18 @@ Verification: copied compile packet matched stdout and exit code for `generic` a
 Port: `rewrites/kubrick-src/rust/large/src/bin/validate_hermes_skill.rs`
 Verification: default repo skill-contract run matched stdout, stderr, and exit code.
 
+### `src/kubrick/runtime/kubrick_wizard.py`
+Port: `rewrites/kubrick-src/rust/kubrick_wizard.rs`
+Verification: `--preset verify --json` matched stdout and exit code. A missing `--answers` file matched stderr and exit code 2.
+
+### `src/kubrick/runtime/telemetry_cli.py`
+Port: `rewrites/kubrick-src/rust/telemetry_cli.rs`
+Verification: isolated `XDG_STATE_HOME` runs of `--action status` and `--action enable --scope usage` matched stdout and exit code.
+
+### `src/kubrick/runtime/mcp_kubrick_server.py`
+Port: `rewrites/kubrick-src/rust/mcp_kubrick_server.rs`
+Verification: local stdio `initialize`, `tools/list`, and an unknown method matched stdout.
+
 ### `src/kubrick/corpus/retrieve_symbolic_patterns.py`
 Port: `rewrites/kubrick-src/rust/large/src/bin/retrieve_symbolic_patterns.rs`
 Verification: signal-lantern brief with `--no-cache` matched exit code 4. Stdout matched after normalizing the clock `timestamp`.
@@ -170,7 +182,7 @@ Verification: `audit` and `export-retrieval` on the authority-transfer ledger ma
 Port: `rewrites/kubrick-src/rust/large/src/bin/build_model_adapter_packet.rs`
 Verification: copied motif graph with provider `generic` matched stdout YAML and exit code.
 
-## Not rewritten (25)
+## Not rewritten (22)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
@@ -183,11 +195,8 @@ Each path below is still Python-only. The reason is why a faithful Blood or Rust
 - `src/kubrick/qc/video_cut_qa.py`: prep-only cut QA that emits shell-quoted ffmpeg commands. Not ported or verified.
 - `src/kubrick/runtime/build_grok_review_bundle.py`: YAML bundle writer with path-safety copies. Not ported or verified.
 - `src/kubrick/runtime/graph_operators.py`: YAML graph operators. Not ported or verified.
-- `src/kubrick/runtime/kubrick_wizard.py`: interactive wizard with subprocess dispatch. Not ported or verified.
-- `src/kubrick/runtime/mcp_kubrick_server.py`: MCP server. Not ported or verified.
 - `src/kubrick/runtime/run_hermes_evals.py`: eval suite that subprocesses other Python scripts and writes `out/`. Not ported or verified.
-- `src/kubrick/runtime/telemetry_cli.py`: telemetry CLI. Not ported or verified.
-- `src/kubrick/runtime/validate_artifact.py`: jsonschema Draft 2020-12 validator. Not ported or verified.
+- `src/kubrick/runtime/validate_artifact.py`: jsonschema Draft 2020-12 validator. A Rust port exists, but error messages did not match jsonschema on a copied invalid brief. Not counted.
 - `src/kubrick/surfaces/design_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/generate_design_spec.py`: design-spec generator. Not ported or verified.
 - `src/kubrick/surfaces/image_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
