@@ -8,6 +8,12 @@ use std::fs;
 use std::path::Path;
 
 fn main() {
+    if std::env::args().any(|a| a == "--help" || a == "-h") {
+        print!(
+            "usage: closed_loop_visual_qa.py [-h] --expected EXPECTED --observation-input\n                                OBSERVATION_INPUT --source-graph-id\n                                SOURCE_GRAPH_ID --frame-id FRAME_ID\n                                [--observer OBSERVER]\n                                [--method {{manual,generic-json,grok-vision}}]\n                                [--confidence CONFIDENCE]\n                                [--previous-report PREVIOUS_REPORT]\n                                [--iteration ITERATION] --out OUT\n\noptions:\n  -h, --help            show this help message and exit\n  --expected EXPECTED   storyboard state or expected frame YAML/JSON\n  --observation-input OBSERVATION_INPUT\n                        raw or structured observation\n  --source-graph-id SOURCE_GRAPH_ID\n  --frame-id FRAME_ID\n  --observer OBSERVER\n  --method {{manual,generic-json,grok-vision}}\n  --confidence CONFIDENCE\n  --previous-report PREVIOUS_REPORT\n                        prior fidelity report for iteration governance\n  --iteration ITERATION\n  --out OUT\n"
+        );
+        return;
+    }
     let args = Args::parse(&[], &[]);
     for req in [
         "--expected",
@@ -276,6 +282,14 @@ fn set_score(expected: Option<&Value>, observed: Option<&Value>) -> (f64, Vec<St
     (score, missing)
 }
 
+fn py_repr(v: &Value) -> String {
+    match v {
+        Value::Null => "None".into(),
+        Value::Str(s) => format!("'{}'", s.replace('\'', "\\'")),
+        other => other.py_str(),
+    }
+}
+
 fn map_score(expected: Option<&Value>, observed: Option<&Value>) -> (f64, Vec<(String, Value, Value)>) {
     let Some(Value::Object(items)) = expected else {
         return (1.0, Vec::new());
@@ -408,7 +422,14 @@ fn compare(expected: &Value, observation: &Value) -> Value {
             Value::Array(
                 items
                     .iter()
-                    .map(|(k, e, o)| Value::str(format!("('{}', {}, {})", k, e.py_str(), o.py_str())))
+                    .map(|(k, e, o)| {
+                        Value::str(format!(
+                            "('{}', {}, {})",
+                            k,
+                            py_repr(e),
+                            py_repr(o)
+                        ))
+                    })
                     .collect(),
             ),
         );

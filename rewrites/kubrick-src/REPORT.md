@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 24
-- Rewritten in Rust: 31
-- Not rewritten: 7
+- Rewritten in Rust: 32
+- Not rewritten: 6
 
 ## Blood (15)
 
@@ -242,11 +242,14 @@ Verification: lantern plan with two speech lines and takes matched stdout, stder
 Port: `rewrites/kubrick-src/rust/tools/src/bin/video_runbook.rs`
 Verification: lantern plan with no board image matched stdout, stderr, exit code, and help. A readable 1x1 PNG with no cast matched the clear board receipt. A cast board with no reference views matched `BOARD_IDENTITY_UNVERIFIED`. An unreadable PNG matched `BOARD_IMAGE_UNREADABLE`. The `--output` YAML matched. `checked_at`, `observed_at`, and receipt digests that include those stamps were normalized.
 
-## Not rewritten (7)
+### `src/kubrick/qc/closed_loop_visual_qa.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/closed_loop_visual_qa.rs`
+Verification: passing observation matched stdout, stderr, exit code, and the four written artifacts. A state mismatch matched the same outputs, including quoted evidence tuples and `None`. A graph-id mismatch matched the `NOT_COMPUTABLE` receipt. `--help` matched.
+
+## Not rewritten (6)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
-- `src/kubrick/qc/closed_loop_visual_qa.py`: YAML QA loop with subprocesses and hashes. Not ported or verified.
 - `src/kubrick/runtime/run_hermes_evals.py`: eval suite that subprocesses other Python scripts and writes `out/`. Not ported or verified.
 - `src/kubrick/surfaces/design_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/image_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
