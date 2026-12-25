@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 47
-- Not rewritten: 61
+- Rewritten in Rust: 48
+- Not rewritten: 60
 
 ## Blood (9)
 
@@ -440,7 +440,16 @@ because each run creates its own UUID; the other event fields matched.
 stdout, stderr, and exit code matched. The written database is a SQLite
 file with the same consent rows.
 
-## Not rewritten (61)
+### `scripts/ref_pack.py` -> `rust/ports/ref_pack.rs`
+
+Library module. Harness called `pack_hashes`, `shot_mode`, `resolve_shot`,
+`resolve`, `shared_pack`, and `pack_warnings`. Compared the copied
+myslef-minder plan, a pack with a layout ref and a start frame, a new-angle
+size change, matching and split pack hashes, an empty movie list, and an
+incomplete pack. Results matched. No-args and `--help` match the Python
+script: both print nothing and exit 0.
+
+## Not rewritten (60)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -478,7 +487,6 @@ continues on this branch.
 - `scripts/prompt_lint.py`: verified port not completed
 - `scripts/propose_pattern_evolution.py`: verified port not completed
 - `scripts/provider_capabilities.py`: verified port not completed
-- `scripts/ref_pack.py`: verified port not completed
 - `scripts/reference_lint.py`: verified port not completed
 - `scripts/retime_plan.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns.py`: verified port not completed
