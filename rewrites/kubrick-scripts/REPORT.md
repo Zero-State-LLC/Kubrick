@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 63
-- Not rewritten: 45
+- Rewritten in Rust: 64
+- Not rewritten: 44
 
 ## Blood (9)
 
@@ -591,7 +591,23 @@ missing storyboard, a bad `--take`, a missing file traceback, and a
 written YAML file. Harness calls `impact` and `reconcile_late_bill`
 matched. Stdout, stderr, exit code, and the written file matched.
 
-## Not rewritten (45)
+### `scripts/closed_loop_visual_qa.py` -> `rust/ports/closed_loop_visual_qa.rs`
+
+The original dispatches to `normalize_visual_observation.py`,
+`compare_visual_observation.py`, `build_visual_correction_packet.py`, and
+`govern_correction_iteration.py`. The port runs those same
+`python3 scripts/...` commands. Compared `--help`, missing arguments,
+`--bogus`, a bad `--confidence`, a bad `--iteration`, a bad `--method`, a
+matching observation, a revise observation, a graph-id mismatch, a missing
+observation traceback, a missing expected file, a JSON expected file,
+`--confidence 0.5` with `--method generic-json`, and a previous fidelity
+report with `--iteration 2`. Stdout, stderr, exit code, and the written
+observation, fidelity report, correction packet, governance receipt, and
+loop receipt matched. With PyYAML absent, both print `pyyaml required` and
+exit 1. The port asks `python3 -c "import yaml"` whether PyYAML imports,
+then prints that same refusal.
+
+## Not rewritten (44)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -603,7 +619,6 @@ continues on this branch.
 - `scripts/board_qc.py`: verified port not completed
 - `scripts/board_vision.py`: verified port not completed
 - `scripts/build_model_adapter_packet.py`: verified port not completed
-- `scripts/closed_loop_visual_qa.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed
 - `scripts/extract_forge_signals.py`: verified port not completed
 - `scripts/film_grammar.py`: verified port not completed
