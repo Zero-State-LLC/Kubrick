@@ -1,0 +1,387 @@
+// Shared string helpers for Kubrick Blood ports.
+// Blood 0.1.0 has no split/trim/replace/lower; these fill that gap.
+
+fn byte_at(s: &str, i: usize) -> u8 {
+    let b = s.as_bytes();
+    b[i]
+}
+
+fn byte_tmpdir() -> String {
+    String::from("/tmp/kubrick_bytes")
+}
+
+fn utf8ops_bin() -> String {
+    let env = env_get("KUBRICK_UTF8OPS");
+    if env.as_bytes().len() > 0 {
+        String::from(env)
+    } else {
+        String::from("/agent/repos/Kubrick/rewrites/kubrick-scripts/bin/utf8ops")
+    }
+}
+
+fn str_slice(s: &str, start: usize, end: usize) -> String {
+    let b = s.as_bytes();
+    let stop = if end < b.len() { end } else { b.len() };
+    if start >= stop {
+        return String::new();
+    }
+    system("mkdir -p /tmp/kubrick_bytes");
+    file_write_string("/tmp/kubrick_bytes/src.txt", s);
+    let mut cmd = utf8ops_bin();
+    cmd.push_str(" slice /tmp/kubrick_bytes/src.txt ");
+    cmd.push_str(i64_to_string(start as i64));
+    cmd.push_str(" ");
+    cmd.push_str(i64_to_string(stop as i64));
+    cmd.push_str(" /tmp/kubrick_bytes/dst.txt");
+    system(cmd.as_str());
+    String::from(file_read_to_string("/tmp/kubrick_bytes/dst.txt"))
+}
+
+fn str_from_byte(c: u8) -> String {
+    if c < 128 {
+        let mut out = String::new();
+        out.push_str(char_to_string(c as char));
+        out
+    } else {
+        system("mkdir -p /tmp/kubrick_bytes");
+        let mut cmd = utf8ops_bin();
+        cmd.push_str(" byte ");
+        cmd.push_str(i64_to_string(c as i64));
+        cmd.push_str(" /tmp/kubrick_bytes/one.bin");
+        system(cmd.as_str());
+        String::from(file_read_to_string("/tmp/kubrick_bytes/one.bin"))
+    }
+}
+
+fn is_space_byte(c: u8) -> bool {
+    c == 32 || c == 9 || c == 10 || c == 13 || c == 11 || c == 12
+}
+
+fn trim(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut start: usize = 0;
+    let mut end = b.len();
+    while start < end && is_space_byte(b[start]) {
+        start = start + 1;
+    }
+    while end > start && is_space_byte(b[end - 1]) {
+        end = end - 1;
+    }
+    str_slice(s, start, end)
+}
+
+fn ascii_lower_byte(c: u8) -> u8 {
+    if c >= 65 && c <= 90 {
+        c + 32
+    } else {
+        c
+    }
+}
+
+fn ascii_lower(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = String::new();
+    let mut i: usize = 0;
+    while i < b.len() {
+        let c = ascii_lower_byte(b[i]);
+        if c < 128 {
+            out.push_str(char_to_string(c as char));
+        } else {
+            out.push_str(str_from_byte(c).as_str());
+        }
+        i = i + 1;
+    }
+    out
+}
+
+fn find_sub(s: &str, needle: &str) -> i64 {
+    let hay = s.as_bytes();
+    let nd = needle.as_bytes();
+    if nd.len() == 0 {
+        return 0;
+    }
+    if nd.len() > hay.len() {
+        return -1;
+    }
+    let mut i: usize = 0;
+    while i + nd.len() <= hay.len() {
+        let mut j: usize = 0;
+        let mut ok = true;
+        while j < nd.len() {
+            if hay[i + j] != nd[j] {
+                ok = false;
+                break;
+            }
+            j = j + 1;
+        }
+        if ok {
+            return i as i64;
+        }
+        i = i + 1;
+    }
+    -1
+}
+
+fn contains_str(s: &str, needle: &str) -> bool {
+    find_sub(s, needle) >= 0
+}
+
+fn replace_all(s: &str, old: &str, new: &str) -> String {
+    if old.as_bytes().len() == 0 {
+        return String::from(s);
+    }
+    let mut out = String::new();
+    let mut rest = String::from(s);
+    loop {
+        let idx = find_sub(rest.as_str(), old);
+        if idx < 0 {
+            out.push_str(rest.as_str());
+            break;
+        }
+        out.push_str(str_slice(rest.as_str(), 0, idx as usize).as_str());
+        out.push_str(new);
+        rest = str_slice(rest.as_str(), (idx as usize) + old.as_bytes().len(), rest.as_bytes().len());
+    }
+    out
+}
+
+fn split_char(s: &str, sep: u8) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let b = s.as_bytes();
+    let mut start: usize = 0;
+    let mut i: usize = 0;
+    while i < b.len() {
+        if b[i] == sep {
+            out.push(str_slice(s, start, i));
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    out.push(str_slice(s, start, b.len()));
+    out
+}
+
+fn split_lines(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    system("mkdir -p /tmp/kubrick_bytes/lines");
+    file_write_string("/tmp/kubrick_bytes/src.txt", s);
+    let mut cmd = utf8ops_bin();
+    cmd.push_str(" lines /tmp/kubrick_bytes/src.txt /tmp/kubrick_bytes/lines");
+    system(cmd.as_str());
+    let count_text = String::from(file_read_to_string("/tmp/kubrick_bytes/lines/count.txt"));
+    let count = parse_i64_radix(trim(count_text.as_str()).as_str(), 10);
+    let mut i: i64 = 0;
+    while i < count {
+        let mut path = String::from("/tmp/kubrick_bytes/lines/");
+        path.push_str(i64_to_string(i));
+        path.push_str(".txt");
+        if file_exists(path.as_str()) {
+            out.push(String::from(file_read_to_string(path.as_str())));
+        } else {
+            out.push(String::new());
+        }
+        i = i + 1;
+    }
+    out
+}
+
+fn split_ws(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let b = s.as_bytes();
+    let mut i: usize = 0;
+    while i < b.len() {
+        while i < b.len() && is_space_byte(b[i]) {
+            i = i + 1;
+        }
+        if i >= b.len() {
+            break;
+        }
+        let start = i;
+        while i < b.len() && !is_space_byte(b[i]) {
+            i = i + 1;
+        }
+        out.push(str_slice(s, start, i));
+    }
+    out
+}
+
+fn join_str(parts: Vec<String>, sep: &str) -> String {
+    let mut out = String::new();
+    let mut i: usize = 0;
+    while i < parts.len() {
+        if i > 0 {
+            out.push_str(sep);
+        }
+        out.push_str(parts[i].as_str());
+        i = i + 1;
+    }
+    out
+}
+
+fn starts_with_str(s: &str, prefix: &str) -> bool {
+    s.starts_with(prefix)
+}
+
+fn ends_with_str(s: &str, suffix: &str) -> bool {
+    s.ends_with(suffix)
+}
+
+fn strip_prefix_str(s: &str, prefix: &str) -> String {
+    if s.starts_with(prefix) {
+        str_slice(s, prefix.as_bytes().len(), s.as_bytes().len())
+    } else {
+        String::from(s)
+    }
+}
+
+fn repeat_str(s: &str, n: i32) -> String {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < n {
+        out.push_str(s);
+        i = i + 1;
+    }
+    out
+}
+
+fn is_digit_byte(c: u8) -> bool {
+    c >= 48 && c <= 57
+}
+
+fn is_alpha_byte(c: u8) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn is_alnum_byte(c: u8) -> bool {
+    is_alpha_byte(c) || is_digit_byte(c)
+}
+
+fn is_word_byte(c: u8) -> bool {
+    is_alnum_byte(c) || c == 95
+}
+
+fn str_less(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let mut i: usize = 0;
+    while i < ab.len() && i < bb.len() {
+        if ab[i] < bb[i] { return true; }
+        if ab[i] > bb[i] { return false; }
+        i = i + 1;
+    }
+    ab.len() < bb.len()
+}
+
+fn sort_strings(items: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut i: usize = 0;
+    while i < items.len() {
+        out.push(String::from(items[i].as_str()));
+        i = i + 1;
+    }
+    let mut a: usize = 0;
+    while a < out.len() {
+        let mut b = a + 1;
+        while b < out.len() {
+            if str_less(out[b].as_str(), out[a].as_str()) {
+                let tmp = String::from(out[a].as_str());
+                // swap via rebuild of those slots is hard; use replace by copy
+                let left = String::from(out[b].as_str());
+                // Blood Vec assignment
+                out[a] = left;
+                out[b] = tmp;
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    out
+}
+
+fn rstrip_slash(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut end = b.len();
+    while end > 1 && b[end - 1] == 47 {
+        end = end - 1;
+    }
+    str_slice(s, 0, end)
+}
+
+fn path_join(a: &str, b: &str) -> String {
+    if a.as_bytes().len() == 0 {
+        return String::from(b);
+    }
+    if b.as_bytes().len() == 0 {
+        return String::from(a);
+    }
+    let mut out = rstrip_slash(a);
+    if !b.starts_with("/") {
+        out.push_str("/");
+    }
+    if b.starts_with("/") {
+        return String::from(b);
+    }
+    out.push_str(b);
+    out
+}
+
+fn path_dirname(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut i = b.len();
+    while i > 0 {
+        i = i - 1;
+        if b[i] == 47 {
+            if i == 0 {
+                return String::from("/");
+            }
+            return str_slice(s, 0, i);
+        }
+    }
+    String::from(".")
+}
+
+fn path_basename(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut i = b.len();
+    while i > 0 {
+        i = i - 1;
+        if b[i] == 47 {
+            return str_slice(s, i + 1, b.len());
+        }
+    }
+    String::from(s)
+}
+
+fn path_stem(s: &str) -> String {
+    let base = path_basename(s);
+    let b = base.as_bytes();
+    let mut i = b.len();
+    while i > 0 {
+        i = i - 1;
+        if b[i] == 46 {
+            if i == 0 {
+                return base;
+            }
+            return str_slice(base.as_str(), 0, i);
+        }
+    }
+    base
+}
+
+fn shell_quote(s: &str) -> String {
+    let mut out = String::from("'");
+    let b = s.as_bytes();
+    let mut i: usize = 0;
+    while i < b.len() {
+        if b[i] == 39 {
+            out.push_str("'\\''");
+        } else if b[i] < 128 {
+            out.push_str(char_to_string(b[i] as char));
+        } else {
+            out.push_str(str_from_byte(b[i]).as_str());
+        }
+        i = i + 1;
+    }
+    out.push_str("'");
+    out
+}

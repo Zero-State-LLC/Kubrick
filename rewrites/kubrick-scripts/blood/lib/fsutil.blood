@@ -1,0 +1,120 @@
+mod strutil;
+
+fn skill_root() -> String {
+    let env = env_get("KUBRICK_SKILL_ROOT");
+    if env.as_bytes().len() > 0 {
+        return String::from(env);
+    }
+    let mut cmd = String::from("pwd > /tmp/kubrick_pwd.txt");
+    system(cmd.as_str());
+    let cwd = strutil::trim(file_read_to_string("/tmp/kubrick_pwd.txt"));
+    let mut cur = cwd;
+    loop {
+        let skill = strutil::path_join(cur.as_str(), "SKILL.md");
+        let version = strutil::path_join(cur.as_str(), "VERSION");
+        if file_exists(skill.as_str()) && file_exists(version.as_str()) {
+            return cur;
+        }
+        let parent = strutil::path_dirname(cur.as_str());
+        if parent.as_str() == cur.as_str() || parent.as_str() == "." {
+            break;
+        }
+        cur = parent;
+    }
+    cwd
+}
+
+fn tmp_path(tag: &str) -> String {
+    let mut out = String::from("/tmp/kubrick_");
+    out.push_str(tag);
+    out.push_str("_");
+    out.push_str(u64_to_string(blood_clock_millis()));
+    out.push_str(".txt");
+    out
+}
+
+fn capture(cmd: &str) -> String {
+    let path = tmp_path("cap");
+    let mut full = String::from(cmd);
+    full.push_str(" > ");
+    full.push_str(strutil::shell_quote(path.as_str()).as_str());
+    full.push_str(" 2>/dev/null");
+    system(full.as_str());
+    if file_exists(path.as_str()) {
+        String::from(file_read_to_string(path.as_str()))
+    } else {
+        String::new()
+    }
+}
+
+fn capture_status(cmd: &str) -> i32 {
+    system(cmd)
+}
+
+fn list_files_find(root: &str, name_glob: &str) -> Vec<String> {
+    let mut cmd = String::from("find ");
+    cmd.push_str(strutil::shell_quote(root).as_str());
+    cmd.push_str(" -type f -name ");
+    cmd.push_str(strutil::shell_quote(name_glob).as_str());
+    cmd.push_str(" | LC_ALL=C sort");
+    let text = capture(cmd.as_str());
+    let lines = strutil::split_lines(text.as_str());
+    let mut out: Vec<String> = Vec::new();
+    let mut i: usize = 0;
+    while i < lines.len() {
+        if lines[i].as_bytes().len() > 0 {
+            out.push(String::from(lines[i].as_str()));
+        }
+        i = i + 1;
+    }
+    out
+}
+
+fn is_dir(path: &str) -> bool {
+    let mut cmd = String::from("test -d ");
+    cmd.push_str(strutil::shell_quote(path).as_str());
+    system(cmd.as_str()) == 0
+}
+
+fn is_file(path: &str) -> bool {
+    file_exists(path) && !is_dir(path)
+}
+
+fn mkdir_p(path: &str) -> i32 {
+    let mut cmd = String::from("mkdir -p ");
+    cmd.push_str(strutil::shell_quote(path).as_str());
+    system(cmd.as_str())
+}
+
+fn read_text(path: &str) -> String {
+    if file_exists(path) {
+        String::from(file_read_to_string(path))
+    } else {
+        String::new()
+    }
+}
+
+fn write_text(path: &str, text: &str) {
+    file_write_string(path, text);
+}
+
+fn realpath(path: &str) -> String {
+    let mut cmd = String::from("realpath -m ");
+    cmd.push_str(strutil::shell_quote(path).as_str());
+    strutil::trim(capture(cmd.as_str()).as_str())
+}
+
+fn rel_to(root: &str, path: &str) -> String {
+    let r = realpath(root);
+    let p = realpath(path);
+    if p.as_str() == r.as_str() {
+        return String::from(".");
+    }
+    let mut prefix = String::from(r.as_str());
+    prefix.push_str("/");
+    if p.as_str().starts_with(prefix.as_str()) {
+        strutil::str_slice(p.as_str(), prefix.as_bytes().len(), p.as_bytes().len())
+    } else {
+        p
+    }
+}
