@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 55
-- Not rewritten: 53
+- Rewritten in Rust: 56
+- Not rewritten: 52
 
 ## Blood (9)
 
@@ -524,7 +524,18 @@ move, a flicker that drops a kept name, a sound peak, an off-screen
 event, and angle triggers. Results matched. No-args, `--help`, and
 `--bogus` match the Python script: both print nothing and exit 0.
 
-## Not rewritten (53)
+### `scripts/prompt_lint.py` -> `rust/ports/prompt_lint.rs`
+
+Library module. Harness called `brand_aliases`, `rewrite_surface`,
+`lint_text`, `review_prompt`, `missing_board_locks`, and
+`emit_board_prompt`. Compared brand rewrites, weak negation, positive
+and negative conflicts, head-size holds, meta words, low-resolution
+debris, sub-second timing, chained holds, missing board locks, and the
+five guardrail checks. Also linted the four action lines on the copied
+myslef-minder plan. Results matched. No-args, `--help`, and `--bogus`
+match the Python script: both print nothing and exit 0.
+
+## Not rewritten (52)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -554,7 +565,6 @@ continues on this branch.
 - `scripts/mcp_kubrick_server.py`: verified port not completed
 - `scripts/production_engine.py`: verified port not completed
 - `scripts/production_surface.py`: verified port not completed
-- `scripts/prompt_lint.py`: verified port not completed
 - `scripts/propose_pattern_evolution.py`: verified port not completed
 - `scripts/retime_plan.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns.py`: verified port not completed
