@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 62
-- Not rewritten: 46
+- Rewritten in Rust: 63
+- Not rewritten: 45
 
 ## Blood (9)
 
@@ -583,7 +583,15 @@ pass, fail, or a contradictory result. Results matched. No-args,
 `--help`, and `--bogus` match the Python script: both print nothing
 and exit 0.
 
-## Not rewritten (46)
+### `scripts/take_ledger.py` -> `rust/ports/take_ledger.rs`
+
+Compared `--help`, missing arguments, `--bogus`, the copied myslef-minder
+storyboard and takes for retakes 04, 06, and 03, an unknown retake, a
+missing storyboard, a bad `--take`, a missing file traceback, and a
+written YAML file. Harness calls `impact` and `reconcile_late_bill`
+matched. Stdout, stderr, exit code, and the written file matched.
+
+## Not rewritten (45)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -629,7 +637,6 @@ continues on this branch.
 - `scripts/surface_script_extra.py`: verified port not completed
 - `scripts/surface_video.py`: verified port not completed
 - `scripts/symbolic_ledger.py`: verified port not completed
-- `scripts/take_ledger.py`: verified port not completed
 - `scripts/video_cues.py`: verified port not completed
 - `scripts/video_packet_bridge.py`: verified port not completed
 - `scripts/video_runbook.py`: verified port not completed
