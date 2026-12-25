@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 23
-- Rewritten in Rust: 17
-- Not rewritten: 22
+- Rewritten in Rust: 21
+- Not rewritten: 18
 
 ## Blood (15)
 
@@ -178,11 +178,27 @@ Verification: signal-lantern brief with `--no-cache` matched exit code 0 and sel
 Port: `rewrites/kubrick-src/rust/large/src/bin/symbolic_ledger.rs`
 Verification: `audit` and `export-retrieval` on the authority-transfer ledger matched stdout and exit code. `init --project-id demo` matched the written ledger after normalizing `updated_at`, which Python sets from the current clock.
 
+### `src/kubrick/runtime/graph_operators.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/graph_operators.rs`
+Verification: `saturation-score` on the authority-transfer ledger and `surface-occult-audit` on the signal-lantern brief matched exit code. Stdout matched after normalizing `timestamp` and `receipt_id`, which Python derives from the clock and from a hash that includes that timestamp.
+
+### `src/kubrick/surfaces/generate_design_spec.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/generate_design_spec.rs`
+Verification: `templates/design-specification.yaml` written to the same output path matched stdout, written `design.md`, and exit code.
+
+### `tools/board_calibration/judge_eval.py`
+Port: `rewrites/kubrick-src/rust/judge_eval.rs`
+Verification: `--report` on a copied results file matched stdout and exit code. Live judge scoring was not compared.
+
+### `tools/board_calibration/gate_run.py`
+Port: `rewrites/kubrick-src/rust/gate_run.rs`
+Verification: `--dry-run` on the board-image locks matched stdout and exit code. Live `LoopbackVlmJudge` scoring was not compared.
+
 ### `src/kubrick/adapters/build_model_adapter_packet.py`
 Port: `rewrites/kubrick-src/rust/large/src/bin/build_model_adapter_packet.rs`
 Verification: copied motif graph with provider `generic` matched stdout YAML and exit code.
 
-## Not rewritten (22)
+## Not rewritten (18)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
@@ -194,18 +210,14 @@ Each path below is still Python-only. The reason is why a faithful Blood or Rust
 - `src/kubrick/qc/closed_loop_visual_qa.py`: YAML QA loop with subprocesses and hashes. Not ported or verified.
 - `src/kubrick/qc/video_cut_qa.py`: prep-only cut QA that emits shell-quoted ffmpeg commands. Not ported or verified.
 - `src/kubrick/runtime/build_grok_review_bundle.py`: YAML bundle writer with path-safety copies. Not ported or verified.
-- `src/kubrick/runtime/graph_operators.py`: YAML graph operators. Not ported or verified.
 - `src/kubrick/runtime/run_hermes_evals.py`: eval suite that subprocesses other Python scripts and writes `out/`. Not ported or verified.
 - `src/kubrick/runtime/validate_artifact.py`: jsonschema Draft 2020-12 validator. A Rust port exists, but error messages did not match jsonschema on a copied invalid brief. Not counted.
 - `src/kubrick/surfaces/design_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
-- `src/kubrick/surfaces/generate_design_spec.py`: design-spec generator. Not ported or verified.
 - `src/kubrick/surfaces/image_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/script_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/video_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
-- `tools/board_calibration/gate_run.py`: board calibration runner. Not ported or verified.
 - `tools/board_calibration/hold_vision_eval.py`: hold-vision eval. Not ported or verified.
 - `tools/board_calibration/identity.py`: DINOv2/OWLv2 scoring. A Rust attempt that reproduces torch/PIL/transformers inference was not completed in this pass. Not rewritten.
-- `tools/board_calibration/judge_eval.py`: judge eval. Not ported or verified.
 - `tools/board_vision/health.py`: board-vision health check. Live judge calls were not exercised, and the port was not finished.
 - `tools/board_vision/vlm_proxy.py`: threaded HTTP proxy. Not ported or verified.
 
