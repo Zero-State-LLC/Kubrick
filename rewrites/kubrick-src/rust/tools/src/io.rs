@@ -72,7 +72,7 @@ pub fn write_structured(path: &str, data: &Value) -> Result<(), String> {
     if lower.ends_with(".json") {
         write_text(path, &(json::dumps_indent2_unicode(data) + "\n"))
     } else {
-        write_text(path, &yaml::dump(data))
+        write_text(path, &crate::video_prep::anchor_gate_text(&yaml::dump(data)))
     }
 }
 

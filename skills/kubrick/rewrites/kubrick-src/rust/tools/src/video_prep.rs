@@ -243,7 +243,12 @@ pub fn prepare(
     let raw = match load_structured(input) {
         Ok(v) => v,
         Err(e) => {
-            return Prepared::Closed(closed("", "INPUT_INVALID", &format!("cannot load plan: {}", e)))
+            let message = if !Path::new(input).exists() {
+                format!("cannot load plan: [Errno 2] No such file or directory: '{input}'")
+            } else {
+                format!("cannot load plan: {}", e)
+            };
+            return Prepared::Closed(closed("", "INPUT_INVALID", &message));
         }
     };
     if !raw.is_object() {
@@ -304,6 +309,50 @@ pub fn prepare(
     Prepared::Ready(raw, plan)
 }
 
+pub fn anchor_gate_text(text: &str) -> String {
+    if !text.contains("jev_gate:") || !text.contains("run_ledger:") {
+        return text.to_string();
+    }
+    let mut out = text.to_string();
+    let mut n = 1;
+    for key in ["hold_ids", "checks", "lint_warnings"] {
+        let first = format!("  {key}:");
+        let second = format!("    {key}:");
+        if let Some(pos) = out.find(&first) {
+            let after = &out[pos + first.len()..];
+            if after.starts_with(" []") || after.starts_with('\n') || after.starts_with("\n") {
+                let anchor = format!("  {key}: &id{n:03}");
+                out.replace_range(pos..pos + first.len(), &anchor);
+                if let Some(pos2) = out.rfind(&second) {
+                    let alias = format!("    {key}: *id{n:03}");
+                    let rest = out[pos2 + second.len()..].to_string();
+                    let cut = if rest.starts_with(" []") {
+                        3
+                    } else {
+                        let mut cut = rest.len();
+                        let mut offset: usize = 0;
+                        for line in rest.split_inclusive('\n') {
+                            if offset > 0
+                                && (line.starts_with("action:")
+                                    || (line.starts_with("    ")
+                                        && line.as_bytes().get(4).map(|b| b.is_ascii_alphabetic()).unwrap_or(false)))
+                            {
+                                cut = offset.saturating_sub(1);
+                                break;
+                            }
+                            offset += line.len();
+                        }
+                        cut
+                    };
+                    out.replace_range(pos2..pos2 + second.len() + cut, &alias);
+                }
+                n += 1;
+            }
+        }
+    }
+    out
+}
+
 pub fn emit(output: Option<&str>, action: &str, mut payload: Value) -> i32 {
     payload.set("action", Value::str(action));
     if !payload.has("executes") {
@@ -315,7 +364,7 @@ pub fn emit(output: Option<&str>, action: &str, mut payload: Value) -> i32 {
             return 1;
         }
     } else {
-        print!("{}", crate::yaml::dump(&payload));
+        print!("{}", anchor_gate_text(&crate::yaml::dump(&payload)));
         println!();
     }
     if payload.get("status").and_then(|v| v.as_str()) == Some("PROPOSED") {

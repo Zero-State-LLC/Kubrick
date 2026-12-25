@@ -708,13 +708,20 @@ pub fn gate_prompts(
 ) -> Value {
     match prompts {
         Err(msg) => check_before_spend(Err(msg), &[], override_, override_source, verdicts_path),
-        Ok(p) => check_before_spend(
-            hold_list(document),
-            &p,
-            override_,
-            override_source,
-            verdicts_path,
-        ),
+        Ok(p) => {
+            let mut result = check_before_spend(
+                hold_list(document),
+                &p,
+                override_,
+                override_source,
+                verdicts_path,
+            );
+            let warnings = action_warnings(document, &p);
+            if !warnings.is_empty() {
+                result.set("lint_warnings", Value::Array(warnings));
+            }
+            result
+        }
     }
 }
 
@@ -756,4 +763,141 @@ pub fn append_run_ledger(path: &str, entry: &Value) -> Result<(), String> {
     next.push(entry.clone());
     updated.set("entries", Value::Array(next));
     crate::io::write_structured(path, &updated).map_err(|e| format!("LEDGER_WRITE_FAILED {}", e))
+}
+
+fn action_warnings(document: &Value, prompts: &[Value]) -> Vec<Value> {
+    let mut found = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for prompt in prompts {
+        let text = prompt.get("prompt").and_then(|v| v.as_str()).unwrap_or("");
+        let shot = prompt.get("shot").and_then(|v| v.as_str()).unwrap_or("");
+        let frame = frame_for_shot(document, shot);
+        let mut warnings = Vec::new();
+        if let Some(prop) = unlocked_prop(text) {
+            warnings.push((
+                "PROP_LETTERING_UNLOCKED",
+                format!(
+                    "PROP_LETTERING_UNLOCKED: the prop '{prop}' is named without an unbranded lock phrase, so the generator may print lettering on it"
+                ),
+                "name the prop as unbranded with no printed lettering on it, or keep the printed surface out of frame",
+            ));
+        }
+        if action_missing(text, frame) {
+            warnings.push((
+                "ACTION_NOT_COMPLETED",
+                "ACTION_NOT_COMPLETED: the shot shows people or hands but names no action verb the hands complete".to_string(),
+                "name the action as a verb the hands complete inside the shot (for example: sets the box on the stack, then caps the marker)",
+            ));
+        }
+        for (code, message, suggestion) in warnings {
+            let key = format!("{code}:{shot}");
+            if !seen.insert(key) {
+                continue;
+            }
+            let mut row = Value::object();
+            row.set("code", Value::str(code));
+            row.set("message", Value::str(&message));
+            row.set("suggestion", Value::str(suggestion));
+            row.set("shot", Value::str(shot));
+            found.push(row);
+        }
+    }
+    found
+}
+
+fn unlocked_prop(text: &str) -> Option<String> {
+    const PROPS: &[&str] = &[
+        "smartphone", "phone", "tablet", "laptop", "marker", "pencil", "bottle", "mug", "cup",
+        "pen", "box", "bag", "shoe", "sneaker", "cap", "jacket", "shirt", "hoodie", "label",
+        "package", "carton", "can",
+    ];
+    let lower = text.to_ascii_lowercase();
+    for clause in lower.split(|c| matches!(c, '.' | ';' | ',')) {
+        let words: Vec<&str> = clause.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()).collect();
+        for word in words {
+            let stem = word.strip_suffix('s').unwrap_or(word);
+            if PROPS.contains(&word) || PROPS.contains(&stem) {
+                let locked = clause.contains("unbranded")
+                    || clause.contains("no lettering")
+                    || clause.contains("no letters")
+                    || clause.contains("no printing")
+                    || clause.contains("no printed")
+                    || clause.contains("unlabelled")
+                    || clause.contains("unlabeled")
+                    || clause.contains("no logo")
+                    || clause.contains("no brand");
+                if !locked {
+                    return Some(word.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn frame_for_shot<'a>(document: &'a Value, shot: &str) -> Option<&'a Value> {
+    let frames = document.get("frames").and_then(|v| v.as_array())?;
+    frames.iter().find(|frame| {
+        frame
+            .get("frame_id")
+            .and_then(|v| v.as_str())
+            .map(|id| id == shot)
+            .unwrap_or(false)
+    })
+}
+
+fn action_missing(text: &str, frame: Option<&Value>) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let has_hands = lower.split(|c: char| !c.is_ascii_alphabetic()).any(|w| w == "hand" || w == "hands");
+    let cast = frame
+        .and_then(|f| f.get("characters").or_else(|| f.get("cast")))
+        .map(|v| match v {
+            Value::Str(s) => !s.trim().is_empty(),
+            Value::Array(a) => !a.is_empty(),
+            _ => false,
+        })
+        .unwrap_or(false);
+    if !cast && !has_hands {
+        return false;
+    }
+    let action = frame.and_then(|f| f.get("action"));
+    let source = match action {
+        Some(Value::Str(s)) => s.clone(),
+        Some(Value::Object(_)) => {
+            let mut parts = Vec::new();
+            for key in ["verb", "path_or_change", "subject"] {
+                if let Some(s) = action.and_then(|a| a.get(key)).and_then(|v| v.as_str()) {
+                    parts.push(s.to_string());
+                }
+            }
+            parts.join(" ")
+        }
+        _ if action.is_none() && has_hands => text.to_string(),
+        _ => String::new(),
+    };
+    !( !source.trim().is_empty() && completion_verb(&source) )
+}
+
+fn completion_verb(source: &str) -> bool {
+    const VERBS: &[&str] = &[
+        "set", "place", "put", "lift", "raise", "lower", "press", "push", "pull", "tap", "write",
+        "finish", "cap", "uncap", "open", "close", "hand", "give", "take", "pick", "drop", "turn",
+        "slide", "stick", "tape", "tear", "hold", "fold", "wrap", "stack", "click", "sign", "draw",
+        "point",
+    ];
+    let lower = source.to_ascii_lowercase();
+    for word in lower.split(|c: char| !c.is_ascii_alphanumeric()) {
+        for verb in VERBS {
+            if word == *verb
+                || word == format!("{verb}s")
+                || word == format!("{verb}es")
+                || word == format!("{verb}ed")
+                || word == format!("{verb}d")
+                || word == format!("{verb}ing")
+            {
+                return true;
+            }
+        }
+    }
+    false
 }

@@ -4,8 +4,14 @@ use kubrick_ports::value::{as_number, Value};
 use kubrick_ports::video_prep::{closed, emit, frame_label_matches, frames_of, prepare, timeline, Prepared};
 
 fn main() {
+    if std::env::args().any(|a| a == "--help" || a == "-h") {
+        print!(
+            "usage: video_cues.py [-h] --input INPUT [--provider PROVIDER] [--takes TAKES]\n                     [--take SHOT=TAKE_ID] [--output OUTPUT]\n                     [--accept-clock-delta] [--jev-override]\n                     [--jev-verdicts JEV_VERDICTS] [--run-ledger RUN_LEDGER]\n\nPROPOSED dialogue cue sheet and mix plan (prep only)\n\noptions:\n  -h, --help            show this help message and exit\n  --input INPUT         storyboard plan (YAML/JSON)\n  --provider PROVIDER\n  --takes TAKES\n  --take SHOT=TAKE_ID\n  --output OUTPUT\n  --accept-clock-delta\n  --jev-override        allow spend when Jev is unreachable; the override is\n                        logged\n  --jev-verdicts JEV_VERDICTS\n                        JSON file of recorded verdicts keyed by the judged\n                        prompt and holds\n  --run-ledger RUN_LEDGER\n                        append the gate result to this run ledger\n"
+        );
+        return;
+    }
     let args = Args::parse(
-        &["--accept-clock-delta", "--jev-override"],
+        &["--accept-clock-delta", "--jev-override", "--help", "-h"],
         &["--take"],
     );
     let Some(input) = args.get("--input") else {
