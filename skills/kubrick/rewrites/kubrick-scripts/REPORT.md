@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 44
-- Not rewritten: 64
+- Rewritten in Rust: 47
+- Not rewritten: 61
 
 ## Blood (9)
 
@@ -404,7 +404,39 @@ a POV appearance skip. A blank location with a location-scoped hold
 returned the `LOCATION_UNSPECIFIED` string. Results matched. No-args and
 `--help` match the Python script: both print nothing and exit 0.
 
-## Not rewritten (64)
+### `scripts/validate_hermes_skill.py` -> `rust/ports/validate_hermes_skill.rs`
+
+Verified: live PASS, `--help` (the original has no parser, so `--help` runs
+the same validation), and a copied tree with a changed description and a
+script that does not parse. The syntax check calls CPython `ast.parse`, the
+same parser the original uses, so the SyntaxError text matches. stdout,
+stderr, and exit code matched.
+
+### `scripts/check_repeatability.py` -> `rust/ports/check_repeatability.rs`
+
+Verified: `--help`, the live PASS report, and a written `--output` file.
+The original compiles the authority-transfer example twice through
+`scripts/kubrick.py`. The port runs that same command, then hashes the
+stable loaded artifacts in Rust. stdout, stderr, exit code, and the written
+report matched.
+
+The shared YAML loader now folds plain and quoted continuation lines and
+resolves `&anchor` / `*alias`. After that change, structured loads of the
+example, reference, schema, template, and compiled artifact files matched
+Python.
+
+### `scripts/telemetry.py` -> `rust/ports/telemetry.rs`
+
+Verified on isolated `XDG_STATE_HOME` copies: `--help`, missing `--action`,
+an invalid action, status, enable without a scope, enable usage, status
+after enable, preview, flush with no endpoint, flush with an HTTP endpoint,
+feedback without consent, enable quality feedback, feedback queued, preview
+of the queued event, disable, and a rejected pattern id. Consent rows in
+the SQLite state matched. Preview event ids differ because each run creates
+its own UUID; the other event fields matched. stdout, stderr, and exit code
+matched.
+
+## Not rewritten (61)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -418,7 +450,6 @@ continues on this branch.
 - `scripts/board_qc.py`: verified port not completed
 - `scripts/board_vision.py`: verified port not completed
 - `scripts/build_model_adapter_packet.py`: verified port not completed
-- `scripts/check_repeatability.py`: verified port not completed
 - `scripts/closed_loop_visual_qa.py`: verified port not completed
 - `scripts/continuity_locks.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed
@@ -464,8 +495,6 @@ continues on this branch.
 - `scripts/symbolic_ledger.py`: verified port not completed
 - `scripts/take_ledger.py`: verified port not completed
 - `scripts/take_qc.py`: verified port not completed
-- `scripts/telemetry.py`: verified port not completed
-- `scripts/validate_hermes_skill.py`: original uses CPython `ast.parse` on every `scripts/*.py` file; a port must reproduce those SyntaxError strings. That was not verified
 - `scripts/video_cues.py`: verified port not completed
 - `scripts/video_cut_qa.py`: verified port not completed
 - `scripts/video_packet_bridge.py`: verified port not completed

@@ -492,7 +492,58 @@ fn stringify_keys(v: Value) -> Value {
 pub fn parse_yaml(text: &str) -> Result<Value, String> {
     let lines: Vec<&str> = text.lines().collect();
     let mut i = 0;
-    parse_yaml_block(&lines, &mut i, 0)
+    YAML_ANCHORS.with(|slot| slot.borrow_mut().clear());
+    let value = parse_yaml_block(&lines, &mut i, 0)?;
+    let anchors = YAML_ANCHORS.with(|slot| slot.borrow().clone());
+    let mut anchors = anchors;
+    Ok(resolve_yaml_anchors(value, &mut anchors))
+}
+
+thread_local! {
+    static YAML_ANCHORS: std::cell::RefCell<Vec<(String, Value)>> = std::cell::RefCell::new(Vec::new());
+}
+
+fn resolve_yaml_anchors(value: Value, anchors: &mut Vec<(String, Value)>) -> Value {
+    match value {
+        Value::Str(text) if text.starts_with('*') && !text.contains(' ') => {
+            let name = text[1..].to_string();
+            anchors.iter().rev().find(|(n, _)| n == &name).map(|(_, v)| v.clone()).unwrap_or(Value::Str(text))
+        }
+        Value::Str(text) if text.starts_with('&') => {
+            let mut parts = text.splitn(2, ' ');
+            let name = parts.next().unwrap_or("").trim_start_matches('&').to_string();
+            let rest = parts.next().unwrap_or("").trim();
+            let resolved = if rest.is_empty() { Value::Null } else { parse_yaml_scalar(rest) };
+            anchors.push((name, resolved.clone()));
+            resolved
+        }
+        Value::List(items) => Value::List(items.into_iter().map(|item| resolve_yaml_anchors(item, anchors)).collect()),
+        Value::Map(items) => {
+            let mut out = Vec::new();
+            for (key, val) in items {
+                let resolved = match &val {
+                    Value::Str(text) if text.starts_with('&') => {
+                        let mut parts = text.splitn(2, ' ');
+                        let name = parts.next().unwrap_or("").trim_start_matches('&').to_string();
+                        let rest = parts.next().unwrap_or("").trim().to_string();
+                        if rest.is_empty() {
+                            // Anchor with the nested value on following lines. The nested
+                            // value is already parsed; this branch is only a scalar anchor.
+                            Value::Null
+                        } else {
+                            let parsed = parse_yaml_scalar(&rest);
+                            anchors.push((name, parsed.clone()));
+                            parsed
+                        }
+                    }
+                    _ => resolve_yaml_anchors(val, anchors),
+                };
+                out.push((key, resolved));
+            }
+            Value::Map(out)
+        }
+        other => other,
+    }
 }
 
 fn indent_of(line: &str) -> usize {
@@ -553,7 +604,8 @@ fn parse_yaml_block(lines: &[&str], i: &mut usize, min_indent: usize) -> Result<
                 }
                 items.push(Value::Map(map));
             } else {
-                items.push(parse_yaml_scalar(&rest));
+                let folded = fold_yaml_value(lines, i, cind, &rest);
+                items.push(parse_yaml_scalar(&folded));
             }
         }
         return Ok(Value::List(items));
@@ -591,7 +643,8 @@ fn parse_yaml_map_continue(
     let t = strip_yaml_comment(cur.trim());
     *i += 1;
     if let Some((k, rest)) = split_yaml_key(&t) {
-        if rest.is_empty() {
+        let anchor_only = rest.starts_with('&') && !rest.contains(' ');
+        if rest.is_empty() || anchor_only {
             let mut j = *i;
             while j < lines.len() && (lines[j].trim().is_empty() || lines[j].trim_start().starts_with('#')) {
                 j += 1;
@@ -609,12 +662,87 @@ fn parse_yaml_map_continue(
             } else {
                 Value::Null
             };
+            if anchor_only {
+                YAML_ANCHORS.with(|slot| slot.borrow_mut().push((rest[1..].to_string(), val.clone())));
+            }
             map_set(map, &k, val);
+        } else if rest.starts_with('&') && rest.contains(' ') {
+            let mut parts = rest.splitn(2, ' ');
+            let name = parts.next().unwrap_or("").trim_start_matches('&').to_string();
+            let folded = fold_yaml_value(lines, i, cind, parts.next().unwrap_or("").trim());
+            let parsed = parse_yaml_scalar(&folded);
+            YAML_ANCHORS.with(|slot| slot.borrow_mut().push((name, parsed.clone())));
+            map_set(map, &k, parsed);
         } else {
-            map_set(map, &k, parse_yaml_scalar(rest));
+            let folded = fold_yaml_value(lines, i, cind, rest);
+            map_set(map, &k, parse_yaml_scalar(&folded));
         }
     }
     Ok(())
+}
+
+fn fold_yaml_value(lines: &[&str], i: &mut usize, key_indent: usize, rest: &str) -> String {
+    let mut value = rest.to_string();
+    let quote = if rest.starts_with('\'') { Some('\'') } else if rest.starts_with('"') { Some('"') } else { None };
+    loop {
+        let closed = match quote {
+            Some('\'') => single_quoted_closed(&value),
+            Some('"') => value.len() >= 2 && value.ends_with('"') && !value.ends_with("\\\""),
+            Some(_) => true,
+            None => true,
+        };
+        if quote.is_some() && closed {
+            break;
+        }
+        if *i >= lines.len() {
+            break;
+        }
+        let next = lines[*i];
+        if next.trim().is_empty() {
+            if quote.is_none() {
+                break;
+            }
+            *i += 1;
+            value.push(' ');
+            continue;
+        }
+        if indent_of(next) <= key_indent {
+            break;
+        }
+        let piece = next.trim();
+        if quote.is_none() && (piece.starts_with("- ") || piece == "-" || split_yaml_key(piece).is_some()) {
+            break;
+        }
+        *i += 1;
+        if !value.is_empty() && !value.ends_with(' ') {
+            value.push(' ');
+        }
+        value.push_str(piece);
+        if quote.is_none() {
+            // Keep folding further plain continuation lines.
+            continue;
+        }
+    }
+    value
+}
+
+fn single_quoted_closed(value: &str) -> bool {
+    if !value.starts_with('\'') || value.len() < 2 {
+        return false;
+    }
+    let chars: Vec<char> = value.chars().collect();
+    let mut i = 1;
+    while i < chars.len() {
+        if chars[i] == '\'' {
+            if i + 1 < chars.len() && chars[i + 1] == '\'' {
+                i += 2;
+                continue;
+            }
+            return i == chars.len() - 1;
+        }
+        i += 1;
+    }
+    false
 }
 
 fn parse_yaml_map_line(rest: &str, map: &mut Vec<(String, Value)>) -> Result<(), String> {
