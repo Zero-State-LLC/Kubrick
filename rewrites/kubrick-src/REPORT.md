@@ -244,7 +244,7 @@ Verification: lantern plan with no board image matched stdout, stderr, exit code
 
 ### `src/kubrick/qc/closed_loop_visual_qa.py`
 Port: `rewrites/kubrick-src/rust/tools/src/bin/closed_loop_visual_qa.rs`
-Verification: passing observation matched stdout, stderr, exit code, and the four written artifacts. A state mismatch matched the same outputs, including quoted evidence tuples and `None`. A graph-id mismatch matched the `NOT_COMPUTABLE` receipt. `--help` matched at terminal widths 72, 74, 80, and 100, and when stdout was redirected.
+Verification: passing observation matched stdout, stderr, exit code, and the four written artifacts. A state mismatch matched the same outputs, including quoted evidence tuples and `None`. A graph-id mismatch matched the `NOT_COMPUTABLE` receipt. `--help` matched at `COLUMNS` 72, 80, and 100.
 
 ### `src/kubrick/runtime/run_hermes_evals.py`
 Port: `rewrites/kubrick-src/rust/tools/src/bin/run_hermes_evals.rs`
@@ -252,16 +252,16 @@ Verification: the suite matched stdout, stderr, exit code, and `out/kubrick/eval
 
 ### `tools/board_calibration/identity.py`
 Port: `rewrites/kubrick-src/rust/tools/src/bin/identity.rs`
-Verification: `--help`, the missing-`--out` error, and `--report` matched. The default manifest matched the missing-ref traceback and exit code. A copied PNG fixture matched stdout, the written JSON, and the report, including DINOv2 scores `0.9995` and `0.8637`. Scoring loads the same DINOv2 embedder the Python tool uses.
+Verification: `--help`, the missing-`--out` error, and `--report` matched. `--report` and `--out` with no value matched the argparse error and exit 2. A missing `--manifest` path matched the `FileNotFoundError` traceback and exit 1. The default manifest matched the missing-ref traceback and exit 1. Copied PNG fixtures, including a 40x30 image, matched stdout, the written JSON, and the report. The 1x1 fixture scores were `0.9995` and `0.8637`. Scoring runs DINOv2 in the Rust port.
 
 ## Not rewritten (4)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
-- `src/kubrick/surfaces/design_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
-- `src/kubrick/surfaces/image_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
-- `src/kubrick/surfaces/script_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
-- `src/kubrick/surfaces/video_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
+- `src/kubrick/surfaces/design_surface.py`: no arguments and `--help` match, but action output does not yet match `production_surface.run`.
+- `src/kubrick/surfaces/image_surface.py`: no arguments and `--help` match, but action output does not yet match `production_surface.run`.
+- `src/kubrick/surfaces/script_surface.py`: no arguments and `--help` match, but action output does not yet match `production_surface.run`.
+- `src/kubrick/surfaces/video_surface.py`: no arguments and `--help` match, but action output does not yet match `production_surface.run`.
 
 ## Notes
 

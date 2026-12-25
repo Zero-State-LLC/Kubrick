@@ -5,6 +5,7 @@ pub mod sha256;
 pub mod cli;
 pub mod io;
 pub mod png;
+pub mod dinov2;
 pub mod timeutil;
 pub mod storyboard;
 pub mod capabilities;

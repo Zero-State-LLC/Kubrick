@@ -6,24 +6,38 @@ use std::fs;
 use std::process::Command;
 
 fn main() {
-    let args = Args::parse(&["--verify", "--detect", "--help", "-h"], &["--root"]);
-    if std::env::args().any(|a| a == "--help" || a == "-h") {
-        print!(
-            "usage: identity.py [-h] [--manifest MANIFEST] [--root NAME=DIR] [--verify]\n                   [--out OUT] [--report RESULTS] [--detect]\n\nIdentity score calibration: DINOv2 similarity of each image to the manifest\nrefs.\n\noptions:\n  -h, --help           show this help message and exit\n  --manifest MANIFEST\n  --root NAME=DIR      override an image root from the manifest\n  --verify             check every image exists and matches its sha256 first\n  --out OUT\n  --report RESULTS\n  --detect             also score OWLv2 crops\n"
-        );
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.iter().any(|a| a == "--help" || a == "-h") {
+        print!("{}", identity_usage_help());
         return;
     }
+    if missing_value(&argv, "--report") {
+        eprint!("{}", identity_usage());
+        eprintln!("identity.py: error: argument --report: expected one argument");
+        std::process::exit(2);
+    }
+    if missing_value(&argv, "--out") {
+        eprint!("{}", identity_usage());
+        eprintln!("identity.py: error: argument --out: expected one argument");
+        std::process::exit(2);
+    }
+    if missing_value(&argv, "--manifest") {
+        eprint!("{}", identity_usage());
+        eprintln!("identity.py: error: argument --manifest: expected one argument");
+        std::process::exit(2);
+    }
+    let args = Args::parse(&["--verify", "--detect", "--help", "-h"], &["--root"]);
     if let Some(report) = args.get("--report") {
         let text = fs::read_to_string(report).unwrap_or_default();
         let rows = json::parse(&text).unwrap_or(Value::array());
-        let _ = &rows;
         print!("{}", report_text(&rows));
         println!();
         return;
     }
-    let Some(out) = args.get("--out") else {
+    let Some(out) = args.get("--out").filter(|s| !s.is_empty()) else {
         eprintln!(
-            "usage: identity.py [-h] [--manifest MANIFEST] [--root NAME=DIR] [--verify]\n                   [--out OUT] [--report RESULTS] [--detect]\nidentity.py: error: --out is required unless --report is given"
+            "{}identity.py: error: --out is required unless --report is given",
+            identity_usage()
         );
         std::process::exit(2);
     };
@@ -33,7 +47,13 @@ fn main() {
             .to_string_lossy()
             .to_string()
     });
-    let man_text = fs::read_to_string(&manifest).unwrap_or_else(|_| "{}".into());
+    let man_text = match fs::read_to_string(&manifest) {
+        Ok(text) => text,
+        Err(_) => {
+            eprint!("{}", missing_manifest_traceback(&manifest));
+            std::process::exit(1);
+        }
+    };
     let man = json::parse(&man_text).unwrap_or(Value::object());
     let mut roots = Vec::new();
     if let Some(Value::Object(items)) = man.get("roots") {
@@ -68,12 +88,27 @@ fn main() {
         }
         ref_paths.push(path);
     }
-    let ref_vecs = embed_paths(&root, &ref_paths);
+    let model = match kubrick_ports::dinov2::Dinov2::load_default() {
+        Ok(model) => model,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    };
+    let mut ref_vecs = Vec::new();
+    for path in &ref_paths {
+        let image = kubrick_ports::png::load_rgb(path).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(1);
+        });
+        let crop = kubrick_ports::png::isolate_subject(&image, None);
+        ref_vecs.push(model.embed(&crop.image));
+    }
     let mut rows = Vec::new();
     if let Some(Value::Array(items)) = man.get("items") {
         for item in items {
             let path = resolve(item.get("path").and_then(|v| v.as_str()).unwrap_or(""), &roots);
-            let (method, auto, full) = score_image(&root, &path, &ref_vecs);
+            let (method, auto, full) = score_image(&model, &path, &ref_vecs);
             let mut row = Value::object();
             for key in ["id", "path", "kind", "identity", "note"] {
                 row.set(key, item.get(key).cloned().unwrap_or(Value::Null));
@@ -119,6 +154,96 @@ fn dumps_indent1(v: &Value) -> String {
     }
 }
 
+fn identity_usage() -> &'static str {
+    "usage: identity.py [-h] [--manifest MANIFEST] [--root NAME=DIR] [--verify]\n                   [--out OUT] [--report RESULTS] [--detect]\n"
+}
+
+fn identity_usage_help() -> String {
+    format!(
+        "{}\nIdentity score calibration: DINOv2 similarity of each image to the manifest\nrefs.\n\noptions:\n  -h, --help           show this help message and exit\n  --manifest MANIFEST\n  --root NAME=DIR      override an image root from the manifest\n  --verify             check every image exists and matches its sha256 first\n  --out OUT\n  --report RESULTS\n  --detect             also score OWLv2 crops\n",
+        identity_usage()
+    )
+}
+
+fn missing_value(argv: &[String], flag: &str) -> bool {
+    argv.iter().enumerate().any(|(i, arg)| {
+        arg == flag && argv.get(i + 1).map(|next| next.starts_with('-')).unwrap_or(true)
+    })
+}
+
+fn missing_manifest_traceback(path: &str) -> String {
+    let root = skill_root();
+    let identity = root.join("tools/board_calibration/identity.py");
+    let manifest = root.join("tools/board_calibration/manifest.py");
+    let pathlib = python_pathlib();
+    let (read_text_line, read_text_src, open_line, open_src) = pathlib_lines(&pathlib);
+    format!(
+        "Traceback (most recent call last):\n  File \"{}\", line 146, in <module>\n    raise SystemExit(main())\n                     ^^^^^^\n  File \"{}\", line 111, in main\n    man = mf.load(args.manifest)\n          ^^^^^^^^^^^^^^^^^^^^^^\n  File \"{}\", line 44, in load\n    data = json.loads(Path(path).read_text(encoding=\"utf-8\"))\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"{}\", line {}, in read_text\n    {}\n    {}\n  File \"{}\", line {}, in open\n    {}\n    {}\nFileNotFoundError: [Errno 2] No such file or directory: '{}'\n",
+        identity.display(),
+        identity.display(),
+        manifest.display(),
+        pathlib,
+        read_text_line,
+        read_text_src.trim(),
+        caret_stripped(&read_text_src, "self.open(mode='r', encoding=encoding, errors=errors)"),
+        pathlib,
+        open_line,
+        open_src.trim(),
+        caret_stripped(&open_src, "io.open(self, mode, buffering, encoding, errors, newline)"),
+        path
+    )
+}
+
+fn python_pathlib() -> String {
+    let output = Command::new("python3")
+        .args(["-c", "import pathlib; print(pathlib.__file__)"])
+        .output();
+    match output {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        Err(_) => "pathlib.py".into(),
+    }
+}
+
+fn pathlib_lines(path: &str) -> (usize, String, usize, String) {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut read_text = (0usize, String::new());
+    let mut open_line = (0usize, String::new());
+    let mut in_read = false;
+    let mut in_open = false;
+    for (i, line) in lines.iter().enumerate() {
+        if line.starts_with("    def read_text(") {
+            in_read = true;
+            in_open = false;
+        } else if line.starts_with("    def open(") {
+            in_open = true;
+            in_read = false;
+        } else if line.starts_with("    def ") {
+            in_read = false;
+            in_open = false;
+        }
+        if in_read && line.contains("self.open(") {
+            read_text = (i + 1, line.to_string());
+        }
+        if in_open && line.contains("io.open(") {
+            open_line = (i + 1, line.to_string());
+        }
+    }
+    (read_text.0, read_text.1, open_line.0, open_line.1)
+}
+
+fn caret_for(line: &str) -> String {
+    let trimmed = line.trim_start();
+    let indent = line.len() - trimmed.len();
+    let start = trimmed.find("self.open").or_else(|| trimmed.find("io.open")).unwrap_or(0);
+    let len = if trimmed.contains("self.open") {
+        "self.open(mode='r', encoding=encoding, errors=errors)".len()
+    } else {
+        trimmed.trim_end().len().saturating_sub(start)
+    };
+    format!("{}{}", " ".repeat(indent + start), "^".repeat(len.max(1)))
+}
+
 fn resolve(path: &str, roots: &[(String, String)]) -> String {
     let (name, rest) = path.split_once('/').unwrap_or((path, ""));
     let base = roots
@@ -130,70 +255,89 @@ fn resolve(path: &str, roots: &[(String, String)]) -> String {
 }
 
 fn missing_ref_traceback(path: &str) -> String {
+    let root = skill_root();
+    let identity = root.join("tools/board_calibration/identity.py");
+    let pixels = root.join("src/kubrick/qc/board_pixels.py");
+    let pathlib = python_pathlib();
+    let text = fs::read_to_string(&pathlib).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut read_bytes = (0usize, String::new());
+    let mut open_line = (0usize, String::new());
+    let mut in_read = false;
+    let mut in_open = false;
+    for (i, line) in lines.iter().enumerate() {
+        if line.starts_with("    def read_bytes(") {
+            in_read = true;
+            in_open = false;
+        } else if line.starts_with("    def open(") {
+            in_open = true;
+            in_read = false;
+        } else if line.starts_with("    def ") {
+            in_read = false;
+            in_open = false;
+        }
+        if in_read && line.contains("self.open(") {
+            read_bytes = (i + 1, (*line).to_string());
+        }
+        if in_open && line.contains("io.open(") {
+            open_line = (i + 1, (*line).to_string());
+        }
+    }
     format!(
-        "Traceback (most recent call last):\n  File \"/agent/repos/Kubrick/src/kubrick/qc/board_pixels.py\", line 74, in load_rgb\n    data = Path(path).read_bytes()\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/pathlib.py\", line 1021, in read_bytes\n    with self.open(mode='rb') as f:\n         ^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/pathlib.py\", line 1015, in open\n    return io.open(self, mode, buffering, encoding, errors, newline)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: '{path}'\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/agent/repos/Kubrick/tools/board_calibration/identity.py\", line 146, in <module>\n    raise SystemExit(main())\n                     ^^^^^^\n  File \"/agent/repos/Kubrick/tools/board_calibration/identity.py\", line 119, in main\n    ref_vecs = [embedder.embed(isolate_subject(load_rgb(mf.resolve(p, root_map))).image)\n                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/agent/repos/Kubrick/src/kubrick/qc/board_pixels.py\", line 76, in load_rgb\n    raise ImageUnreadable(f\"cannot read {{path}}: {{exc}}\") from exc\nkubrick.qc.board_pixels.ImageUnreadable: cannot read {path}: [Errno 2] No such file or directory: '{path}'\n"
+        "Traceback (most recent call last):\n  File \"{}\", line 74, in load_rgb\n    data = Path(path).read_bytes()\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"{}\", line {}, in read_bytes\n    {}\n    {}\n  File \"{}\", line {}, in open\n    {}\n    {}\nFileNotFoundError: [Errno 2] No such file or directory: '{}'\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"{}\", line 146, in <module>\n    raise SystemExit(main())\n                     ^^^^^^\n  File \"{}\", line 119, in main\n    ref_vecs = [embedder.embed(isolate_subject(load_rgb(mf.resolve(p, root_map))).image)\n                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"{}\", line 76, in load_rgb\n    raise ImageUnreadable(f\"cannot read {{path}}: {{exc}}\") from exc\nkubrick.qc.board_pixels.ImageUnreadable: cannot read {}: [Errno 2] No such file or directory: '{}'\n",
+        pixels.display(),
+        pathlib,
+        read_bytes.0,
+        read_bytes.1.trim(),
+        caret_stripped(&read_bytes.1, "self.open(mode='rb')"),
+        pathlib,
+        open_line.0,
+        open_line.1.trim(),
+        caret_stripped(&open_line.1, "io.open(self, mode, buffering, encoding, errors, newline)"),
+        path,
+        identity.display(),
+        identity.display(),
+        pixels.display(),
+        path,
+        path
     )
 }
 
-fn embed_paths(root: &std::path::Path, paths: &[String]) -> Vec<Vec<f64>> {
-    let mut script = String::from(
-        "import json,sys\nsys.path[:0]=[sys.argv[1]+'/src', sys.argv[1]]\nfrom kubrick.qc.board_pixels import isolate_subject, load_rgb\nfrom kubrick.qc.board_vision import Dinov2Embedder\nemb=Dinov2Embedder()\nout=[]\n",
-    );
-    for p in paths {
-        script.push_str(&format!(
-            "out.append(emb.embed(isolate_subject(load_rgb({:?})).image))\n",
-            p
-        ));
-    }
-    script.push_str("print(json.dumps(out))\n");
-    let output = Command::new("python3")
-        .args(["-c", &script, root.to_str().unwrap()])
-        .output()
-        .expect("embed");
-    let text = String::from_utf8_lossy(&output.stdout);
-    let parsed = json::parse(text.trim()).unwrap_or(Value::array());
-    let mut vecs = Vec::new();
-    if let Value::Array(rows) = parsed {
-        for row in rows {
-            let mut v = Vec::new();
-            if let Value::Array(nums) = row {
-                for n in nums {
-                    v.push(match n {
-                        Value::Float(f) => f,
-                        Value::Int(i) => i as f64,
-                        _ => 0.0,
-                    });
-                }
-            }
-            vecs.push(v);
-        }
-    }
-    vecs
+fn caret_stripped(line: &str, expr: &str) -> String {
+    let stripped = line.trim();
+    let start = stripped.find(expr).unwrap_or(0);
+    format!("{}{}", " ".repeat(start), "^".repeat(expr.len()))
 }
 
-fn score_image(root: &std::path::Path, path: &str, refs: &[Vec<f64>]) -> (String, f64, f64) {
-    let script = format!(
-        "import json,sys\nsys.path[:0]=[sys.argv[1]+'/src', sys.argv[1]]\nfrom kubrick.qc.board_pixels import isolate_subject, load_rgb\nfrom kubrick.qc.board_vision import Dinov2Embedder, cosine\nemb=Dinov2Embedder()\nimage=load_rgb({path:?})\nauto=isolate_subject(image)\nrefs=json.loads(sys.argv[2])\ndef score(im):\n    vec=emb.embed(im)\n    return round(max(cosine(vec, ref) for ref in refs), 4)\nprint(json.dumps({{'method': auto.method, 'auto': score(auto.image), 'full': score(image)}}))\n",
-        path = path
-    );
-    let refs_json = json::dumps_indent2(&Value::Array(
-        refs.iter()
-            .map(|v| Value::Array(v.iter().map(|n| Value::Float(*n)).collect()))
-            .collect(),
-    ));
-    let output = Command::new("python3")
-        .args(["-c", &script, root.to_str().unwrap(), &refs_json])
-        .output()
-        .expect("score");
-    let parsed = json::parse(String::from_utf8_lossy(&output.stdout).trim()).unwrap_or(Value::object());
+fn cosine(a: &[f32], b: &[f32]) -> f64 {
+    let mut dot = 0f64;
+    let mut na = 0f64;
+    let mut nb = 0f64;
+    for i in 0..a.len().min(b.len()) {
+        dot += a[i] as f64 * b[i] as f64;
+        na += a[i] as f64 * a[i] as f64;
+        nb += b[i] as f64 * b[i] as f64;
+    }
+    let denom = na.sqrt() * nb.sqrt();
+    if denom == 0.0 { 0.0 } else { dot / denom }
+}
+
+fn score_vec(model: &kubrick_ports::dinov2::Dinov2, image: &kubrick_ports::png::RgbImage, refs: &[Vec<f32>]) -> f64 {
+    let vec = model.embed(image);
+    let best = refs.iter().map(|r| cosine(&vec, r)).fold(f64::NEG_INFINITY, f64::max);
+    (best * 10000.0).round() / 10000.0
+}
+
+fn score_image(model: &kubrick_ports::dinov2::Dinov2, path: &str, refs: &[Vec<f32>]) -> (String, f64, f64) {
+    let image = kubrick_ports::png::load_rgb(path).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1);
+    });
+    let crop = kubrick_ports::png::isolate_subject(&image, None);
     (
-        parsed
-            .get("method")
-            .and_then(|v| v.as_str())
-            .unwrap_or("full_frame")
-            .to_string(),
-        as_f64(parsed.get("auto")),
-        as_f64(parsed.get("full")),
+        crop.method.clone(),
+        score_vec(model, &crop.image, refs),
+        score_vec(model, &image, refs),
     )
 }
 

@@ -688,6 +688,13 @@ fn argparse_width() -> usize {
 }
 
 fn terminal_columns() -> Option<usize> {
+    if let Ok(raw) = std::env::var("COLUMNS") {
+        if let Ok(cols) = raw.parse::<usize>() {
+            if cols > 0 {
+                return Some(cols);
+            }
+        }
+    }
     if unsafe { libc_isatty(1) } == 0 {
         return None;
     }
