@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 66
-- Not rewritten: 42
+- Rewritten in Rust: 67
+- Not rewritten: 41
 
 ## Blood (9)
 
@@ -634,7 +634,17 @@ same schema message. A missing file reports the same path error. With
 PyYAML or jsonschema absent, both exit 4 with the install message.
 No-args, `--help`, and `--bogus` print nothing and exit 0.
 
-## Not rewritten (42)
+### `scripts/board_qc.py` -> `rust/ports/board_qc.rs`
+
+Compared `--help`, missing `--input`, `--bogus`, a missing input, a
+list-valued input, a missing case, a written `--out` file, and all 19
+cases on the copied `evals/fixtures/ep01/board_gate_cases.yaml` fixture.
+Stdout, stderr, exit code, and the written file matched. Harness calls
+`carrier_for`, `prep_effects`, and `blocks_video_packet` matched on
+reference, identity, start-frame, contradicted-hand, and receipt cases,
+including a receipt that stops matching after the character locks change.
+
+## Not rewritten (41)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -643,7 +653,6 @@ continues on this branch.
 - `scripts/adapt_provider.py`: verified port not completed
 - `scripts/board_image_gate.py`: verified port not completed
 - `scripts/board_pixels.py`: verified port not completed
-- `scripts/board_qc.py`: verified port not completed. The CLI matched all 19 copied board-gate cases, `--help`, a missing input, a missing case, and a written `--out` file. `prep_effects` still asks Python `board_receipt.matches` when a start-frame receipt is present, so the port is not counted.
 - `scripts/board_vision.py`: verified port not completed
 - `scripts/build_model_adapter_packet.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed

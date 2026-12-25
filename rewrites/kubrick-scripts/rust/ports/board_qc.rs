@@ -413,34 +413,533 @@ fn image_status(frame: &Value, lock_id: &str, text: &str, lock: Option<&Value>) 
     ("unverified".into(), None, Some("BOARD_LOCK_UNVERIFIED".into()), None)
 }
 
-fn receipt_matches(document: &Value, frame: &Value, lock_id: &str, owner: Option<&str>) -> bool {
-    let script = r#"
-import json, sys
-sys.path.insert(0, "src")
-from kubrick.gates.board_receipt import matches
-payload = json.load(sys.stdin)
-print(json.dumps(matches(payload["document"], payload["frame"], payload["lock_id"], payload.get("owner"))))
-"#;
-    let payload = Value::Map(vec![
-        ("document".into(), document.clone()),
-        ("frame".into(), frame.clone()),
-        ("lock_id".into(), Value::Str(lock_id.into())),
-        ("owner".into(), owner.map(|s| Value::Str(s.into())).unwrap_or(Value::Null)),
-    ]);
-    let mut child = std::process::Command::new("python3")
-        .args(["-c", script])
-        .current_dir(skill_root())
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-    let Ok(mut child) = child else { return false };
-    if let Some(stdin) = child.stdin.as_mut() {
-        use std::io::Write;
-        let _ = stdin.write_all(dumps_indent2(&payload).as_bytes());
+fn as_text(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::Str(s)) => s.trim().to_string(),
+        _ => String::new(),
     }
-    let Ok(output) = child.wait_with_output() else { return false };
-    matches!(parse_json(String::from_utf8_lossy(&output.stdout).trim()), Ok(Value::Bool(true)))
+}
+
+fn resolve_path(path: &str, base: &Path) -> PathBuf {
+    let candidate = PathBuf::from(path);
+    if candidate.is_absolute() { candidate } else { base.join(candidate) }
+}
+
+fn file_sha256(path: &Path) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    Some(sha256_hex(&bytes))
+}
+
+fn fingerprint(value: &Value) -> String {
+    sha256_hex(dumps_sorted_compact(value).as_bytes())
+}
+
+fn board_source(frame: &Value, base: &Path) -> Option<PathBuf> {
+    let start = frame.get("start_frame").cloned().unwrap_or(Value::Map(vec![]));
+    let explicit = {
+        let a = as_text(frame.get("board_image"));
+        if a.is_empty() { as_text(start.get("board_image")) } else { a }
+    };
+    if !explicit.is_empty() {
+        return Some(resolve_path(&explicit, base));
+    }
+    let asset = as_text(start.get("asset"));
+    if asset.is_empty() { return None; }
+    let resolved = resolve_path(&asset, base);
+    let suffix = resolved.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+    if matches!(suffix.as_str(), "png" | "jpg" | "jpeg" | "webp") && resolved.is_file() {
+        Some(resolved)
+    } else {
+        None
+    }
+}
+
+fn on_screen(frame: &Value, names: &[String]) -> Vec<String> {
+    if let Some(Value::List(cast)) = frame.get("cast") {
+        let present: Vec<String> = cast.iter().map(py_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        return names.iter().filter(|n| present.iter().any(|p| p == *n)).cloned().collect();
+    }
+    if let Some(Value::List(chars)) = frame.get("characters") {
+        let present: Vec<String> = chars.iter().map(py_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        if !present.is_empty() {
+            return names.iter().filter(|n| present.iter().any(|p| p == *n)).cloned().collect();
+        }
+    }
+    names.to_vec()
+}
+
+fn identity_views(spec: &Value, base: &Path) -> Vec<PathBuf> {
+    let pack = spec.get("ref_pack").cloned().unwrap_or(Value::Map(vec![]));
+    let mut found = Vec::new();
+    for group in ["views", "head_lock"] {
+        let raw = pack.get(group).cloned().unwrap_or(Value::Null);
+        let rows = match raw {
+            Value::Map(_) => vec![raw],
+            Value::List(items) => items,
+            _ => vec![],
+        };
+        for row in rows {
+            let role = {
+                let text = as_text(row.get("ref_role"));
+                if text.is_empty() { "identity".into() } else { text }
+            };
+            let path = as_text(row.get("path"));
+            if !path.is_empty() && role == "identity" {
+                found.push(resolve_path(&path, base));
+            }
+        }
+    }
+    found
+}
+
+fn split_lock_clauses(text: &str) -> Vec<String> {
+    let trimmed = text.trim().trim_end_matches('.').to_string();
+    let chars: Vec<char> = trimmed.chars().collect();
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let sep = chars[i] == ',' || chars[i] == ';';
+        let and = i + 3 <= chars.len()
+            && chars[i..].iter().take(3).map(|c| c.to_ascii_lowercase()).collect::<String>() == "and"
+            && (i == 0 || chars[i - 1].is_whitespace())
+            && chars.get(i + 3).map(|c| c.is_whitespace()).unwrap_or(false);
+        if sep || and {
+            let piece = current.trim().to_string();
+            if !piece.is_empty() { parts.push(piece); }
+            current.clear();
+            i += if and { 3 } else { 1 };
+            while i < chars.len() && chars[i].is_whitespace() { i += 1; }
+            continue;
+        }
+        current.push(chars[i]);
+        i += 1;
+    }
+    let piece = current.trim().to_string();
+    if !piece.is_empty() { parts.push(piece); }
+    let mut clauses: Vec<String> = Vec::new();
+    for part in parts {
+        let lower = part.to_lowercase();
+        let starts = lower.starts_with("no ") || lower.starts_with("not ") || lower.starts_with("never ") || lower.contains(" never ");
+        if !clauses.is_empty() && !starts {
+            let last = clauses.len() - 1;
+            clauses[last] = format!("{}, {}", clauses[last], part);
+        } else {
+            clauses.push(part);
+        }
+    }
+    clauses
+}
+
+fn base_verb(verb: &str) -> String {
+    let lowered = verb.to_lowercase();
+    if lowered == "has" { return "have".into(); }
+    if lowered == "does" { return "do".into(); }
+    if lowered == "goes" { return "go".into(); }
+    if lowered.ends_with("ies") && verb.len() > 4 { return format!("{}y", &verb[..verb.len()-3]); }
+    if ["ches","shes","xes","sses","zes"].iter().any(|s| lowered.ends_with(s)) { return verb[..verb.len()-2].to_string(); }
+    if lowered.ends_with('s') && !lowered.ends_with("ss") { return verb[..verb.len()-1].to_string(); }
+    verb.to_string()
+}
+
+fn clause_question(clause: &str) -> (String, String) {
+    let lowered = clause.to_lowercase();
+    for neg in ["no ", "not "] {
+        if lowered.starts_with(neg) {
+            return (format!("Does the character show any {}?", clause[neg.len()..].trim()), "no".into());
+        }
+    }
+    if let Some(idx) = lowered.find(" never ") {
+        let subject = clause[..idx].trim();
+        let rest = clause[idx + 7..].trim();
+        let mut words = rest.split_whitespace();
+        let verb = words.next().unwrap_or("");
+        let tail = rest[verb.len()..].trim_end();
+        let subj_words: Vec<&str> = subject.split_whitespace().collect();
+        let question = if subj_words.len() > 1 && matches!(subj_words.last().map(|s| s.to_lowercase()).as_deref(), Some("is" | "are")) {
+            let copula = subj_words.last().unwrap();
+            let mut cap = copula.to_lowercase();
+            if let Some(first) = cap.get_mut(0..1) { first.make_ascii_uppercase(); }
+            format!("{cap} {} {verb}{tail}?", subj_words[..subj_words.len()-1].join(" "))
+        } else {
+            let head = subj_words.last().copied().unwrap_or("").to_lowercase();
+            let plural = head.ends_with('s') && !head.ends_with("ss");
+            format!("{} {subject} {}{tail}?", if plural { "Do" } else { "Does" }, base_verb(verb))
+        };
+        return (question, "no".into());
+    }
+    let finite = ["is","are","has","have","stays","stay"].iter().any(|w| lowered.split(|c: char| !c.is_alphanumeric()).any(|p| p == *w));
+    if finite {
+        (format!("Is it true in this image that {clause}?"), "yes".into())
+    } else {
+        (format!("Does the character show {clause}?"), "yes".into())
+    }
+}
+
+fn severity_of(row: &Value, question: &str, inherited: Option<&Value>) -> Option<String> {
+    let raw = row.get("severity").or(inherited);
+    let Some(raw) = raw else {
+        let lower = question.to_lowercase();
+        return Some(if lower.split(|c: char| !c.is_alphanumeric()).any(|p| p == "left" || p == "right") { "warn".into() } else { "block".into() });
+    };
+    if matches!(raw, Value::Null) {
+        let lower = question.to_lowercase();
+        return Some(if lower.split(|c: char| !c.is_alphanumeric()).any(|p| p == "left" || p == "right") { "warn".into() } else { "block".into() });
+    }
+    let value = py_str(raw).trim().to_lowercase();
+    if value == "block" || value == "warn" { Some(value) } else { None }
+}
+
+fn check_row(lock_id: &str, question: &str, expect: &str, severity: &str, part: &str, source: &str) -> Value {
+    Value::Map(vec![
+        ("lock_id".into(), Value::Str(lock_id.into())),
+        ("question".into(), Value::Str(question.into())),
+        ("expect".into(), Value::Str(expect.into())),
+        ("severity".into(), Value::Str(severity.into())),
+        ("part".into(), Value::Str(part.into())),
+        ("lock_text".into(), Value::Str(source.into())),
+    ])
+}
+
+fn invalid_check(lock_id: &str, question: &str, error: &str) -> Value {
+    Value::Map(vec![
+        ("lock_id".into(), Value::Str(lock_id.into())),
+        ("question".into(), Value::Str(question.into())),
+        ("expect".into(), Value::Str(String::new())),
+        ("severity".into(), Value::Str("block".into())),
+        ("part".into(), Value::Str(String::new())),
+        ("lock_text".into(), Value::Str(question.into())),
+        ("error".into(), Value::Str(error.into())),
+    ])
+}
+
+fn expect_text(raw: Option<&Value>) -> String {
+    match raw {
+        Some(Value::Bool(true)) => "yes".into(),
+        Some(Value::Bool(false)) => "no".into(),
+        None | Some(Value::Null) => "yes".into(),
+        Some(Value::Str(s)) if s.is_empty() => "yes".into(),
+        Some(other) => py_str(other).trim().to_lowercase(),
+    }
+}
+
+fn explicit_checks(lock_id: &str, rows: &[Value], inherited: Option<&Value>) -> Vec<Value> {
+    let mut found = Vec::new();
+    for (offset, row) in rows.iter().enumerate() {
+        let index = offset + 1;
+        if row.as_map().is_none() {
+            found.push(invalid_check(lock_id, "", &format!("check {index} is not a mapping")));
+            continue;
+        }
+        let question = row.get("question").map(py_str).unwrap_or_default().trim().to_string();
+        let expect = expect_text(row.get("expect"));
+        let severity = severity_of(row, &question, inherited);
+        if question.is_empty() {
+            found.push(invalid_check(lock_id, "", &format!("check {index} has no question")));
+        } else if expect != "yes" && expect != "no" {
+            found.push(invalid_check(lock_id, &question, &format!("expect must be yes or no, not {}", py_repr_board(row.get("expect")))));
+        } else if severity.is_none() {
+            let raw = row.get("severity").or(inherited);
+            found.push(invalid_check(lock_id, &question, &format!("severity must be block or warn, not {}", py_repr_board(raw))));
+        } else {
+            found.push(check_row(lock_id, &question, &expect, &severity.unwrap(), &index.to_string(), &question));
+        }
+    }
+    found
+}
+
+fn py_repr_board(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => "None".into(),
+        Some(Value::Bool(true)) => "True".into(),
+        Some(Value::Bool(false)) => "False".into(),
+        Some(Value::Str(s)) => format!("'{s}'"),
+        Some(other) => py_str(other),
+    }
+}
+
+fn atomic_checks(name: &str, lock_id: &str, text: &str, severity: Option<&Value>) -> Vec<Value> {
+    let mut found = Vec::new();
+    for (offset, clause) in split_lock_clauses(text).into_iter().enumerate() {
+        let (body, expect) = clause_question(&clause);
+        let question = format!("Answer only yes or no. Look at the character {name} in this image. {body}");
+        let row = Value::Map(vec![("severity".into(), severity.cloned().unwrap_or(Value::Null))]);
+        let level = severity_of(&row, &body, None);
+        if level.is_none() {
+            found.push(invalid_check(lock_id, &question, &format!("severity must be block or warn, not {}", py_repr_board(severity))));
+            continue;
+        }
+        found.push(check_row(lock_id, &question, &expect, &level.unwrap(), &(offset + 1).to_string(), text));
+    }
+    found
+}
+
+fn lock_text(row: &Value) -> String {
+    let negative = as_text(row.get("negative"));
+    if !negative.is_empty() { return negative; }
+    let positive = as_text(row.get("positive"));
+    if !positive.is_empty() { return positive; }
+    as_text(row.get("text"))
+}
+
+fn lock_questions(document: &Value, name: &str, spec: &Value) -> Vec<Value> {
+    let mut rows = Vec::new();
+    for key in ["character_locks", "locks"] {
+        if let Some(Value::List(items)) = spec.get(key) {
+            for item in items {
+                if let Value::Str(text) = item {
+                    if !text.trim().is_empty() { rows.push((text.trim().to_string(), text.trim().to_string(), Value::Map(vec![]))); }
+                } else if item.as_map().is_some() {
+                    let text = lock_text(item);
+                    if !text.is_empty() || item.get("checks").is_some() {
+                        let id = as_text(item.get("id"));
+                        rows.push((if id.is_empty() { text.clone() } else { id }, text, item.clone()));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(Value::List(items)) = document.get("locks") {
+        for item in items {
+            if item.as_map().is_none() { continue; }
+            if as_text(item.get("character")) != name { continue; }
+            let text = lock_text(item);
+            if !text.is_empty() || item.get("checks").is_some() {
+                let id = as_text(item.get("id"));
+                rows.push((if id.is_empty() { text.clone() } else { id }, text, item.clone()));
+            }
+        }
+    }
+    let mut candidates = Vec::new();
+    for (lock_id, text, row) in rows {
+        if let Some(Value::List(checks)) = row.get("checks") {
+            candidates.extend(explicit_checks(&lock_id, checks, row.get("severity")));
+        } else if !text.is_empty() {
+            candidates.extend(atomic_checks(name, &lock_id, &text, row.get("severity")));
+        }
+    }
+    if let Some(Value::List(items)) = spec.get("board_checks") {
+        for item in items {
+            if item.as_map().is_none() { continue; }
+            let question = as_text(item.get("question"));
+            let id = as_text(item.get("id"));
+            candidates.extend(explicit_checks(if id.is_empty() { &question } else { &id }, &[item.clone()], None));
+        }
+    }
+    let mut questions = Vec::new();
+    let mut seen: Vec<(String, usize)> = Vec::new();
+    for check in candidates {
+        let key = check.get("question").map(py_str).unwrap_or_default().to_lowercase();
+        if check.get("error").is_some() {
+            questions.push(check);
+            continue;
+        }
+        if let Some((_, idx)) = seen.iter().find(|(k, _)| k == &key) {
+            let first = questions[*idx].clone();
+            if first.get("expect") != check.get("expect") {
+                questions.push(invalid_check(
+                    &check.get("lock_id").map(py_str).unwrap_or_default(),
+                    &check.get("question").map(py_str).unwrap_or_default(),
+                    &format!(
+                        "the same question expects {} for lock '{}' and {} for lock '{}'",
+                        first.get("expect").map(py_str).unwrap_or_default(),
+                        first.get("lock_id").map(py_str).unwrap_or_default(),
+                        check.get("expect").map(py_str).unwrap_or_default(),
+                        check.get("lock_id").map(py_str).unwrap_or_default(),
+                    ),
+                ));
+            } else if check.get("severity").and_then(|v| v.as_str()) == Some("block") {
+                if let Value::Map(map) = &mut questions[*idx] {
+                    map_set(map, "severity", Value::Str("block".into()));
+                }
+            }
+        } else {
+            seen.push((key, questions.len()));
+            questions.push(check);
+        }
+    }
+    questions
+}
+
+fn identity_threshold(document: &Value, spec: &Value, explicit: Option<&Value>) -> Value {
+    let pack = spec.get("ref_pack").cloned().unwrap_or(Value::Map(vec![]));
+    let gate = document.get("board_image_gate").cloned().unwrap_or(Value::Map(vec![]));
+    let candidates = [
+        ("--board-identity-threshold", explicit.cloned()),
+        ("ref_pack.identity_threshold", pack.get("identity_threshold").cloned()),
+        ("board_image_gate.identity_threshold", gate.get("identity_threshold").cloned()),
+    ];
+    for (source, raw) in candidates {
+        let Some(raw) = raw else { continue };
+        if matches!(raw, Value::Null) { continue; }
+        let value = as_number_qc(Some(&raw));
+        let Some(value) = value.filter(|v| *v > 0.0 && *v <= 1.0) else {
+            return Value::Str(format!("{source} must be a number above 0 and at most 1"));
+        };
+        return if value.fract() == 0.0 { Value::Int(value as i64) } else { Value::Float(value) };
+    }
+    Value::Float(0.50)
+}
+
+fn hold_names(value: Option<&Value>) -> Vec<String> {
+    match value {
+        Some(Value::Str(text)) if !text.trim().is_empty() => vec![text.trim().to_string()],
+        Some(Value::List(items)) => items.iter().filter_map(|i| i.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+        _ => vec![],
+    }
+}
+
+fn lock_applies(document: &Value, frame: &Value, lock: &Value) -> bool {
+    let owner = as_text(lock.get("character"));
+    if !owner.is_empty() {
+        let mode_absent = frame.get("cast").is_none() && frame.get("characters").is_none();
+        let present = on_screen(frame, &[owner.clone()]);
+        if !mode_absent && !present.iter().any(|n| n == &owner) {
+            // on_screen with one name returns that name only if present or if nobody is named.
+            let named = frame.get("cast").is_some() || matches!(frame.get("characters"), Some(Value::List(items)) if items.iter().any(|i| !py_str(i).trim().is_empty()));
+            if named && !present.iter().any(|n| n == &owner) { return false; }
+        }
+    }
+    let mut labels = Vec::new();
+    if let Some(Value::List(frames)) = document.get("frames") {
+        if let Some(index) = frames.iter().position(|item| item == frame) {
+            let item = &frames[index];
+            let id = match item.get("frame_id") {
+                Some(Value::Str(s)) if !s.trim().is_empty() => s.trim().to_string(),
+                _ => format!("frame-{:03}", index + 1),
+            };
+            labels.push(id);
+            if let Some(Value::Str(shot)) = item.get("shot_id") {
+                if !shot.trim().is_empty() { labels.push(shot.trim().to_string()); }
+            }
+        }
+    }
+    if labels.is_empty() {
+        for key in ["frame_id", "shot_id"] {
+            if let Some(Value::Str(s)) = frame.get(key) {
+                if !s.trim().is_empty() { labels.push(s.trim().to_string()); }
+            }
+        }
+    }
+    let characters = match frame.get("cast").or_else(|| frame.get("characters")) {
+        Some(Value::List(items)) => items.iter().map(py_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>(),
+        _ => vec![],
+    };
+    let location = match call_hold_scope("shot_location", document, frame) {
+        Value::Str(s) => s,
+        _ => String::new(),
+    };
+    let view = match call_hold_scope("frame_view", document, frame) {
+        Value::Str(s) => s,
+        _ => String::new(),
+    };
+    let scope = lock.get("scope").cloned().unwrap_or(Value::Null);
+    let locs = hold_names(scope.get("locations"));
+    let shots = hold_names(scope.get("shots"));
+    let chars = hold_names(scope.get("characters"));
+    if !locs.is_empty() && !locs.iter().any(|n| n == &location) { return false; }
+    if !shots.is_empty() && !shots.iter().any(|n| labels.iter().any(|l| l == n)) { return false; }
+    if !chars.is_empty() && !chars.iter().any(|n| characters.iter().any(|c| c == n)) { return false; }
+    let views = hold_names(lock.get("views"));
+    if !views.is_empty() && !views.iter().any(|n| n == &view) { return false; }
+    true
+}
+
+fn call_hold_scope(call: &str, document: &Value, frame: &Value) -> Value {
+    let output = std::process::Command::new(sibling("hold_scope"))
+        .args(["--call", call, "--json", &dumps_sorted_compact(&Value::Map(vec![
+            ("document".into(), document.clone()),
+            ("frame".into(), frame.clone()),
+        ]))])
+        .output();
+    let Ok(output) = output else { return Value::Null };
+    parse_json(String::from_utf8_lossy(&output.stdout).trim()).unwrap_or(Value::Null)
+}
+
+fn receipt_matches(document: &Value, frame: &Value, lock_id: &str, owner: Option<&str>) -> bool {
+    let Some(receipt) = frame.get("board_receipt") else { return false };
+    if receipt.get("status").and_then(|v| v.as_str()) != Some("PASS") || receipt.get("opt_out").map(|v| v.truthy()).unwrap_or(false) {
+        return false;
+    }
+    let shot = frame.get("shot_id").or_else(|| frame.get("frame_id")).map(py_str).unwrap_or_default();
+    let Some(Value::List(checks)) = receipt.get("checks") else { return false };
+    if checks.is_empty() || checks.iter().any(|c| c.as_map().is_none() || !matches!(c.get("status").and_then(|v| v.as_str()), Some("PASS" | "WARN"))) {
+        return false;
+    }
+    let matching: Vec<&Value> = checks.iter().filter(|c| {
+        c.get("check").and_then(|v| v.as_str()) == Some("lock_detail")
+            && c.get("lock_id").map(py_str).unwrap_or_default() == lock_id
+            && (owner.is_none() || owner == c.get("character").and_then(|v| v.as_str()))
+    }).collect();
+    if matching.is_empty() || matching.iter().any(|c| c.get("status").and_then(|v| v.as_str()) != Some("PASS")) {
+        return false;
+    }
+    let Some(config) = receipt.get("config") else { return false };
+    let base = PathBuf::from(receipt.get("base_dir").and_then(|v| v.as_str()).unwrap_or(""));
+    let Some(current) = binding(document, frame, &shot, &base, config) else { return false };
+    if receipt.get("inputs") != Some(&current) { return false; }
+    let digest = fingerprint(&Value::List(vec![current, Value::List(checks.clone())]));
+    receipt.get("digest").and_then(|v| v.as_str()) == Some(digest.as_str())
+}
+
+fn binding(document: &Value, frame: &Value, shot: &str, base: &Path, config: &Value) -> Option<Value> {
+    let path = board_source(frame, base)?;
+    let board_hash = file_sha256(&path)?;
+    let mut scoped = document.clone();
+    let locks = match document.get("locks") {
+        Some(Value::List(items)) => items.clone(),
+        _ => vec![],
+    };
+    let kept: Vec<Value> = locks.into_iter().filter(|lock| lock.as_map().is_some() && lock_applies(document, frame, lock)).collect();
+    if let Value::Map(map) = &mut scoped {
+        map_set(map, "locks", Value::List(kept));
+    }
+    let mut names = Vec::new();
+    if let Some(Value::Map(chars)) = scoped.get("characters") {
+        names = chars.iter().map(|(k, _)| k.clone()).collect();
+    }
+    let cast = on_screen(frame, &names);
+    let mut references = Vec::new();
+    let mut questions = Vec::new();
+    let mut thresholds = Vec::new();
+    for name in &cast {
+        let spec = scoped.get("characters").and_then(|c| c.get(name)).cloned().unwrap_or(Value::Map(vec![]));
+        let views = identity_views(&spec, base);
+        let mut hashes = Vec::new();
+        for view in views {
+            hashes.push(Value::Str(file_sha256(&view)?));
+        }
+        references.push((name.clone(), Value::List(vec![
+            spec.get("ref_pack").cloned().unwrap_or(Value::Null),
+            Value::List(hashes),
+        ])));
+        questions.push((name.clone(), Value::List(lock_questions(&scoped, name, &spec))));
+        thresholds.push((name.clone(), identity_threshold(&scoped, &spec, config.get("threshold"))));
+    }
+    let mut current_frame = Vec::new();
+    if let Some(map) = frame.as_map() {
+        for (k, v) in map {
+            if k != "board_receipt" && k != "board_evidence" {
+                current_frame.push((k.clone(), v.clone()));
+            }
+        }
+    }
+    let answers = as_text(config.get("answers_path"));
+    let answers_hash = if answers.is_empty() { Value::Null } else { Value::Str(file_sha256(&resolve_path(&answers, base))?) };
+    Some(Value::Map(vec![
+        ("answers_sha256".into(), answers_hash),
+        ("version".into(), Value::Str("board-check/2".into())),
+        ("shot".into(), Value::Str(shot.into())),
+        ("board_sha256".into(), Value::Str(board_hash)),
+        ("frame".into(), Value::Str(fingerprint(&Value::Map(current_frame)))),
+        ("lock_set".into(), Value::Str(fingerprint(&Value::List(vec![Value::Map(questions), scoped.get("locks").cloned().unwrap_or(Value::Null)])))),
+        ("ref_pack".into(), Value::Str(fingerprint(&Value::Map(references)))),
+        ("configuration".into(), Value::Str(fingerprint(&Value::List(vec![
+            config.clone(),
+            Value::Map(thresholds),
+            scoped.get("board_image_gate").cloned().unwrap_or(Value::Null),
+        ])))),
+    ]))
 }
 
 fn folded(value: &str) -> String {
@@ -519,7 +1018,7 @@ fn identity_positive(text: &str) -> bool {
 }
 
 fn reference_carries(document: &Value, frame: &Value, kind: &str, text: &str, character: Option<&str>, lock: Option<&Value>) -> bool {
-    if (kind == "identity" || kind == "wardrobe") {
+    if kind == "identity" || kind == "wardrobe" {
         let Some(character) = character else { return false };
         let feature = lock_feature(text);
         let spec = document.get("characters").and_then(|c| c.get(character)).cloned().unwrap_or(Value::Map(vec![]));
