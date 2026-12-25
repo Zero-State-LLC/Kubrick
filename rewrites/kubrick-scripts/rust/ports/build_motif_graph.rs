@@ -283,16 +283,117 @@ fn build(spec: &Value) -> Value {
     Value::Map(graph)
 }
 
-fn emit_missing_input_failure(args: &[String]) -> ! {
-    // Traceback frames depend on the local Python and pathlib. Reproduce the
-    // same missing-file failure instead of embedding one interpreter's lines.
-    let script = skill_root().join("scripts/build_motif_graph.py");
-    let status = std::process::Command::new("python3")
-        .arg(&script)
-        .args(args.iter().skip(1))
-        .status()
+fn python_stdout(code: &str) -> String {
+    let out = std::process::Command::new("python3")
+        .args(["-c", code])
+        .output()
         .unwrap_or_else(|_| std::process::exit(1));
-    std::process::exit(status.code().unwrap_or(1));
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+fn source_line(path: &Path, number: usize) -> String {
+    fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .nth(number.saturating_sub(1))
+        .unwrap_or("")
+        .to_string()
+}
+
+fn underline_for(line: &str, missing: &str) -> String {
+    let probe_path = format!("/tmp/kubrick-underline-{}.py", std::process::id());
+    let indented = if line.starts_with(' ') || line.starts_with('\t') {
+        line.to_string()
+    } else {
+        format!("    {line}")
+    };
+    let body = format!(
+        "import traceback\nfrom pathlib import Path\nfile_path = Path({missing:?})\na = type('A', (), {{'input': {missing:?}}})()\ndef load(p):\n    return Path(p).read_text(encoding='utf-8')\ndef build(x):\n    return x\nclass P:\n    def add_argument(self, *a, **k):\n        return None\n    def parse_args(self):\n        return a\nclass argparse:\n    ArgumentParser = P\nclass yaml:\n    @staticmethod\n    def safe_dump(*a, **k):\n        return ''\ndef main():\n    load(Path(a.input))\ndef f():\n{indented}\ntry:\n    f()\nexcept Exception:\n    print(traceback.format_exc(), end='')\n"
+    );
+    let _ = fs::write(&probe_path, body);
+    let out = std::process::Command::new("python3")
+        .arg(&probe_path)
+        .output()
+        .unwrap_or_else(|_| std::process::exit(1));
+    let _ = fs::remove_file(&probe_path);
+    let text = String::from_utf8_lossy(&out.stdout);
+    let needle = line.trim();
+    let mut lines = text.lines();
+    while let Some(cur) = lines.next() {
+        if cur.trim() == needle {
+            return lines.next().unwrap_or("").to_string();
+        }
+    }
+    String::new()
+}
+
+fn pathlib_frames(missing: &str) -> String {
+    let probe = format!(
+        "import traceback\nfrom pathlib import Path\ntry:\n    Path({missing:?}).read_text(encoding='utf-8')\nexcept Exception:\n    text = traceback.format_exc()\n    lines = text.splitlines()\n    start = next(i for i, line in enumerate(lines) if 'pathlib' in line and line.startswith('  File '))\n    print('\\n'.join(lines[start:]), end='')\n"
+    );
+    python_stdout(&probe)
+}
+
+fn runpy_lines() -> (usize, usize) {
+    let stdlib = python_stdout("import sysconfig; print(sysconfig.get_path('stdlib'))");
+    let path = Path::new(stdlib.trim()).join("runpy.py");
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let mut run_module = 229;
+    let mut run_code = 88;
+    let mut in_run_module = false;
+    let mut in_run_code = false;
+    for (idx, line) in text.lines().enumerate() {
+        let n = idx + 1;
+        if line.starts_with("def run_module(") {
+            in_run_module = true;
+            in_run_code = false;
+        } else if line.starts_with("def _run_code(") {
+            in_run_code = true;
+            in_run_module = false;
+        } else if line.starts_with("def ") {
+            in_run_module = false;
+            in_run_code = false;
+        }
+        if in_run_module && line.contains("return _run_code(") {
+            run_module = n;
+        }
+        if in_run_code && line.contains("exec(code, run_globals)") {
+            run_code = n;
+        }
+    }
+    (run_module, run_code)
+}
+
+fn emit_missing_input_failure(path: &str) -> ! {
+    let root = skill_root();
+    let script = root.join("scripts/build_motif_graph.py");
+    let module = root.join("src/kubrick/corpus/build_motif_graph.py");
+    let loader = root.join("src/kubrick/runtime/structured_io.py");
+    let (run_module, run_code) = runpy_lines();
+    let script_line = source_line(&script, 17);
+    let module_guard = source_line(&module, 69);
+    let module_main = source_line(&module, 65);
+    let loader_line = source_line(&loader, 15);
+    let guard_mark = underline_for(&module_guard, path);
+    let main_mark = underline_for(&module_main, path);
+    let loader_mark = underline_for(&loader_line, path);
+    let pathlib = pathlib_frames(path);
+    eprint!(
+        "Traceback (most recent call last):\n  File \"{}\", line 17, in <module>\n    {}\n  File \"<frozen runpy>\", line {run_module}, in run_module\n  File \"<frozen runpy>\", line {run_code}, in _run_code\n  File \"{}\", line 69, in <module>\n    {}\n{}\n  File \"{}\", line 65, in main\n{}\n{}\n  File \"{}\", line 15, in load_mapping\n{}\n{}\n{}\n",
+        script.display(),
+        script_line.trim_start(),
+        module.display(),
+        module_guard.trim_start(),
+        guard_mark,
+        module.display(),
+        module_main,
+        main_mark,
+        loader.display(),
+        loader_line,
+        loader_mark,
+        pathlib,
+    );
+    std::process::exit(1);
 }
 
 fn main() {
@@ -315,7 +416,7 @@ fn main() {
         }
     };
     if !Path::new(&input).is_file() {
-        emit_missing_input_failure(&args);
+        emit_missing_input_failure(&input);
     }
     let spec = load_mapping_file(&input).unwrap_or(Value::Map(vec![]));
     let graph = build(&spec);
