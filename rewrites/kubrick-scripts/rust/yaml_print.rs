@@ -6,10 +6,18 @@ fn pyyaml_plain_ok(s: &str) -> bool {
     if matches!(lower.as_str(), "null" | "~" | "true" | "false" | "yes" | "no" | "on" | "off" | "y" | "n") {
         return false;
     }
-    if s.parse::<f64>().is_ok() {
-        return false;
+    if s.contains('.') || matches!(s, ".inf" | ".nan" | "+.inf" | "-.inf") {
+        if s.parse::<f64>().is_ok() || matches!(s, ".inf" | ".nan" | "+.inf" | "-.inf" | ".Inf" | ".NaN") {
+            return false;
+        }
     }
     if s.split(':').count() == 2 && s.split(':').all(|part| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit())) {
+        return false;
+    }
+    if s.len() == 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' && s.bytes().enumerate().all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit()) {
+        return false;
+    }
+    if s.len() > 1 && s.starts_with('0') && s.chars().all(|ch| ch.is_ascii_digit()) {
         return false;
     }
     let first = s.chars().next().unwrap();
@@ -307,7 +315,11 @@ impl YamlWriter {
 }
 
 fn emit_yaml_string(s: &str, column: usize, indent: usize) -> String {
-    let style = analyze_yaml_scalar(s);
+    let mut style = analyze_yaml_scalar(s);
+    if s.chars().any(|ch| !('\u{20}'..='\u{7e}').contains(&ch)) {
+        style.plain = false;
+        style.single = false;
+    }
     if style.plain {
         return pyyaml_fold(s, column, indent);
     }

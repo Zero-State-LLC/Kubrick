@@ -29,7 +29,7 @@ fn sibling(name: &str) -> PathBuf {
 
 fn call_port(name: &str, call: &str, payload: &Value) -> Value {
     let output = std::process::Command::new(sibling(name))
-        .args(["--call", call, "--json", &dumps_sorted_compact(payload)])
+        .args(["--call", call, "--json", &dumps_indent2(payload)])
         .output()
         .unwrap_or_else(|_| { eprintln!("shot_plan could not run {name}"); std::process::exit(1); });
     if !output.status.success() {

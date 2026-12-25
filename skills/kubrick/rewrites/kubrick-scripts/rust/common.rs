@@ -814,6 +814,69 @@ fn split_yaml_key(t: &str) -> Option<(String, &str)> {
     None
 }
 
+fn unescape_yaml_double(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '\\' || i + 1 >= chars.len() {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let next = chars[i + 1];
+        match next {
+            '0' => out.push('\0'),
+            'a' => out.push('\u{7}'),
+            'b' => out.push('\u{8}'),
+            't' | '\t' => out.push('\t'),
+            'n' => out.push('\n'),
+            'v' => out.push('\u{b}'),
+            'f' => out.push('\u{c}'),
+            'r' => out.push('\r'),
+            'e' => out.push('\u{1b}'),
+            ' ' => out.push(' '),
+            '"' => out.push('"'),
+            '/' => out.push('/'),
+            '\\' => out.push('\\'),
+            'N' => out.push('\u{85}'),
+            '_' => out.push('\u{a0}'),
+            'L' => out.push('\u{2028}'),
+            'P' => out.push('\u{2029}'),
+            'x' if i + 3 < chars.len() => {
+                let hex: String = chars[i + 2..i + 4].iter().collect();
+                if let Ok(n) = u32::from_str_radix(&hex, 16) {
+                    if let Some(ch) = char::from_u32(n) { out.push(ch); }
+                    i += 4;
+                    continue;
+                }
+                out.push(next);
+            }
+            'u' if i + 5 < chars.len() => {
+                let hex: String = chars[i + 2..i + 6].iter().collect();
+                if let Ok(n) = u32::from_str_radix(&hex, 16) {
+                    if let Some(ch) = char::from_u32(n) { out.push(ch); }
+                    i += 6;
+                    continue;
+                }
+                out.push(next);
+            }
+            'U' if i + 9 < chars.len() => {
+                let hex: String = chars[i + 2..i + 10].iter().collect();
+                if let Ok(n) = u32::from_str_radix(&hex, 16) {
+                    if let Some(ch) = char::from_u32(n) { out.push(ch); }
+                    i += 10;
+                    continue;
+                }
+                out.push(next);
+            }
+            other => out.push(other),
+        }
+        i += 2;
+    }
+    out
+}
+
 fn parse_yaml_scalar(s: &str) -> Value {
     let t = s.trim();
     if t == "null" || t == "~" || t.is_empty() {
@@ -831,14 +894,22 @@ fn parse_yaml_scalar(s: &str) -> Value {
     if t.starts_with('{') && t.ends_with('}') {
         return parse_flow_map(t);
     }
-    if (t.starts_with('\'') && t.ends_with('\'')) || (t.starts_with('"') && t.ends_with('"')) {
-        return Value::Str(t[1..t.len() - 1].to_string());
+    if t.starts_with('\'') && t.ends_with('\'') && t.len() >= 2 {
+        return Value::Str(t[1..t.len() - 1].replace("''", "'"));
+    }
+    if t.starts_with('"') && t.ends_with('"') && t.len() >= 2 {
+        return Value::Str(unescape_yaml_double(&t[1..t.len() - 1]));
     }
     if let Ok(n) = t.parse::<i64>() {
         return Value::Int(n);
     }
-    if let Ok(n) = t.parse::<f64>() {
-        if t.contains('.') || t.contains('e') || t.contains('E') {
+    if matches!(t, ".inf" | ".Inf" | ".INF" | "+.inf" | "+.Inf" | "-.inf" | "-.Inf" | ".nan" | ".NaN" | ".NAN") {
+        if let Ok(n) = t.replace(".inf", "inf").replace(".Inf", "inf").replace(".INF", "inf").replace(".nan", "nan").replace(".NaN", "nan").replace(".NAN", "nan").parse::<f64>() {
+            return Value::Float(n);
+        }
+    }
+    if t.contains('.') {
+        if let Ok(n) = t.parse::<f64>() {
             return Value::Float(n);
         }
     }

@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 73
-- Not rewritten: 35
+- Rewritten in Rust: 74
+- Not rewritten: 34
 
 ## Blood (9)
 
@@ -743,7 +743,30 @@ The port calls the verified Rust ports of `retrieve_symbolic_patterns`,
 whether PyYAML imports. It does not execute
 `scripts/retrieve_symbolic_patterns_registry.py`.
 
-## Not rewritten (35)
+### `scripts/build_model_adapter_packet.py` -> `rust/ports/build_model_adapter_packet.rs`
+
+Compared `--help`, no arguments, `--bogus`, `--graph` with no value, a
+missing graph traceback, an invalid graph, a JSON graph, and `--output`
+files. Graphs and storyboards were copied from compiles of
+`examples/signal-lantern/brief.yaml`, `examples/myslef-minder/brief.yaml`,
+and `examples/authority-transfer-storyboard/brief.yaml`, with providers
+`generic`, `keyframe`, `flux`, and `grok-imagine`. Stdout, stderr, exit
+code, and written packet files matched. With PyYAML absent, both print
+`pyyaml required` and exit 1.
+
+The port calls the verified Rust ports of `planning_fields`, `shot_plan`,
+`film_grammar`, `prompt_action`, `brief_constraints`, and `io_safety`.
+It asks `python3 -c "import yaml"` whether PyYAML imports. It does not
+execute `scripts/build_model_adapter_packet.py`. The shared YAML loader
+now keeps a graph id such as `675e886667438410` as a string and decodes
+double-quoted escapes such as `\u2014`. The shared YAML printer quotes
+ISO dates and leading-zero digit strings, and it double-quotes non-ASCII
+scalars. `shot_plan` now passes nested maps to sibling ports without
+sorting their keys. The copied signal-lantern retrieval gap report and
+the myslef-minder retime invocation still matched after those shared
+changes.
+
+## Not rewritten (34)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -753,7 +776,6 @@ continues on this branch.
 - `scripts/board_image_gate.py`: verified port not completed
 - `scripts/board_pixels.py`: verified port not completed
 - `scripts/board_vision.py`: verified port not completed
-- `scripts/build_model_adapter_packet.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed
 - `scripts/extract_forge_signals.py`: verified port not completed
 - `scripts/graph_operators.py`: verified port not completed
