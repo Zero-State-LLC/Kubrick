@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 71
-- Not rewritten: 37
+- Rewritten in Rust: 72
+- Not rewritten: 36
 
 ## Blood (9)
 
@@ -708,7 +708,25 @@ label, empty documents, and an invalid `hold_list`. Results matched.
 `compiled_prompts` now calls the Rust `storyboard_prompts` port. No-args,
 `--help`, and `-h` print nothing and exit 0.
 
-## Not rewritten (37)
+### `scripts/retrieve_symbolic_patterns.py` -> `rust/ports/retrieve_symbolic_patterns.rs`
+
+Compared `--help`, `--bogus`, `--brief` with no value, a missing brief
+traceback, `--no-cache`, `--gap-report-only`, and a cache hit on copied
+`examples/signal-lantern/brief.yaml`, `examples/myslef-minder/brief.yaml`,
+`examples/authority-transfer-storyboard/brief.yaml`, and
+`examples/signal-lantern/ambiguous-brief.yaml`. Stdout, stderr, exit code,
+and the written cache and receipt files matched after replacing the
+timestamp and the receipt filename stamp, which change on every run. With
+PyYAML absent, both print `pyyaml required. pip install pyyaml` and exit 1.
+
+The port calls the verified Rust ports of `artifact_paths` and
+`provenance`. It asks `python3 -c "import yaml"` whether PyYAML imports,
+the same dependency the original requires. It does not execute
+`scripts/retrieve_symbolic_patterns.py`. The shared YAML printer now
+quotes `N:M` scalars such as `9:16`, matching PyYAML. The copied
+myslef-minder retime output still matched after that printer change.
+
+## Not rewritten (36)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -734,7 +752,6 @@ continues on this branch.
 - `scripts/production_engine.py`: verified port not completed
 - `scripts/production_surface.py`: verified port not completed
 - `scripts/propose_pattern_evolution.py`: verified port not completed
-- `scripts/retrieve_symbolic_patterns.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
 - `scripts/script_surface.py`: verified port not completed
 - `scripts/surface_common.py`: verified port not completed

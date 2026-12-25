@@ -9,6 +9,9 @@ fn pyyaml_plain_ok(s: &str) -> bool {
     if s.parse::<f64>().is_ok() {
         return false;
     }
+    if s.split(':').count() == 2 && s.split(':').all(|part| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit())) {
+        return false;
+    }
     let first = s.chars().next().unwrap();
     if matches!(first, '!' | '&' | '*' | '?' | '|' | '>' | '\'' | '"' | '%' | '@' | '`' | ',' | '[' | ']' | '{' | '}' | '#') {
         return false;
