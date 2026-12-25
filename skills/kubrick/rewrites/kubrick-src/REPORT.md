@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 21
-- Rewritten in Rust: 10
-- Not rewritten: 31
+- Rewritten in Rust: 12
+- Not rewritten: 29
 
 ## Blood (15)
 
@@ -142,18 +142,25 @@ Verification: default corpus PASS matched stdout and exit code.
 Port: `rewrites/kubrick-src/rust/large/src/bin/adapt_provider.rs`
 Verification: copied compile packet matched stdout and exit code for `generic` and `flux`. The keyframe provider path was not compared.
 
+### `src/kubrick/runtime/validate_hermes_skill.py`
+Port: `rewrites/kubrick-src/rust/large/src/bin/validate_hermes_skill.rs`
+Verification: default repo skill-contract run matched stdout, stderr, and exit code.
+
+### `src/kubrick/corpus/symbolic_ledger.py`
+Port: `rewrites/kubrick-src/rust/large/src/bin/symbolic_ledger.rs`
+Verification: `audit` and `export-retrieval` on the authority-transfer ledger matched stdout and exit code. `init --project-id demo` matched the written ledger after normalizing `updated_at`, which Python sets from the current clock.
+
 ### `src/kubrick/adapters/build_model_adapter_packet.py`
 Port: `rewrites/kubrick-src/rust/large/src/bin/build_model_adapter_packet.rs`
 Verification: copied motif graph with provider `generic` matched stdout YAML and exit code.
 
-## Not rewritten (31)
+## Not rewritten (29)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
 - `src/kubrick/corpus/propose_pattern_evolution.py`: proposal-only YAML/hash workflow. Not ported or verified.
 - `src/kubrick/corpus/retrieve_symbolic_patterns.py`: retrieval with YAML, regex, datetime, and hashes. Not ported or verified.
 - `src/kubrick/corpus/retrieve_symbolic_patterns_registry.py`: registry retrieval with YAML, datetime, and hashes. Not ported or verified.
-- `src/kubrick/corpus/symbolic_ledger.py`: YAML ledger CLI. Not ported or verified.
 - `src/kubrick/gates/board_image_gate.py`: board gate with datetime and Kubrick vision imports. Not ported or verified.
 - `src/kubrick/plan/kubrick_compile.py`: compiler using YAML, jsonschema, and subprocesses. Not ported or verified.
 - `src/kubrick/providers/video_cues.py`: video cue planner. Not ported or verified.
@@ -169,7 +176,6 @@ Each path below is still Python-only. The reason is why a faithful Blood or Rust
 - `src/kubrick/runtime/run_hermes_evals.py`: eval suite that subprocesses other Python scripts and writes `out/`. Not ported or verified.
 - `src/kubrick/runtime/telemetry_cli.py`: telemetry CLI. Not ported or verified.
 - `src/kubrick/runtime/validate_artifact.py`: jsonschema Draft 2020-12 validator. Not ported or verified.
-- `src/kubrick/runtime/validate_hermes_skill.py`: skill-contract validator using AST and regex. Not ported or verified.
 - `src/kubrick/surfaces/design_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/generate_design_spec.py`: design-spec generator. Not ported or verified.
 - `src/kubrick/surfaces/image_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
