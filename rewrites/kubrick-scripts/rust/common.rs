@@ -1,0 +1,917 @@
+// Shared JSON, YAML, SHA-256, and CLI helpers for Kubrick Rust ports.
+// No crates. YAML dump aims at PyYAML 6 safe_dump(..., sort_keys=False).
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    List(Vec<Value>),
+    Map(Vec<(String, Value)>),
+}
+
+impl Value {
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Value::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+    pub fn as_map(&self) -> Option<&Vec<(String, Value)>> {
+        match self {
+            Value::Map(m) => Some(m),
+            _ => None,
+        }
+    }
+    pub fn as_list(&self) -> Option<&Vec<Value>> {
+        match self {
+            Value::List(v) => Some(v),
+            _ => None,
+        }
+    }
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.as_map()?.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+    pub fn get_str(&self, key: &str) -> String {
+        match self.get(key) {
+            Some(Value::Str(s)) => s.clone(),
+            Some(Value::Int(n)) => n.to_string(),
+            Some(Value::Float(n)) => format_float(*n),
+            Some(Value::Bool(b)) => b.to_string(),
+            _ => String::new(),
+        }
+    }
+    pub fn truthy(&self) -> bool {
+        match self {
+            Value::Null => false,
+            Value::Bool(b) => *b,
+            Value::Int(n) => *n != 0,
+            Value::Float(n) => *n != 0.0,
+            Value::Str(s) => !s.is_empty(),
+            Value::List(v) => !v.is_empty(),
+            Value::Map(m) => !m.is_empty(),
+        }
+    }
+}
+
+pub fn map_set(map: &mut Vec<(String, Value)>, key: &str, value: Value) {
+    if let Some(slot) = map.iter_mut().find(|(k, _)| k == key) {
+        slot.1 = value;
+    } else {
+        map.push((key.to_string(), value));
+    }
+}
+
+pub fn format_float(n: f64) -> String {
+    if n.fract() == 0.0 && n.is_finite() {
+        format!("{:.1}", n)
+    } else {
+        let s = format!("{}", n);
+        s
+    }
+}
+
+// ---------- JSON ----------
+
+pub fn parse_json(text: &str) -> Result<Value, String> {
+    let mut p = JsonParser {
+        b: text.as_bytes(),
+        i: 0,
+    };
+    p.skip();
+    let v = p.value()?;
+    p.skip();
+    Ok(v)
+}
+
+struct JsonParser<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl<'a> JsonParser<'a> {
+    fn skip(&mut self) {
+        while self.i < self.b.len() && self.b[self.i].is_ascii_whitespace() {
+            self.i += 1;
+        }
+    }
+    fn value(&mut self) -> Result<Value, String> {
+        self.skip();
+        if self.i >= self.b.len() {
+            return Err("unexpected end of JSON".into());
+        }
+        match self.b[self.i] {
+            b'n' => {
+                self.expect(b"null")?;
+                Ok(Value::Null)
+            }
+            b't' => {
+                self.expect(b"true")?;
+                Ok(Value::Bool(true))
+            }
+            b'f' => {
+                self.expect(b"false")?;
+                Ok(Value::Bool(false))
+            }
+            b'"' => Ok(Value::Str(self.string()?)),
+            b'[' => self.array(),
+            b'{' => self.object(),
+            _ => self.number(),
+        }
+    }
+    fn expect(&mut self, lit: &[u8]) -> Result<(), String> {
+        if self.b[self.i..].starts_with(lit) {
+            self.i += lit.len();
+            Ok(())
+        } else {
+            Err("invalid JSON literal".into())
+        }
+    }
+    fn string(&mut self) -> Result<String, String> {
+        self.i += 1;
+        let mut out = String::new();
+        while self.i < self.b.len() {
+            let c = self.b[self.i];
+            self.i += 1;
+            if c == b'"' {
+                return Ok(out);
+            }
+            if c == b'\\' {
+                if self.i >= self.b.len() {
+                    break;
+                }
+                let e = self.b[self.i];
+                self.i += 1;
+                match e {
+                    b'"' | b'\\' | b'/' => out.push(e as char),
+                    b'n' => out.push('\n'),
+                    b'r' => out.push('\r'),
+                    b't' => out.push('\t'),
+                    b'u' => {
+                        if self.i + 4 <= self.b.len() {
+                            let hex = std::str::from_utf8(&self.b[self.i..self.i + 4]).unwrap_or("0000");
+                            if let Ok(cp) = u32::from_str_radix(hex, 16) {
+                                if let Some(ch) = char::from_u32(cp) {
+                                    out.push(ch);
+                                }
+                            }
+                            self.i += 4;
+                        }
+                    }
+                    _ => out.push(e as char),
+                }
+            } else {
+                out.push(c as char);
+                // handle utf-8 properly
+                if c >= 0x80 {
+                    out.pop();
+                    let start = self.i - 1;
+                    let mut end = self.i;
+                    while end < self.b.len() && (self.b[end] & 0b1100_0000) == 0b1000_0000 {
+                        end += 1;
+                    }
+                    if let Ok(s) = std::str::from_utf8(&self.b[start..end]) {
+                        out.push_str(s);
+                    }
+                    self.i = end;
+                }
+            }
+        }
+        Err("unterminated JSON string".into())
+    }
+    fn number(&mut self) -> Result<Value, String> {
+        let start = self.i;
+        if self.i < self.b.len() && (self.b[self.i] == b'-' || self.b[self.i] == b'+') {
+            self.i += 1;
+        }
+        let mut is_float = false;
+        while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+            self.i += 1;
+        }
+        if self.i < self.b.len() && self.b[self.i] == b'.' {
+            is_float = true;
+            self.i += 1;
+            while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+                self.i += 1;
+            }
+        }
+        if self.i < self.b.len() && (self.b[self.i] == b'e' || self.b[self.i] == b'E') {
+            is_float = true;
+            self.i += 1;
+            if self.i < self.b.len() && (self.b[self.i] == b'+' || self.b[self.i] == b'-') {
+                self.i += 1;
+            }
+            while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+                self.i += 1;
+            }
+        }
+        let tok = std::str::from_utf8(&self.b[start..self.i]).unwrap_or("0");
+        if is_float {
+            tok.parse::<f64>()
+                .map(Value::Float)
+                .map_err(|e| e.to_string())
+        } else {
+            tok.parse::<i64>()
+                .map(Value::Int)
+                .map_err(|e| e.to_string())
+        }
+    }
+    fn array(&mut self) -> Result<Value, String> {
+        self.i += 1;
+        let mut items = Vec::new();
+        self.skip();
+        if self.i < self.b.len() && self.b[self.i] == b']' {
+            self.i += 1;
+            return Ok(Value::List(items));
+        }
+        loop {
+            items.push(self.value()?);
+            self.skip();
+            if self.i < self.b.len() && self.b[self.i] == b',' {
+                self.i += 1;
+                continue;
+            }
+            if self.i < self.b.len() && self.b[self.i] == b']' {
+                self.i += 1;
+                return Ok(Value::List(items));
+            }
+            return Err("invalid JSON array".into());
+        }
+    }
+    fn object(&mut self) -> Result<Value, String> {
+        self.i += 1;
+        let mut items = Vec::new();
+        self.skip();
+        if self.i < self.b.len() && self.b[self.i] == b'}' {
+            self.i += 1;
+            return Ok(Value::Map(items));
+        }
+        loop {
+            self.skip();
+            if self.i >= self.b.len() || self.b[self.i] != b'"' {
+                return Err("expected JSON object key".into());
+            }
+            let key = self.string()?;
+            self.skip();
+            if self.i < self.b.len() && self.b[self.i] == b':' {
+                self.i += 1;
+            }
+            let val = self.value()?;
+            items.push((key, val));
+            self.skip();
+            if self.i < self.b.len() && self.b[self.i] == b',' {
+                self.i += 1;
+                continue;
+            }
+            if self.i < self.b.len() && self.b[self.i] == b'}' {
+                self.i += 1;
+                return Ok(Value::Map(items));
+            }
+            return Err("invalid JSON object".into());
+        }
+    }
+}
+
+pub fn json_escape(s: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 32 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+pub fn dumps_indent2(v: &Value) -> String {
+    dump_json(v, 2, 0)
+}
+
+pub fn dumps_compact_sorted(v: &Value) -> String {
+    dump_json_sorted(v, true)
+}
+
+fn dump_json(v: &Value, indent: usize, level: usize) -> String {
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(true) => "true".into(),
+        Value::Bool(false) => "false".into(),
+        Value::Int(n) => n.to_string(),
+        Value::Float(n) => {
+            if n.fract() == 0.0 && n.is_finite() {
+                format!("{:.1}", n)
+            } else {
+                format!("{}", n)
+            }
+        }
+        Value::Str(s) => json_escape(s),
+        Value::List(items) => {
+            if items.is_empty() {
+                return "[]".into();
+            }
+            let mut out = String::from("[\n");
+            for (i, item) in items.iter().enumerate() {
+                out.push_str(&" ".repeat(indent * (level + 1)));
+                out.push_str(&dump_json(item, indent, level + 1));
+                if i + 1 < items.len() {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str(&" ".repeat(indent * level));
+            out.push(']');
+            out
+        }
+        Value::Map(items) => {
+            if items.is_empty() {
+                return "{}".into();
+            }
+            let mut out = String::from("{\n");
+            for (i, (k, val)) in items.iter().enumerate() {
+                out.push_str(&" ".repeat(indent * (level + 1)));
+                out.push_str(&json_escape(k));
+                out.push_str(": ");
+                out.push_str(&dump_json(val, indent, level + 1));
+                if i + 1 < items.len() {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str(&" ".repeat(indent * level));
+            out.push('}');
+            out
+        }
+    }
+}
+
+fn dump_json_sorted(v: &Value, compact: bool) -> String {
+    match v {
+        Value::Map(items) => {
+            let mut keys: Vec<_> = items.iter().collect();
+            keys.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut out = String::from("{");
+            for (i, (k, val)) in keys.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(if compact { "," } else { ", " });
+                }
+                out.push_str(&json_escape(k));
+                out.push_str(if compact { ":" } else { ": " });
+                out.push_str(&dump_json_sorted(val, compact));
+            }
+            out.push('}');
+            out
+        }
+        Value::List(items) => {
+            let mut out = String::from("[");
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(if compact { "," } else { ", " });
+                }
+                out.push_str(&dump_json_sorted(item, compact));
+            }
+            out.push(']');
+            out
+        }
+        other => dump_json(other, 0, 0),
+    }
+}
+
+pub fn dumps_sorted_compact(v: &Value) -> String {
+    dump_json_sorted(v, true)
+}
+
+pub fn dumps_sorted(v: &Value) -> String {
+    dump_json_sorted(v, false)
+}
+
+// ---------- YAML load (JSON or indented YAML subset) ----------
+
+pub fn load_mapping_file(path: &str) -> Result<Value, String> {
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let value = if path.to_ascii_lowercase().ends_with(".json") {
+        parse_json(&text)?
+    } else if text.trim_start().starts_with('{') {
+        parse_json(&text).or_else(|_| parse_yaml(&text))?
+    } else {
+        parse_yaml(&text)?
+    };
+    match value {
+        Value::Null => Ok(Value::Map(vec![])),
+        Value::Map(_) => Ok(stringify_keys(value)),
+        _ => Err(format!("{path} must contain a mapping")),
+    }
+}
+
+fn stringify_keys(v: Value) -> Value {
+    match v {
+        Value::Map(items) => Value::Map(
+            items
+                .into_iter()
+                .map(|(k, val)| (k, stringify_keys(val)))
+                .collect(),
+        ),
+        Value::List(items) => Value::List(items.into_iter().map(stringify_keys).collect()),
+        other => other,
+    }
+}
+
+pub fn parse_yaml(text: &str) -> Result<Value, String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut i = 0;
+    parse_yaml_block(&lines, &mut i, 0)
+}
+
+fn indent_of(line: &str) -> usize {
+    line.chars().take_while(|c| *c == ' ').count()
+}
+
+fn parse_yaml_block(lines: &[&str], i: &mut usize, min_indent: usize) -> Result<Value, String> {
+    while *i < lines.len() && (lines[*i].trim().is_empty() || lines[*i].trim_start().starts_with('#'))
+    {
+        *i += 1;
+    }
+    if *i >= lines.len() {
+        return Ok(Value::Null);
+    }
+    let line = lines[*i];
+    let ind = indent_of(line);
+    if ind < min_indent {
+        return Ok(Value::Null);
+    }
+    let trimmed = line.trim();
+    if trimmed.starts_with("- ") || trimmed == "-" {
+        let mut items = Vec::new();
+        while *i < lines.len() {
+            let cur = lines[*i];
+            if cur.trim().is_empty() {
+                *i += 1;
+                continue;
+            }
+            let cind = indent_of(cur);
+            if cind < ind {
+                break;
+            }
+            let t = cur.trim();
+            if !(t.starts_with("- ") || t == "-") {
+                break;
+            }
+            let rest = if t == "-" { "" } else { t[2..].trim() };
+            *i += 1;
+            if rest.is_empty() {
+                items.push(parse_yaml_block(lines, i, cind + 1)?);
+            } else if rest.contains(':') && !rest.starts_with('\'') && !rest.starts_with('"') {
+                // inline map start
+                let mut map = Vec::new();
+                parse_yaml_map_line(rest, &mut map)?;
+                // following deeper lines
+                while *i < lines.len() {
+                    let n = lines[*i];
+                    if n.trim().is_empty() {
+                        *i += 1;
+                        continue;
+                    }
+                    if indent_of(n) <= cind {
+                        break;
+                    }
+                    parse_yaml_map_continue(lines, i, cind + 1, &mut map)?;
+                }
+                items.push(Value::Map(map));
+            } else {
+                items.push(parse_yaml_scalar(rest));
+            }
+        }
+        return Ok(Value::List(items));
+    }
+    let mut map = Vec::new();
+    while *i < lines.len() {
+        let cur = lines[*i];
+        if cur.trim().is_empty() || cur.trim_start().starts_with('#') {
+            *i += 1;
+            continue;
+        }
+        let cind = indent_of(cur);
+        if cind < min_indent {
+            break;
+        }
+        if cind > ind && !map.is_empty() {
+            break;
+        }
+        parse_yaml_map_continue(lines, i, min_indent, &mut map)?;
+    }
+    Ok(Value::Map(map))
+}
+
+fn parse_yaml_map_continue(
+    lines: &[&str],
+    i: &mut usize,
+    min_indent: usize,
+    map: &mut Vec<(String, Value)>,
+) -> Result<(), String> {
+    let cur = lines[*i];
+    let cind = indent_of(cur);
+    if cind < min_indent {
+        return Ok(());
+    }
+    let t = cur.trim();
+    *i += 1;
+    if let Some((k, rest)) = split_yaml_key(t) {
+        if rest.is_empty() {
+            let mut j = *i;
+            while j < lines.len() && (lines[j].trim().is_empty() || lines[j].trim_start().starts_with('#')) {
+                j += 1;
+            }
+            let val = if j < lines.len() {
+                let nind = indent_of(lines[j]);
+                let nt = lines[j].trim();
+                if (nt.starts_with("- ") || nt == "-") && nind >= cind {
+                    parse_yaml_block(lines, i, nind)?
+                } else if nind > cind {
+                    parse_yaml_block(lines, i, nind)?
+                } else {
+                    Value::Null
+                }
+            } else {
+                Value::Null
+            };
+            map_set(map, &k, val);
+        } else {
+            map_set(map, &k, parse_yaml_scalar(rest));
+        }
+    }
+    Ok(())
+}
+
+fn parse_yaml_map_line(rest: &str, map: &mut Vec<(String, Value)>) -> Result<(), String> {
+    if let Some((k, v)) = split_yaml_key(rest) {
+        if v.is_empty() {
+            map_set(map, &k, Value::Null);
+        } else {
+            map_set(map, &k, parse_yaml_scalar(v));
+        }
+    }
+    Ok(())
+}
+
+fn split_yaml_key(t: &str) -> Option<(String, &str)> {
+    let idx = t.find(':')?;
+    let key = t[..idx].trim().trim_matches('\'').trim_matches('"').to_string();
+    let rest = t[idx + 1..].trim();
+    Some((key, rest))
+}
+
+fn parse_yaml_scalar(s: &str) -> Value {
+    let t = s.trim();
+    if t == "null" || t == "~" || t.is_empty() {
+        return Value::Null;
+    }
+    if t == "true" || t == "True" {
+        return Value::Bool(true);
+    }
+    if t == "false" || t == "False" {
+        return Value::Bool(false);
+    }
+    if t == "[]" {
+        return Value::List(vec![]);
+    }
+    if t == "{}" {
+        return Value::Map(vec![]);
+    }
+    if (t.starts_with('\'') && t.ends_with('\'')) || (t.starts_with('"') && t.ends_with('"')) {
+        return Value::Str(t[1..t.len() - 1].to_string());
+    }
+    if let Ok(n) = t.parse::<i64>() {
+        return Value::Int(n);
+    }
+    if let Ok(n) = t.parse::<f64>() {
+        if t.contains('.') || t.contains('e') || t.contains('E') {
+            return Value::Float(n);
+        }
+    }
+    Value::Str(t.to_string())
+}
+
+// ---------- YAML dump (PyYAML safe_dump subset) ----------
+
+pub fn yaml_safe_dump(v: &Value) -> String {
+    let mut out = String::new();
+    dump_yaml(v, 0, &mut out, true);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+fn wrap_yaml_line(s: &str, first_prefix: usize, indent: usize) -> String {
+    if first_prefix + s.len() <= 80 || s.contains('\n') {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let mut line = String::new();
+    let mut prefix = first_prefix;
+    for word in s.split(' ') {
+        if line.is_empty() {
+            line.push_str(word);
+        } else if prefix + line.len() <= 80 {
+            line.push(' ');
+            line.push_str(word);
+        } else {
+            if !out.is_empty() {
+                out.push('\n');
+                out.push_str(&" ".repeat(indent + 2));
+            }
+            out.push_str(&line);
+            line = word.to_string();
+            prefix = indent + 2;
+        }
+    }
+    if !line.is_empty() {
+        if !out.is_empty() {
+            out.push('\n');
+            out.push_str(&" ".repeat(indent + 2));
+        }
+        out.push_str(&line);
+    }
+    out
+}
+
+fn yaml_needs_quote(s: &str) -> bool {
+    if s.is_empty() {
+        return true;
+    }
+    let lower = s.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "null" | "~" | "true" | "false" | "yes" | "no" | "on" | "off" | "y" | "n"
+    ) {
+        return true;
+    }
+    if s.parse::<f64>().is_ok() {
+        return true;
+    }
+    if s.starts_with(' ') || s.ends_with(' ') {
+        return true;
+    }
+    if s.contains(": ") || s.contains(" #") || s.starts_with('-') || s.starts_with('?') {
+        return true;
+    }
+    if s.contains(':') {
+        return true;
+    }
+    if s.contains('\n') || s.contains('\'') {
+        return true;
+    }
+    false
+}
+
+fn yaml_scalar(v: &Value) -> String {
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(true) => "true".into(),
+        Value::Bool(false) => "false".into(),
+        Value::Int(n) => n.to_string(),
+        Value::Float(n) => format_float(*n),
+        Value::Str(s) => {
+            if yaml_needs_quote(s) {
+                format!("'{}'", s.replace('\'', "''"))
+            } else {
+                s.clone()
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+fn dump_yaml(v: &Value, indent: usize, out: &mut String, top: bool) {
+    match v {
+        Value::Map(items) => {
+            if items.is_empty() {
+                out.push_str("{}");
+                if top {
+                    out.push('\n');
+                }
+                return;
+            }
+            for (k, val) in items {
+                out.push_str(&" ".repeat(indent));
+                if yaml_needs_quote(k) {
+                    out.push_str(&format!("'{}'", k.replace('\'', "''")));
+                } else {
+                    out.push_str(k);
+                }
+                out.push(':');
+                match val {
+                    Value::Map(m) if m.is_empty() => {
+                        out.push_str(" {}\n");
+                    }
+                    Value::List(l) if l.is_empty() => {
+                        out.push_str(" []\n");
+                    }
+                    Value::Map(_) | Value::List(_) => {
+                        out.push('\n');
+                        dump_yaml(val, indent + 2, out, false);
+                    }
+                    other => {
+                        let prefix_len = indent + k.len() + 2;
+                        out.push(' ');
+                        out.push_str(&wrap_yaml_line(&yaml_scalar(other), prefix_len, indent));
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        Value::List(items) => {
+            if items.is_empty() {
+                out.push_str("[]");
+                if top {
+                    out.push('\n');
+                }
+                return;
+            }
+            for item in items {
+                // PyYAML default: list items stay at the parent indent.
+                out.push_str(&" ".repeat(indent.saturating_sub(2)));
+                out.push('-');
+                match item {
+                    Value::Map(m) if m.is_empty() => out.push_str(" {}\n"),
+                    Value::List(l) if l.is_empty() => out.push_str(" []\n"),
+                    Value::Map(_) | Value::List(_) => {
+                        out.push('\n');
+                        dump_yaml(item, indent, out, false);
+                    }
+                    other => {
+                        let item_indent = indent.saturating_sub(2);
+                        out.push(' ');
+                        out.push_str(&wrap_yaml_line(&yaml_scalar(other), item_indent + 2, item_indent));
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        other => {
+            out.push_str(&yaml_scalar(other));
+            out.push('\n');
+        }
+    }
+}
+
+// ---------- SHA-256 ----------
+
+pub fn sha256_hex(data: &[u8]) -> String {
+    let hash = sha256(data);
+    hash.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let k: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut msg = data.to_vec();
+    let bit_len = (data.len() as u64) * 8;
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            let mut buf = [0u8; 4];
+            buf.copy_from_slice(&chunk[i * 4..i * 4 + 4]);
+            w[i] = u32::from_be_bytes(buf);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let mut a = h[0];
+        let mut b = h[1];
+        let mut c = h[2];
+        let mut d = h[3];
+        let mut e = h[4];
+        let mut f = h[5];
+        let mut g = h[6];
+        let mut hh = h[7];
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(k[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+    let mut out = [0u8; 32];
+    for i in 0..8 {
+        out[i * 4..i * 4 + 4].copy_from_slice(&h[i].to_be_bytes());
+    }
+    out
+}
+
+// ---------- CLI / FS ----------
+
+pub fn args() -> Vec<String> {
+    env::args().collect()
+}
+
+pub fn skill_root() -> PathBuf {
+    if let Ok(v) = env::var("KUBRICK_SKILL_ROOT") {
+        if !v.is_empty() {
+            return PathBuf::from(v);
+        }
+    }
+    let mut cur = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    loop {
+        if cur.join("SKILL.md").is_file() && cur.join("VERSION").is_file() {
+            return cur;
+        }
+        if !cur.pop() {
+            break;
+        }
+    }
+    env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+pub fn write_text(path: &str, text: &str) -> io::Result<()> {
+    if let Some(parent) = Path::new(path).parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, text)
+}
+
+pub fn flag_value(args: &[String], name: &str) -> Option<String> {
+    let mut i = 1;
+    while i < args.len() {
+        if args[i] == name {
+            return args.get(i + 1).cloned();
+        }
+        if let Some(rest) = args[i].strip_prefix(&format!("{name}=")) {
+            return Some(rest.to_string());
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn flag_present(args: &[String], name: &str) -> bool {
+    args.iter().any(|a| a == name)
+}
+
+pub fn eprint_line(s: &str) {
+    let _ = writeln!(io::stderr(), "{s}");
+}
+
+#[allow(dead_code)]
+fn _keep_btreemap() -> BTreeMap<String, String> {
+    BTreeMap::new()
+}

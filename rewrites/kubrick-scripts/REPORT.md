@@ -9,20 +9,21 @@ merged.
 The earlier inventory already had 13 Blood rewrites and 9 Rust rewrites.
 None of those paths are in this list, so none were redone.
 
-Blood ports live under `rewrites/kubrick-scripts/blood/ports/`. They share
-`blood/lib/` and call `rust/utf8ops` because Blood 0.1.0 re-encodes raw
-UTF-8 bytes when a string is built one character at a time.
+Blood ports live under `rewrites/kubrick-scripts/blood/ports/`. Rust ports
+live under `rewrites/kubrick-scripts/rust/ports/` and share `rust/common.rs`.
+Blood ports call `/tmp/kubrick-rewrite-bin/utf8ops` for UTF-8 byte slices.
 
-Verification compared each finished port with its Python original on the
-live tree and on copied inputs. Checks covered stdout, stderr where the
-original writes it, exit code, and written files. `--help` alone was not
-treated as done.
+Verification compared each finished port with its Python original on copied
+inputs. Checks covered stdout, stderr where the original writes it, exit
+code, and written files. Compiling, or matching only no-args and `--help`,
+was not treated as done. Library modules were verified with a harness that
+calls the same functions.
 
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 0
-- Not rewritten: 108
+- Rewritten in Rust: 14
+- Not rewritten: 94
 
 ## Blood (9)
 
@@ -34,21 +35,24 @@ Noema body comment. stdout, stderr, and exit code matched.
 
 ### `scripts/check_doc_links.py` -> `blood/ports/check_doc_links.blood`
 
-Verified: live tree `doc links: PASS (226 files)`; copied tree with missing
-`missing.md` and `no.jpg`. stdout and exit code matched. The Blood port is
-slow because UTF-8 slices go through `utf8ops`.
+Verified: live tree PASS; copied tree with missing `missing.md` and
+`no.jpg`. stdout and exit code matched.
 
 ### `scripts/check_deps.py` -> `blood/ports/check_deps.blood`
 
 Verified: live tree DEGRADED report, exit 3. stdout, stderr, and exit code
-matched. The port still asks Python whether `yaml` and `jsonschema` import,
-because that is the original observation.
+matched.
+
+Dependency: this port still shells out to `python3 -c "import yaml"` and
+`python3 -c "import jsonschema"` to observe whether those Python modules
+import. That is the original script's job. The port is not a wrapper around
+`scripts/check_deps.py` itself.
 
 ### `scripts/audit_anti_slop.py` -> `blood/ports/audit_anti_slop.blood`
 
 Verified: `--json` and plain text on the Hermes eval phrases for gates N, O,
-P, Q, R, S, U, W, a clean sentence, and `--input` on a copied file. stdout
-and exit code matched.
+P, Q, R, S, U, W, a clean sentence, a Gate W sentence, and `--input` on a
+copied file. stdout and exit code matched.
 
 ### `scripts/validate_pattern_corpus.py` -> `blood/ports/validate_pattern_corpus.blood`
 
@@ -58,13 +62,13 @@ incomplete sidecar. stdout and exit code matched.
 ### `scripts/list_receipts.py` -> `blood/ports/list_receipts.blood`
 
 Verified: missing `--root` gives NOT_COMPUTABLE and exit 4; copied receipts
-dir with one JSON receipt. stdout and exit code matched, including
-`sort_keys=True` field order.
+dir with one JSON receipt. stdout and exit code matched.
 
 ### `scripts/check_no_new_em_dash.py` -> `blood/ports/check_no_new_em_dash.blood`
 
-Verified: live `--base origin/main` and `--all` PASS; copied git repo whose
-tracked `note.md` contains U+2014. stdout, stderr, and exit code matched.
+Verified: live `--base origin/main` and `--all` PASS; copied git repo, and a
+copied repo whose tracked `note.md` contains U+2014. stdout, stderr, and
+exit code matched.
 
 ### `scripts/audit_release_version.py` -> `blood/ports/audit_release_version.blood`
 
@@ -74,140 +78,199 @@ JSON file bytes. stdout and exit code matched.
 ### `scripts/validate_manifest.py` -> `blood/ports/validate_manifest.blood`
 
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
-exit code, and `--output` file bytes matched, including the trailing newline
-Python writes.
+exit code, and `--output` file bytes matched.
 
-## Rust (0)
+## Rust (14)
 
-No listed script was finished as a Rust port. `rust/utf8ops.rs` is a helper
-for the Blood ports, not a rewrite of a listed Python file.
+Rust was used for these files because the verified ports need JSON object
+order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
+read files and print text, but the YAML dump and hash path was finished in
+Rust.
 
-## Not rewritten (108)
+### `scripts/value_coerce.py` -> `rust/ports/value_coerce.rs`
 
-Each remaining file still needs its own faithful port and copied-input
-verification. Reasons below are specific to the current Blood 0.1.0 surface
-and to the Python behavior that a port must reproduce.
+Library module. Harness called `as_float`, `as_number`, `is_blank`,
+`as_text`, `text_items`, `unique_casefolded`, and `as_list` with copied JSON
+values, including bool, bad string, and blank tokens. Results matched the
+Python functions. No-args stdout, stderr, and exit code matched.
 
-- `scripts/adapt_grok_imagine.py`: wrapper that re-invokes `adapt_provider.py` through `sys.executable`; the provider adapter itself is not ported
-- `scripts/adapt_keyframe.py`: library adapter, 489 lines, no CLI main; needs a function-level harness
-- `scripts/adapt_provider.py`: provider packet builder with YAML load/dump and argparse
-- `scripts/artifact_paths.py`: library that creates `out/kubrick` dirs and emits structured diagnostics
-- `scripts/audio_screen_locks.py`: prompt-lock library, no CLI main
-- `scripts/audit_corpus_coverage.py`: corpus audit with JSON sidecars, catalog parsing, Unicode, and a written report
-- `scripts/audit_symbolic_structure.py`: loads YAML/JSON packets through `structured_io` and writes JSON
-- `scripts/board_image_gate.py`: board image gate with nested helpers and receipt writes
-- `scripts/board_pixels.py`: pixel library, no CLI main
-- `scripts/board_qc.py`: board QC CLI with YAML/JSON artifacts
-- `scripts/board_vision.py`: vision helper library, no CLI main
-- `scripts/brief_constraints.py`: brief-lock library used by compile; regex and carried fields
-- `scripts/build_grok_review_bundle.py`: copies packets and writes PyYAML `safe_dump` files
-- `scripts/build_model_adapter_packet.py`: adapter packet CLI with YAML dump
-- `scripts/build_motif_graph.py`: graph builder with YAML dump, regex tokens, and leakage checks
-- `scripts/build_visual_correction_packet.py`: YAML load/dump correction packet
-- `scripts/caller_paths.py`: path-flag rewrite library, no CLI main
-- `scripts/capability_caps.py`: provider capability library, no CLI main
-- `scripts/check_hub_sync.py`: regenerates the hub with `sync_hub_skill.sh` and byte-compares trees
-- `scripts/check_lint_ratchet.py`: runs `ruff` and `mypy` and compares a JSON baseline
-- `scripts/check_repeatability.py`: runs `kubrick.py compile` twice and hashes YAML/JSON artifacts
-- `scripts/cinematic_project_state.py`: project-state library, no CLI main
-- `scripts/closed_loop_visual_qa.py`: visual QA CLI with YAML/JSON reports
-- `scripts/compare_frame_state.py`: frame-state compare CLI
-- `scripts/compare_visual_observation.py`: observation compare with SHA-256 report ids and JSON
-- `scripts/compile_brief.py`: brief compile library, no CLI main
-- `scripts/continuity_locks.py`: continuity lock library, no CLI main
-- `scripts/design_surface.py`: surface runner over `production_surface.run`
-- `scripts/diagnostics.py`: diagnostic emit library, no CLI main
-- `scripts/drift_registry.py`: drift registry library, no CLI main
-- `scripts/edit_route.py`: edit-route library, no CLI main
-- `scripts/extract_forge_signals.py`: forge-signal CLI
-- `scripts/film_grammar.py`: film-grammar library, no CLI main
-- `scripts/framing.py`: framing library, no CLI main
-- `scripts/generate_design_spec.py`: design-spec CLI
-- `scripts/govern_correction_iteration.py`: YAML dump plus SHA-256 iteration ids
-- `scripts/graph_operators.py`: graph operator CLI
-- `scripts/hold_scope.py`: hold-scope library, no CLI main
-- `scripts/hold_vision.py`: hold-vision CLI
-- `scripts/image_surface.py`: image surface runner
-- `scripts/intent_router.py`: intent registry library, no CLI main
-- `scripts/io_safety.py`: bounded path library, no CLI main
-- `scripts/jev_client.py`: Jev client library, no CLI main
-- `scripts/jev_gate.py`: Jev gate library, no CLI main
-- `scripts/jev_holds.py`: Jev holds library, no CLI main
-- `scripts/kubrick.py`: unified CLI dispatcher with dynamic imports
-- `scripts/kubrick_compile.py`: compile pipeline CLI writing many YAML/JSON artifacts
-- `scripts/kubrick_wizard.py`: interactive wizard CLI
-- `scripts/layer_leakage.py`: layer-leakage library, no CLI main
-- `scripts/lock_carriers.py`: lock-table library, no CLI main
-- `scripts/manifest_contract.py`: manifest loader/validator library, no CLI main
-- `scripts/mcp_kubrick_server.py`: MCP server, not a one-shot CLI
-- `scripts/normalize_visual_observation.py`: YAML dump plus SHA-256 observation ids
-- `scripts/plan_cues.py`: cue planner library, no CLI main
-- `scripts/planning_fields.py`: planning-field library, no CLI main
-- `scripts/production_artifacts.py`: production artifact library, no CLI main
-- `scripts/production_engine.py`: production engine library, no CLI main
-- `scripts/production_surface.py`: production surface library, no CLI main
-- `scripts/prompt_action.py`: prompt-action library, no CLI main
-- `scripts/prompt_lint.py`: prompt-lint library, no CLI main
-- `scripts/prompt_text.py`: prompt-text library, no CLI main
-- `scripts/propagate_graph_state.py`: graph-state CLI
-- `scripts/propose_pattern_evolution.py`: proposal-only evolution CLI
-- `scripts/provenance.py`: provenance library, no CLI main
-- `scripts/provider_capabilities.py`: provider capability library, no CLI main
-- `scripts/provider_limits.py`: provider limit library, no CLI main
-- `scripts/record_pattern_outcome.py`: YAML dump plus SHA-256 receipt ids
-- `scripts/ref_pack.py`: reference-pack library, no CLI main
-- `scripts/reference_lint.py`: reference-lint library, no CLI main
-- `scripts/retime_plan.py`: retime CLI
-- `scripts/retrieve_symbolic_patterns.py`: retrieval CLI with corpus reads
-- `scripts/retrieve_symbolic_patterns_registry.py`: registry retrieval CLI
-- `scripts/run_hermes_evals.py`: runs many Python scripts and writes `out/kubrick/eval-report.json`
-- `scripts/runtime_deps.py`: import-availability library, no CLI main
-- `scripts/runtime_identity.py`: runtime identity library, no CLI main
-- `scripts/script_surface.py`: script surface runner
-- `scripts/sequence_adapt.py`: sequence adapter library, no CLI main
-- `scripts/shot_plan.py`: shot-plan library, no CLI main
-- `scripts/spend_plan.py`: spend-plan library, no CLI main
-- `scripts/spend_safety.py`: spend-safety library, no CLI main
-- `scripts/start_frame_gate.py`: start-frame gate library, no CLI main
-- `scripts/storyboard_prompts.py`: storyboard prompt library, no CLI main
-- `scripts/structured_io.py`: JSON/YAML mapping loader library, no CLI main
-- `scripts/surface_common.py`: shared surface compiler library, no CLI main
-- `scripts/surface_compilers.py`: surface compiler library, no CLI main
-- `scripts/surface_design.py`: design surface compiler library, no CLI main
-- `scripts/surface_design_extra.py`: extra design surface library, no CLI main
-- `scripts/surface_image.py`: image surface compiler library, no CLI main
-- `scripts/surface_script.py`: script surface compiler library, no CLI main
-- `scripts/surface_script_extra.py`: extra script surface library, no CLI main
-- `scripts/surface_video.py`: video surface compiler library, no CLI main
-- `scripts/symbolic_ledger.py`: symbolic ledger CLI with YAML
-- `scripts/take_ledger.py`: take ledger CLI
-- `scripts/take_qc.py`: take QC library, no CLI main
-- `scripts/take_select.py`: take select library, no CLI main
-- `scripts/telemetry.py`: telemetry CLI adapter over `telemetry_cli`
-- `scripts/translate_motif_graph.py`: YAML dump translator CLI
-- `scripts/validate_artifact.py`: jsonschema Draft validator; jsonschema is not installed here and the original exits on that import
-- `scripts/validate_hermes_skill.py`: uses CPython `ast.parse` on every `scripts/*.py` file
-- `scripts/value_coerce.py`: coercion library, no CLI main
-- `scripts/version_surfaces.py`: version-surface library used by the release audit; the CLI wrapper was ported, this module was not
-- `scripts/video_cues.py`: video cue CLI
-- `scripts/video_cut_qa.py`: cut QA CLI
-- `scripts/video_packet_bridge.py`: video packet library, no CLI main
-- `scripts/video_prep_common.py`: video prep library, no CLI main
-- `scripts/video_runbook.py`: video runbook CLI
-- `scripts/video_surface.py`: video surface runner
-- `scripts/vision_observe.py`: vision observe CLI
+### `scripts/layer_leakage.py` -> `rust/ports/layer_leakage.rs`
 
-## Blood limits that blocked the remaining ports
+Library module. Harness called `leakage_findings` on three copied layer
+maps, including a repeated multi-word phrase and a single-word noun.
+Findings matched. No-args behavior matched.
 
-- No JSON, YAML, regex, hashlib, or argparse in the Blood runtime. Helpers
-  cover a JSON subset. PyYAML `safe_dump` byte matching is still open.
-- `str + str` typechecks and then fails in `llc`.
-- Building a string one byte at a time re-encodes UTF-8, so slices go
-  through `utf8ops`.
-- `file_open` typechecks and is missing from the runtime archive.
-- argparse error text was matched only on the finished ports' exercised
-  cases.
+### `scripts/diagnostics.py` -> `rust/ports/diagnostics.rs`
 
-## How to rebuild
+Library module. Harness emitted a diagnostic with `KUBRICK_DIAGNOSTICS=json`
+and without it, including abort exit 4. stderr and exit code matched
+`diagnostic()` / `abort()`. No-args behavior matched.
 
-See `rewrites/kubrick-scripts/README.md`.
+### `scripts/audit_symbolic_structure.py` -> `rust/ports/audit_symbolic_structure.rs`
+
+Verified: copied valid YAML packet PASS; copied packet with empty
+`causal_actions` FAIL; `--output` file bytes matched. stdout and exit code
+matched.
+
+### `scripts/build_visual_correction_packet.py` -> `rust/ports/build_visual_correction_packet.rs`
+
+Verified: copied fidelity report and adapter packet. stdout, written YAML,
+and exit code matched, including PyYAML list indent and 80-column wrap.
+
+### `scripts/normalize_visual_observation.py` -> `rust/ports/normalize_visual_observation.rs`
+
+Verified: copied observer JSON. stdout, written YAML, observation id, and
+exit code matched.
+
+### `scripts/translate_motif_graph.py` -> `rust/ports/translate_motif_graph.rs`
+
+Verified: copied VALID graph. stdout YAML and exit code matched, including
+wrapped `audience_prompt`.
+
+### `scripts/compare_visual_observation.py` -> `rust/ports/compare_visual_observation.rs`
+
+Verified: copied matching expected/observation PASS; copied graph-id
+mismatch NOT_COMPUTABLE. stdout, `--output` JSON, and exit code matched.
+
+### `scripts/govern_correction_iteration.py` -> `rust/ports/govern_correction_iteration.rs`
+
+Verified: copied PASS fidelity report, iteration 1. stdout, written YAML,
+iteration id, and exit code matched.
+
+### `scripts/record_pattern_outcome.py` -> `rust/ports/record_pattern_outcome.rs`
+
+Verified: copied compile receipt and retrieval receipt. stdout, written
+YAML, receipt id, and exit code matched.
+
+### `scripts/structured_io.py` -> `rust/ports/structured_io.rs`
+
+Library module. Harness loaded a copied YAML mapping. Parsed object matched
+`load_mapping`. No-args behavior matched.
+
+### `scripts/prompt_text.py` -> `rust/ports/prompt_text.rs`
+
+Library module. Harness called `field_label` for `node_states`,
+`motif_ownership`, `geometry`, and `light_states`. Labels matched. No-args
+behavior matched.
+
+### `scripts/brief_constraints.py` -> `rust/ports/brief_constraints.rs`
+
+Library module. Harness called `collect_character_locks` and
+`aspect_ratio_from` on three copied mappings. Results matched. No-args
+behavior matched.
+
+### `scripts/build_grok_review_bundle.py` -> `rust/ports/build_grok_review_bundle.rs`
+
+Verified: copied VALID grok packet and expected state with two frames.
+stdout, copied packet files, observation templates, workflow manifest, and
+exit code matched.
+
+## Not rewritten (94)
+
+These files were not given a verified Blood or Rust port in this
+continuation. That is not a finding that neither language can reproduce
+them. A missing CLI main was not treated as a skip reason for the files
+that were finished; the remaining files still need the same treatment.
+
+- `scripts/adapt_grok_imagine.py`: original calls `adapt_provider.py` through Python; a finished port must reproduce adapter behavior, and that adapter is not ported yet
+- `scripts/adapt_keyframe.py`: verified port not completed
+- `scripts/adapt_provider.py`: verified port not completed
+- `scripts/artifact_paths.py`: verified port not completed
+- `scripts/audio_screen_locks.py`: verified port not completed
+- `scripts/audit_corpus_coverage.py`: verified port not completed
+- `scripts/board_image_gate.py`: verified port not completed
+- `scripts/board_pixels.py`: verified port not completed
+- `scripts/board_qc.py`: verified port not completed
+- `scripts/board_vision.py`: verified port not completed
+- `scripts/build_model_adapter_packet.py`: verified port not completed
+- `scripts/build_motif_graph.py`: verified port not completed
+- `scripts/caller_paths.py`: verified port not completed
+- `scripts/capability_caps.py`: verified port not completed
+- `scripts/check_hub_sync.py`: verified port not completed
+- `scripts/check_lint_ratchet.py`: verified port not completed
+- `scripts/check_repeatability.py`: verified port not completed
+- `scripts/cinematic_project_state.py`: verified port not completed
+- `scripts/closed_loop_visual_qa.py`: verified port not completed
+- `scripts/compare_frame_state.py`: verified port not completed
+- `scripts/compile_brief.py`: verified port not completed
+- `scripts/continuity_locks.py`: verified port not completed
+- `scripts/design_surface.py`: verified port not completed
+- `scripts/drift_registry.py`: verified port not completed
+- `scripts/edit_route.py`: verified port not completed
+- `scripts/extract_forge_signals.py`: verified port not completed
+- `scripts/film_grammar.py`: verified port not completed
+- `scripts/framing.py`: verified port not completed
+- `scripts/generate_design_spec.py`: verified port not completed
+- `scripts/graph_operators.py`: verified port not completed
+- `scripts/hold_scope.py`: verified port not completed
+- `scripts/hold_vision.py`: verified port not completed
+- `scripts/image_surface.py`: verified port not completed
+- `scripts/intent_router.py`: verified port not completed
+- `scripts/io_safety.py`: verified port not completed
+- `scripts/jev_client.py`: verified port not completed
+- `scripts/jev_gate.py`: verified port not completed
+- `scripts/jev_holds.py`: verified port not completed
+- `scripts/kubrick.py`: verified port not completed
+- `scripts/kubrick_compile.py`: verified port not completed
+- `scripts/kubrick_wizard.py`: verified port not completed
+- `scripts/lock_carriers.py`: verified port not completed
+- `scripts/manifest_contract.py`: verified port not completed
+- `scripts/mcp_kubrick_server.py`: verified port not completed
+- `scripts/plan_cues.py`: verified port not completed
+- `scripts/planning_fields.py`: verified port not completed
+- `scripts/production_artifacts.py`: verified port not completed
+- `scripts/production_engine.py`: verified port not completed
+- `scripts/production_surface.py`: verified port not completed
+- `scripts/prompt_action.py`: verified port not completed
+- `scripts/prompt_lint.py`: verified port not completed
+- `scripts/propagate_graph_state.py`: verified port not completed
+- `scripts/propose_pattern_evolution.py`: verified port not completed
+- `scripts/provenance.py`: verified port not completed
+- `scripts/provider_capabilities.py`: verified port not completed
+- `scripts/provider_limits.py`: verified port not completed
+- `scripts/ref_pack.py`: verified port not completed
+- `scripts/reference_lint.py`: verified port not completed
+- `scripts/retime_plan.py`: verified port not completed
+- `scripts/retrieve_symbolic_patterns.py`: verified port not completed
+- `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
+- `scripts/run_hermes_evals.py`: verified port not completed
+- `scripts/runtime_deps.py`: a Rust harness binary exists, but it was not verified against `missing_modules` / `dependency_missing`
+- `scripts/runtime_identity.py`: verified port not completed
+- `scripts/script_surface.py`: verified port not completed
+- `scripts/sequence_adapt.py`: verified port not completed
+- `scripts/shot_plan.py`: verified port not completed
+- `scripts/spend_plan.py`: verified port not completed
+- `scripts/spend_safety.py`: verified port not completed
+- `scripts/start_frame_gate.py`: verified port not completed
+- `scripts/storyboard_prompts.py`: verified port not completed
+- `scripts/surface_common.py`: verified port not completed
+- `scripts/surface_compilers.py`: verified port not completed
+- `scripts/surface_design.py`: verified port not completed
+- `scripts/surface_design_extra.py`: verified port not completed
+- `scripts/surface_image.py`: verified port not completed
+- `scripts/surface_script.py`: verified port not completed
+- `scripts/surface_script_extra.py`: verified port not completed
+- `scripts/surface_video.py`: verified port not completed
+- `scripts/symbolic_ledger.py`: verified port not completed
+- `scripts/take_ledger.py`: verified port not completed
+- `scripts/take_qc.py`: verified port not completed
+- `scripts/take_select.py`: verified port not completed
+- `scripts/telemetry.py`: verified port not completed
+- `scripts/validate_artifact.py`: original exits because jsonschema is not installed here; a port still has to reproduce that dependency failure and, when jsonschema is present, Draft validation. Neither path was verified
+- `scripts/validate_hermes_skill.py`: original uses CPython `ast.parse` on every `scripts/*.py` file; a port must reproduce those SyntaxError strings. That was not verified
+- `scripts/version_surfaces.py`: verified port not completed
+- `scripts/video_cues.py`: verified port not completed
+- `scripts/video_cut_qa.py`: verified port not completed
+- `scripts/video_packet_bridge.py`: verified port not completed
+- `scripts/video_prep_common.py`: verified port not completed
+- `scripts/video_runbook.py`: verified port not completed
+- `scripts/video_surface.py`: verified port not completed
+- `scripts/vision_observe.py`: verified port not completed
+
+## Build
+
+```
+bash rewrites/kubrick-scripts/build_utf8ops.sh
+bash rewrites/kubrick-scripts/build_blood.sh check_workflows
+bash rewrites/kubrick-scripts/build_rust.sh value_coerce
+```
