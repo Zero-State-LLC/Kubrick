@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 32
-- Not rewritten: 76
+- Rewritten in Rust: 35
+- Not rewritten: 73
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (32)
+## Rust (35)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -291,7 +291,29 @@ Verified: live tree PASS with 53 sidecars; copied tree with one broken
 sidecar FAIL. stdout, `--output` JSON, `--help`, no-args, and exit code
 matched.
 
-## Not rewritten (76)
+### `scripts/caller_paths.py` -> `rust/ports/caller_paths.rs`
+
+Library module. Harness called `rewrite` on relative `--input`, inline
+`--brief` prose, a `--` terminator, project containment, and a project
+read that escapes the project root. Results and the escape error matched.
+No-args behavior matched.
+
+### `scripts/io_safety.py` -> `rust/ports/io_safety.rs`
+
+Library module. Harness called `resolve_bounded_path`, `load_structured`,
+`write_structured`, and `validate_mcp_tool_args`. Compared project reads
+and writes, a write that escapes the project root, a write into
+`references/`, JSON and YAML writes, MCP allow and `--help` refusal, a
+missing file, and loads of 121 example, reference, and schema files.
+Results and written bytes matched. No-args behavior matched.
+
+### `scripts/production_artifacts.py` -> `rust/ports/production_artifacts.rs`
+
+Library module. Harness called `write_artifact_tree` for a design build
+with markdown, a video shot, and an image QA result. Directory layout and
+written JSON and markdown bytes matched. No-args behavior matched.
+
+## Not rewritten (73)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -305,7 +327,6 @@ continues on this branch.
 - `scripts/board_qc.py`: verified port not completed
 - `scripts/board_vision.py`: verified port not completed
 - `scripts/build_model_adapter_packet.py`: verified port not completed
-- `scripts/caller_paths.py`: verified port not completed
 - `scripts/check_lint_ratchet.py`: verified port not completed
 - `scripts/check_repeatability.py`: verified port not completed
 - `scripts/closed_loop_visual_qa.py`: verified port not completed
@@ -322,7 +343,6 @@ continues on this branch.
 - `scripts/hold_vision.py`: verified port not completed
 - `scripts/image_surface.py`: verified port not completed
 - `scripts/intent_router.py`: verified port not completed
-- `scripts/io_safety.py`: verified port not completed
 - `scripts/jev_client.py`: verified port not completed
 - `scripts/jev_gate.py`: verified port not completed
 - `scripts/jev_holds.py`: verified port not completed
@@ -332,7 +352,6 @@ continues on this branch.
 - `scripts/lock_carriers.py`: verified port not completed
 - `scripts/mcp_kubrick_server.py`: verified port not completed
 - `scripts/plan_cues.py`: verified port not completed
-- `scripts/production_artifacts.py`: verified port not completed
 - `scripts/production_engine.py`: verified port not completed
 - `scripts/production_surface.py`: verified port not completed
 - `scripts/prompt_lint.py`: verified port not completed

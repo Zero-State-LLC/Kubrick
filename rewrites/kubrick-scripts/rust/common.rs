@@ -410,6 +410,54 @@ pub fn dumps_sorted(v: &Value) -> String {
     dump_json_sorted(v, false)
 }
 
+pub fn dumps_indent2_sorted(v: &Value) -> String {
+    dump_json_indent_sorted(v, 2, 0)
+}
+
+fn dump_json_indent_sorted(v: &Value, indent: usize, level: usize) -> String {
+    match v {
+        Value::Map(items) => {
+            if items.is_empty() {
+                return "{}".into();
+            }
+            let mut keys: Vec<_> = items.iter().collect();
+            keys.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut out = String::from("{\n");
+            for (i, (k, val)) in keys.iter().enumerate() {
+                out.push_str(&" ".repeat(indent * (level + 1)));
+                out.push_str(&json_escape(k));
+                out.push_str(": ");
+                out.push_str(&dump_json_indent_sorted(val, indent, level + 1));
+                if i + 1 < keys.len() {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str(&" ".repeat(indent * level));
+            out.push('}');
+            out
+        }
+        Value::List(items) => {
+            if items.is_empty() {
+                return "[]".into();
+            }
+            let mut out = String::from("[\n");
+            for (i, item) in items.iter().enumerate() {
+                out.push_str(&" ".repeat(indent * (level + 1)));
+                out.push_str(&dump_json_indent_sorted(item, indent, level + 1));
+                if i + 1 < items.len() {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str(&" ".repeat(indent * level));
+            out.push(']');
+            out
+        }
+        other => dump_json(other, 0, 0),
+    }
+}
+
 // ---------- YAML load (JSON or indented YAML subset) ----------
 
 pub fn load_mapping_file(path: &str) -> Result<Value, String> {
@@ -481,14 +529,16 @@ fn parse_yaml_block(lines: &[&str], i: &mut usize, min_indent: usize) -> Result<
             if !(t.starts_with("- ") || t == "-") {
                 break;
             }
-            let rest = if t == "-" { "" } else { t[2..].trim() };
+            let rest = if t == "-" { String::new() } else { strip_yaml_comment(t[2..].trim()) };
             *i += 1;
             if rest.is_empty() {
                 items.push(parse_yaml_block(lines, i, cind + 1)?);
-            } else if rest.contains(':') && !rest.starts_with('\'') && !rest.starts_with('"') {
+            } else if rest.starts_with('{') || rest.starts_with('[') {
+                items.push(parse_yaml_scalar(&rest));
+            } else if yaml_map_entry(&rest) && !rest.starts_with('\'') && !rest.starts_with('"') {
                 // inline map start
                 let mut map = Vec::new();
-                parse_yaml_map_line(rest, &mut map)?;
+                parse_yaml_map_line(&rest, &mut map)?;
                 // following deeper lines
                 while *i < lines.len() {
                     let n = lines[*i];
@@ -503,7 +553,7 @@ fn parse_yaml_block(lines: &[&str], i: &mut usize, min_indent: usize) -> Result<
                 }
                 items.push(Value::Map(map));
             } else {
-                items.push(parse_yaml_scalar(rest));
+                items.push(parse_yaml_scalar(&rest));
             }
         }
         return Ok(Value::List(items));
@@ -538,9 +588,9 @@ fn parse_yaml_map_continue(
     if cind < min_indent {
         return Ok(());
     }
-    let t = cur.trim();
+    let t = strip_yaml_comment(cur.trim());
     *i += 1;
-    if let Some((k, rest)) = split_yaml_key(t) {
+    if let Some((k, rest)) = split_yaml_key(&t) {
         if rest.is_empty() {
             let mut j = *i;
             while j < lines.len() && (lines[j].trim().is_empty() || lines[j].trim_start().starts_with('#')) {
@@ -578,11 +628,62 @@ fn parse_yaml_map_line(rest: &str, map: &mut Vec<(String, Value)>) -> Result<(),
     Ok(())
 }
 
+fn yaml_map_entry(t: &str) -> bool {
+    split_yaml_key(t).is_some()
+}
+
+fn strip_yaml_comment(s: &str) -> String {
+    let mut quote: Option<char> = None;
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '\'' || ch == '"' {
+            quote = Some(ch);
+            i += 1;
+            continue;
+        }
+        if ch == '#' && (i == 0 || chars[i - 1].is_whitespace()) {
+            return chars[..i].iter().collect::<String>().trim_end().to_string();
+        }
+        i += 1;
+    }
+    s.trim().to_string()
+}
+
 fn split_yaml_key(t: &str) -> Option<(String, &str)> {
-    let idx = t.find(':')?;
-    let key = t[..idx].trim().trim_matches('\'').trim_matches('"').to_string();
-    let rest = t[idx + 1..].trim();
-    Some((key, rest))
+    let bytes = t.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let ch = bytes[i];
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == b'\'' || ch == b'"' {
+            quote = Some(ch);
+            i += 1;
+            continue;
+        }
+        if ch == b':' && (i + 1 == bytes.len() || bytes[i + 1] == b' ') {
+            let key = t[..i].trim().trim_matches('\'').trim_matches('"').to_string();
+            let rest = t[i + 1..].trim();
+            return Some((key, rest));
+        }
+        i += 1;
+    }
+    None
 }
 
 fn parse_yaml_scalar(s: &str) -> Value {
