@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 72
-- Not rewritten: 36
+- Rewritten in Rust: 73
+- Not rewritten: 35
 
 ## Blood (9)
 
@@ -726,7 +726,24 @@ the same dependency the original requires. It does not execute
 quotes `N:M` scalars such as `9:16`, matching PyYAML. The copied
 myslef-minder retime output still matched after that printer change.
 
-## Not rewritten (36)
+### `scripts/retrieve_symbolic_patterns_registry.py` -> `rust/ports/retrieve_symbolic_patterns_registry.rs`
+
+Compared `--help`, `--bogus`, `--brief` with no value, `--fit-verdicts`
+with no value, a missing brief traceback, a missing fit-verdict traceback,
+`--no-cache`, `--gap-report-only`, `--show-routes`, a cache hit, and
+`--fit-verdicts` on the copied retrieval fixtures. Briefs were
+`examples/signal-lantern/brief.yaml`, `examples/myslef-minder/brief.yaml`,
+and `examples/authority-transfer-storyboard/brief.yaml`. Stdout, stderr,
+exit code, and the written cache and receipt files matched after replacing
+the timestamp and the receipt filename stamp. With PyYAML absent, both
+print `pyyaml required. pip install pyyaml` and exit 1.
+
+The port calls the verified Rust ports of `retrieve_symbolic_patterns`,
+`artifact_paths`, and `provenance`. It asks `python3 -c "import yaml"`
+whether PyYAML imports. It does not execute
+`scripts/retrieve_symbolic_patterns_registry.py`.
+
+## Not rewritten (35)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -752,7 +769,6 @@ continues on this branch.
 - `scripts/production_engine.py`: verified port not completed
 - `scripts/production_surface.py`: verified port not completed
 - `scripts/propose_pattern_evolution.py`: verified port not completed
-- `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
 - `scripts/script_surface.py`: verified port not completed
 - `scripts/surface_common.py`: verified port not completed
 - `scripts/surface_compilers.py`: verified port not completed

@@ -546,6 +546,36 @@ fn main() {
         std::process::exit(1);
     }
     let argv = args();
+    if let Some(call) = flag_value(&argv, "--call") {
+        let raw = flag_value(&argv, "--json").unwrap_or_else(|| "{}".into());
+        let payload = parse_json(&raw).unwrap_or(Value::Map(vec![]));
+        let result = match call.as_str() {
+            "tokens" => Value::List(tokens(payload.get("value").unwrap_or(&Value::Null)).into_iter().map(Value::Str).collect()),
+            "ledger_snapshot" => ledger_snapshot(payload.get("brief").unwrap_or(&Value::Map(vec![]))),
+            "load_all_patterns" => Value::List(load_all_patterns()),
+            "score_pattern" => score_pattern(
+                payload.get("pattern").unwrap_or(&Value::Map(vec![])),
+                payload.get("brief").unwrap_or(&Value::Map(vec![])),
+                payload.get("ledger").unwrap_or(&Value::Map(vec![])),
+            ),
+            "gap_report" => gap_report(
+                payload.get("brief").unwrap_or(&Value::Map(vec![])),
+                payload.get("ranked").and_then(|v| v.as_list()).map(|v| v.as_slice()).unwrap_or(&[]),
+            ),
+            "selection_fields" => Value::Map(selection_fields(
+                payload.get("ranked").and_then(|v| v.as_list()).map(|v| v.as_slice()).unwrap_or(&[]),
+                payload.get("ledger").unwrap_or(&Value::Map(vec![])),
+            )),
+            "receipt_ranking" => Value::List(receipt_ranking(
+                payload.get("ranked").and_then(|v| v.as_list()).map(|v| v.as_slice()).unwrap_or(&[]),
+                payload.get("primary").filter(|v| !matches!(v, Value::Null)),
+                payload.get("supporting").and_then(|v| v.as_list()).map(|v| v.as_slice()).unwrap_or(&[]),
+            )),
+            _ => Value::Null,
+        };
+        println!("{}", dumps_indent2(&result));
+        return;
+    }
     if flag_present(&argv, "-h") || flag_present(&argv, "--help") {
         print!("{}", help_text());
         return;
