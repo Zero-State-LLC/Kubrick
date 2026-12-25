@@ -644,7 +644,7 @@ continues on this branch.
 - `scripts/intent_router.py`: verified port not completed
 - `scripts/jev_client.py`: verified port not completed
 - `scripts/jev_gate.py`: verified port not completed
-- `scripts/jev_holds.py`: verified port not completed
+- `scripts/jev_holds.py`: verified port not completed. A Rust harness matched `hold_list`, `select_prompts`, `prompts_for_cues`, and `compiled_prompts` on the copied myslef-minder plan, but `compiled_prompts` still asks Python `shots_from_document` for the compiled shot text. That dependency is why the port is not counted.
 - `scripts/kubrick.py`: verified port not completed
 - `scripts/kubrick_compile.py`: verified port not completed
 - `scripts/kubrick_wizard.py`: verified port not completed
