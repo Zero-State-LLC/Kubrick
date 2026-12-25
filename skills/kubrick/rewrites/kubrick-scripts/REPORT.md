@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 68
-- Not rewritten: 40
+- Rewritten in Rust: 71
+- Not rewritten: 37
 
 ## Blood (9)
 
@@ -667,7 +667,48 @@ The port calls the verified Rust ports of `provider_capabilities`,
 `framing`, `ref_pack`, `spend_plan`, and `planning_fields`. It does not
 execute `scripts/shot_plan.py`.
 
-## Not rewritten (40)
+### `scripts/storyboard_prompts.py` -> `rust/ports/storyboard_prompts.rs`
+
+Library module. Harness called `parse_document`, `is_storyboard`,
+`labels_from_document`, `shots_from_document`, `shots_from_text`, and
+`adapter_packet_from_document`. Compared copied
+`examples/myslef-minder/storyboard-plan.yaml`,
+`examples/authority-transfer-storyboard/storyboard-plan.yaml`, and
+`examples/signal-lantern/storyboard-plan.yaml`, plus a constructed
+two-frame document, a non-storyboard string, empty text, valid JSON, and
+invalid JSON. Results matched. No-args, `--help`, and `-h` print nothing
+and exit 0.
+
+The port calls the verified Rust ports of `film_grammar`, `prompt_action`,
+`prompt_lint`, `shot_plan`, `brief_constraints`, and `planning_fields`.
+It does not execute `scripts/storyboard_prompts.py`.
+
+### `scripts/lock_carriers.py` -> `rust/ports/lock_carriers.rs`
+
+Library module. Harness called `lock_table`, `compiled_prompt_text`,
+`carrier_for`, `negative_only_warnings`, `positive_omitted`, and
+`_recommendation`. Compared the same three copied storyboard plans, a
+constructed critical light lock whose positive line is absent from the
+prompt, and a start frame with human hands on a silicon lock. Results
+matched. No-args, `--help`, and `-h` print nothing and exit 0.
+
+The port calls the verified Rust ports of `storyboard_prompts`,
+`continuity_locks`, `reference_lint`, `hold_scope`,
+`provider_capabilities`, and `board_qc`. `board_qc` gained a harness call
+that reports whether a board receipt still matches. The `board_qc` CLI
+`--help` output is unchanged. The port does not execute
+`scripts/lock_carriers.py`.
+
+### `scripts/jev_holds.py` -> `rust/ports/jev_holds.rs`
+
+Library module. Harness called `hold_list`, `compiled_prompts`,
+`select_prompts`, and `prompts_for_cues`. Compared the same three copied
+storyboard plans on image, video, and keyframe channels, a missing shot
+label, empty documents, and an invalid `hold_list`. Results matched.
+`compiled_prompts` now calls the Rust `storyboard_prompts` port. No-args,
+`--help`, and `-h` print nothing and exit 0.
+
+## Not rewritten (37)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -686,11 +727,9 @@ continues on this branch.
 - `scripts/intent_router.py`: verified port not completed
 - `scripts/jev_client.py`: verified port not completed
 - `scripts/jev_gate.py`: verified port not completed
-- `scripts/jev_holds.py`: verified port not completed. A Rust harness matched `hold_list`, `select_prompts`, `prompts_for_cues`, and `compiled_prompts` on the copied myslef-minder plan, but `compiled_prompts` still asks Python `shots_from_document` for the compiled shot text. That dependency is why the port is not counted.
 - `scripts/kubrick.py`: verified port not completed
 - `scripts/kubrick_compile.py`: verified port not completed
 - `scripts/kubrick_wizard.py`: verified port not completed
-- `scripts/lock_carriers.py`: verified port not completed
 - `scripts/mcp_kubrick_server.py`: verified port not completed
 - `scripts/production_engine.py`: verified port not completed
 - `scripts/production_surface.py`: verified port not completed
@@ -698,7 +737,6 @@ continues on this branch.
 - `scripts/retrieve_symbolic_patterns.py`: verified port not completed
 - `scripts/retrieve_symbolic_patterns_registry.py`: verified port not completed
 - `scripts/script_surface.py`: verified port not completed
-- `scripts/storyboard_prompts.py`: verified port not completed
 - `scripts/surface_common.py`: verified port not completed
 - `scripts/surface_compilers.py`: verified port not completed
 - `scripts/surface_design.py`: verified port not completed

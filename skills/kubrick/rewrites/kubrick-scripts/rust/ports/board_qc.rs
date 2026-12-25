@@ -1195,6 +1195,16 @@ fn main() {
         println!("{}", dumps_ascii(&harness_prep(&document), 0));
         return;
     }
+    if flag_value(&argv, "--call").as_deref() == Some("receipt") {
+        let raw = flag_value(&argv, "--json").unwrap_or_else(|| "{}".into());
+        let payload = parse_json(&raw).unwrap_or(Value::Map(vec![]));
+        let document = payload.get("document").cloned().unwrap_or(Value::Map(vec![]));
+        let frame = payload.get("frame").cloned().unwrap_or(Value::Map(vec![]));
+        let lock_id = payload.get("lock_id").and_then(|v| v.as_str()).unwrap_or("");
+        let owner = payload.get("character").and_then(|v| v.as_str());
+        println!("{}", if receipt_matches(&document, &frame, lock_id, owner) { "true" } else { "false" });
+        return;
+    }
     if flag_value(&argv, "--call").as_deref() == Some("carrier") {
         let raw = flag_value(&argv, "--json").unwrap_or_else(|| "{}".into());
         let payload = parse_json(&raw).unwrap_or(Value::Map(vec![]));

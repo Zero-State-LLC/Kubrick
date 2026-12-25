@@ -695,7 +695,10 @@ fn main() {
             provider,
             &text_items(payload.get("extra_locks")),
             default_duration,
-            &text_items(payload.get("bases")),
+            &match payload.get("bases") {
+                Some(Value::List(items)) => items.iter().map(py_str).collect::<Vec<_>>(),
+                _ => vec![],
+            },
         ),
         "cut_list" => Value::List(cut_list(payload.get("directives").and_then(|v| v.as_list()).map(|v| v.as_slice()).unwrap_or(&[]))),
         "dropped_references" => Value::List(dropped_references(payload.get("directives").and_then(|v| v.as_list()).map(|v| v.as_slice()).unwrap_or(&[]))),

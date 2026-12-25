@@ -264,29 +264,12 @@ fn hold_list(document: &Value) -> Value {
 }
 
 fn shots_from_document(document: &Value) -> Result<Vec<Value>, String> {
-    // storyboard_prompts is not ported yet. compiled_prompts still asks that
-    // Python function for the compiled shot text.
-    let script = r#"
-import json, sys
-sys.path.insert(0, "src")
-from kubrick.prompts.storyboard_prompts import shots_from_document
-doc = json.load(sys.stdin)
-print(json.dumps(shots_from_document(doc)))
-"#;
-    let mut child = std::process::Command::new("python3")
-        .args(["-c", script])
-        .current_dir(skill_root())
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
+    let output = std::process::Command::new(sibling("storyboard_prompts"))
+        .args(["--call", "shots_from_document", "--json", &dumps_sorted_compact(&Value::Map(vec![
+            ("document".into(), document.clone()),
+        ]))])
+        .output()
         .map_err(|e| e.to_string())?;
-    {
-        use std::io::Write;
-        let stdin = child.stdin.as_mut().unwrap();
-        stdin.write_all(dumps_indent2(document).as_bytes()).map_err(|e| e.to_string())?;
-    }
-    let output = child.wait_with_output().map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).to_string());
     }
