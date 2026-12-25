@@ -1,0 +1,35 @@
+mod kutil;
+
+fn main() -> i32 {
+    let root = kutil.find_skill_root();
+    let script = kutil.join_path(root.as_str(), "scripts/adapt_provider.py");
+    let n = args_count();
+    let argc = n + 3;
+    let argv: *mut *mut u8 = @unsafe { kutil.libc.malloc(((argc + 1) as usize) * 8) as *mut *mut u8 };
+    let py = kutil.cstr("python3");
+    let sc = kutil.cstr(script.as_str());
+    @unsafe { *argv = py; }
+    @unsafe { *((argv as usize + 8) as *mut *mut u8) = sc; }
+    let mut i: i32 = 1;
+    while i < n {
+        let a = kutil.cstr(args_get(i));
+        @unsafe { *((argv as usize + ((i + 1) * 8) as usize) as *mut *mut u8) = a; }
+        i += 1;
+    }
+    let pflag = kutil.cstr("--provider");
+    let pval = kutil.cstr("grok-imagine");
+    @unsafe { *((argv as usize + ((n + 1) * 8) as usize) as *mut *mut u8) = pflag; }
+    @unsafe { *((argv as usize + ((n + 2) * 8) as usize) as *mut *mut u8) = pval; }
+    @unsafe { *((argv as usize + ((n + 3) * 8) as usize) as *mut *mut u8) = 0 as *mut u8; }
+
+    let pid = kutil.libc.fork();
+    if pid == 0 {
+        kutil.libc.execvp(py as *const u8, argv);
+        kutil.libc._exit(127);
+    }
+    let status_ptr: *mut i32 = @unsafe { kutil.libc.malloc(4) as *mut i32 };
+    kutil.libc.waitpid(pid, status_ptr, 0);
+    let status = @unsafe { *status_ptr };
+    kutil.libc.free(status_ptr as *mut u8);
+    (status / 256) % 256
+}

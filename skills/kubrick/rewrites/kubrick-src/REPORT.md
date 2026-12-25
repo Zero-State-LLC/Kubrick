@@ -12,9 +12,9 @@ Verification compared stdout, stderr, exit code, and written files against the P
 
 ## Counts
 
-- Rewritten in Blood: 15
+- Rewritten in Blood: 17
 - Rewritten in Rust: 0
-- Not rewritten: 47
+- Not rewritten: 45
 
 ## Blood (15)
 
@@ -74,6 +74,14 @@ Verification: 2 of 2 cases matched stdout or written YAML and exit code. Cases: 
 Port: `rewrites/kubrick-src/blood/src/kubrick/corpus/record_pattern_outcome/main.blood`
 Verification: compile receipt plus retrieval receipt plus fidelity report matched stdout, written YAML, `receipt_id`, and exit code.
 
+### `src/kubrick/adapters/adapt_grok_imagine.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/adapters/adapt_grok_imagine/main.blood`
+Verification: 3 of 3 cases matched stdout, stderr, exit code, and written YAML. Cases: missing packet traceback and exit 1; invalid packet exit 1; VALID generic packet written to `--output`, exit 0. The port execs `python3 scripts/adapt_provider.py` with the original args plus `--provider grok-imagine` and inherits child stdio.
+
+### `src/kubrick/runtime/check_hub_sync.py`
+Port: `rewrites/kubrick-src/blood/src/kubrick/runtime/check_hub_sync/main.blood`
+Verification: 3 of 3 cases matched. Cases: dirty tree FAIL text; dirty tree `--json` FAIL; synced tree PASS text and `--json`. The port regenerates the hub into a temp directory with `scripts/sync_hub_skill.sh` and compares bytes.
+
 ### `tools/jev_adapter/health.py`
 Port: `rewrites/kubrick-src/blood/tools/jev_adapter/health/main.blood`
 Verification: default fixture success path matched stdout and exit code (`ok` true, `verdict` pass). Missing-fixture error text was not compared.
@@ -82,11 +90,10 @@ Verification: default fixture success path matched stdout and exit code (`ok` tr
 
 No listed file was rewritten in Rust in this pass.
 
-## Not rewritten (47)
+## Not rewritten (45)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
-- `src/kubrick/adapters/adapt_grok_imagine.py`: thin subprocess wrapper around `scripts/adapt_provider.py`. Not verified.
 - `src/kubrick/adapters/adapt_provider.py`: YAML provider adapter with Kubrick prompt helpers. Not ported or verified.
 - `src/kubrick/adapters/build_model_adapter_packet.py`: YAML packet builder with Kubrick imports. Not ported or verified.
 - `src/kubrick/cli.py`: unified CLI that dispatches subprocesses and telemetry. Not ported or verified.
@@ -111,7 +118,6 @@ Each path below is still Python-only. The reason is why a faithful Blood or Rust
 - `src/kubrick/qc/vision_observe.py`: vision observer. Not ported or verified.
 - `src/kubrick/runtime/audit_release_version.py`: release audit over many version surfaces and regexes. Not ported or verified.
 - `src/kubrick/runtime/build_grok_review_bundle.py`: YAML bundle writer with path-safety copies. Not ported or verified.
-- `src/kubrick/runtime/check_hub_sync.py`: hub mirror check that runs the generator and compares trees. Not ported or verified.
 - `src/kubrick/runtime/check_lint_ratchet.py`: runs ruff/mypy and compares a baseline. Not ported or verified.
 - `src/kubrick/runtime/check_repeatability.py`: compiles the canonical example twice through `scripts/kubrick.py`. Not ported or verified.
 - `src/kubrick/runtime/extract_forge_signals.py`: YAML forge extractor. Not ported or verified.

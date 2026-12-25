@@ -15,6 +15,10 @@ bridge "C" libc {
     fn chdir(path: *const u8) -> i32;
     fn access(path: *const u8, mode: i32) -> i32;
     fn unlink(path: *const u8) -> i32;
+    fn fork() -> i32;
+    fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+    fn execvp(file: *const u8, argv: *mut *mut u8) -> i32;
+    fn _exit(code: i32) -> ();
 }
 
 pub fn cstr(s: &str) -> *mut u8 {
