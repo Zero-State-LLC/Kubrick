@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 21
-- Rewritten in Rust: 1
-- Not rewritten: 40
+- Rewritten in Rust: 10
+- Not rewritten: 31
 
 ## Blood (15)
 
@@ -110,32 +110,59 @@ Verification: 7 of 7 cases matched stdout, stderr, and exit code. Cases: `aliase
 
 Build: `rustc --edition 2021 rewrites/kubrick-src/rust/cli.rs`.
 
-## Not rewritten (40)
+### `src/kubrick/gates/board_qc.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/board_qc.rs`
+Verification: copied board fixture matched stdout, stderr, and exit code.
+
+### `src/kubrick/plan/retime_plan.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/retime_plan.rs`
+Verification: copied generic JSON plan matched stdout and exit code.
+
+### `src/kubrick/plan/take_ledger.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/take_ledger.rs`
+Verification: myslef storyboard retake `shot-03` matched stdout and exit code 4.
+
+### `src/kubrick/runtime/extract_forge_signals.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/extract_forge_signals.rs`
+Verification: forge ledger example matched stdout and exit code.
+
+### `src/kubrick/qc/vision_observe.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/vision_observe.rs`
+Verification: copied take fixture matched stdout and exit code. Live vision was not compared.
+
+### `src/kubrick/qc/hold_vision.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/hold_vision.rs`
+Verification: recorded answers on a local PNG matched stdout, stderr, and exit code. Live loopback VLM was not compared.
+
+### `src/kubrick/corpus/audit_corpus_coverage.py`
+Port: `rewrites/kubrick-src/rust/large/src/bin/audit_corpus_coverage.rs`
+Verification: default corpus PASS matched stdout and exit code.
+
+### `src/kubrick/adapters/adapt_provider.py`
+Port: `rewrites/kubrick-src/rust/large/src/bin/adapt_provider.rs`
+Verification: copied compile packet matched stdout and exit code for `generic` and `flux`. The keyframe provider path was not compared.
+
+### `src/kubrick/adapters/build_model_adapter_packet.py`
+Port: `rewrites/kubrick-src/rust/large/src/bin/build_model_adapter_packet.rs`
+Verification: copied motif graph with provider `generic` matched stdout YAML and exit code.
+
+## Not rewritten (31)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
-- `src/kubrick/adapters/adapt_provider.py`: YAML provider adapter with Kubrick prompt helpers. Not ported or verified.
-- `src/kubrick/adapters/build_model_adapter_packet.py`: YAML packet builder with Kubrick imports. Not ported or verified.
-- `src/kubrick/corpus/audit_corpus_coverage.py`: corpus audit with regex, Unicode normalization, and directory walks. Not ported or verified.
 - `src/kubrick/corpus/propose_pattern_evolution.py`: proposal-only YAML/hash workflow. Not ported or verified.
 - `src/kubrick/corpus/retrieve_symbolic_patterns.py`: retrieval with YAML, regex, datetime, and hashes. Not ported or verified.
 - `src/kubrick/corpus/retrieve_symbolic_patterns_registry.py`: registry retrieval with YAML, datetime, and hashes. Not ported or verified.
 - `src/kubrick/corpus/symbolic_ledger.py`: YAML ledger CLI. Not ported or verified.
 - `src/kubrick/gates/board_image_gate.py`: board gate with datetime and Kubrick vision imports. Not ported or verified.
-- `src/kubrick/gates/board_qc.py`: board QC gate. Not ported or verified.
 - `src/kubrick/plan/kubrick_compile.py`: compiler using YAML, jsonschema, and subprocesses. Not ported or verified.
-- `src/kubrick/plan/retime_plan.py`: retime planner. Not ported or verified.
-- `src/kubrick/plan/take_ledger.py`: take ledger. Not ported or verified.
 - `src/kubrick/providers/video_cues.py`: video cue planner. Not ported or verified.
 - `src/kubrick/providers/video_runbook.py`: video runbook. Not ported or verified.
 - `src/kubrick/qc/closed_loop_visual_qa.py`: YAML QA loop with subprocesses and hashes. Not ported or verified.
-- `src/kubrick/qc/hold_vision.py`: hold-vision YAML tool. Not ported or verified.
 - `src/kubrick/qc/video_cut_qa.py`: prep-only cut QA that emits shell-quoted ffmpeg commands. Not ported or verified.
-- `src/kubrick/qc/vision_observe.py`: vision observer. Not ported or verified.
 - `src/kubrick/runtime/build_grok_review_bundle.py`: YAML bundle writer with path-safety copies. Not ported or verified.
 - `src/kubrick/runtime/check_lint_ratchet.py`: runs ruff/mypy and compares a baseline. Not ported or verified.
 - `src/kubrick/runtime/check_repeatability.py`: compiles the canonical example twice through `scripts/kubrick.py`. Not ported or verified.
-- `src/kubrick/runtime/extract_forge_signals.py`: YAML forge extractor. Not ported or verified.
 - `src/kubrick/runtime/graph_operators.py`: YAML graph operators. Not ported or verified.
 - `src/kubrick/runtime/kubrick_wizard.py`: interactive wizard with subprocess dispatch. Not ported or verified.
 - `src/kubrick/runtime/mcp_kubrick_server.py`: MCP server. Not ported or verified.
