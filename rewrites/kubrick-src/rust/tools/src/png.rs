@@ -2,6 +2,25 @@ use crate::sha256;
 use std::fs;
 use std::os::raw::{c_int, c_ulong};
 
+extern "C" {
+    fn kubrick_decode_jpeg(
+        data: *const u8,
+        len: c_ulong,
+        out: *mut *mut u8,
+        width: *mut c_int,
+        height: *mut c_int,
+    ) -> c_int;
+    fn kubrick_decode_webp(
+        data: *const u8,
+        len: usize,
+        out: *mut *mut u8,
+        width: *mut c_int,
+        height: *mut c_int,
+    ) -> c_int;
+    fn kubrick_free(ptr: *mut u8);
+    fn kubrick_webp_free(ptr: *mut u8);
+}
+
 #[link(name = "z")]
 extern "C" {
     fn uncompress(dest: *mut u8, dest_len: *mut c_ulong, source: *const u8, source_len: c_ulong) -> c_int;
@@ -42,10 +61,69 @@ pub fn load_rgb(path: &str) -> Result<RgbImage, String> {
     if data.starts_with(PNG_SIG) {
         return decode_png(&data);
     }
-    Err(format!(
-        "{} is not an 8-bit PNG and Pillow is not installed; install the board-vision extra or convert the board to PNG",
-        path
-    ))
+    if !pillow_available() {
+        return Err(format!(
+            "{} is not an 8-bit PNG and Pillow is not installed; install the board-vision extra or convert the board to PNG",
+            path
+        ));
+    }
+    decode_with_image(path, &data)
+}
+
+fn pillow_available() -> bool {
+    std::process::Command::new("python3")
+        .args(["-c", "import PIL.Image"])
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+fn decode_with_image(path: &str, data: &[u8]) -> Result<RgbImage, String> {
+    if data.starts_with(&[0xFF, 0xD8]) {
+        return decode_jpeg(path, data);
+    }
+    if data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        return decode_webp(path, data);
+    }
+    let decoded = image::load_from_memory(data).map_err(|err| format!("cannot decode {}: {}", path, err))?;
+    let rgb = decoded.to_rgb8();
+    Ok(RgbImage {
+        width: rgb.width() as i32,
+        height: rgb.height() as i32,
+        pixels: rgb.into_raw(),
+    })
+}
+
+fn decode_jpeg(path: &str, data: &[u8]) -> Result<RgbImage, String> {
+    unsafe {
+        let mut out: *mut u8 = std::ptr::null_mut();
+        let mut width = 0;
+        let mut height = 0;
+        if kubrick_decode_jpeg(data.as_ptr(), data.len() as c_ulong, &mut out, &mut width, &mut height) == 0
+            || out.is_null()
+        {
+            return Err(format!("cannot decode {}: JPEG", path));
+        }
+        let len = width as usize * height as usize * 3;
+        let pixels = std::slice::from_raw_parts(out, len).to_vec();
+        kubrick_free(out);
+        Ok(RgbImage { width, height, pixels })
+    }
+}
+
+fn decode_webp(path: &str, data: &[u8]) -> Result<RgbImage, String> {
+    unsafe {
+        let mut out: *mut u8 = std::ptr::null_mut();
+        let mut width = 0;
+        let mut height = 0;
+        if kubrick_decode_webp(data.as_ptr(), data.len(), &mut out, &mut width, &mut height) == 0 || out.is_null() {
+            return Err(format!("cannot decode {}: WebP", path));
+        }
+        let len = width as usize * height as usize * 3;
+        let pixels = std::slice::from_raw_parts(out, len).to_vec();
+        kubrick_webp_free(out);
+        Ok(RgbImage { width, height, pixels })
+    }
 }
 
 pub fn decode_png(data: &[u8]) -> Result<RgbImage, String> {

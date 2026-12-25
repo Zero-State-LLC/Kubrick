@@ -777,7 +777,25 @@ fn closed_loop_help() -> String {
         "--out",
         "OUT",
     ];
-    let mut out = wrap_usage(&parts, argparse_width());
+    let grouped = [
+        "[-h]",
+        "--expected EXPECTED",
+        "--observation-input OBSERVATION_INPUT",
+        "--source-graph-id SOURCE_GRAPH_ID",
+        "--frame-id FRAME_ID",
+        "[--observer OBSERVER]",
+        "[--method {manual,generic-json,grok-vision}]",
+        "[--confidence CONFIDENCE]",
+        "[--previous-report PREVIOUS_REPORT]",
+        "[--iteration ITERATION]",
+        "--out OUT",
+    ];
+    let usage_parts: &[&str] = if kubrick_ports::argparse_fmt::python_keeps_option_with_metavar() {
+        &grouped
+    } else {
+        &parts
+    };
+    let mut out = wrap_usage(usage_parts, argparse_width());
     out.push_str(
         "options:\n  -h, --help            show this help message and exit\n  --expected EXPECTED   storyboard state or expected frame YAML/JSON\n  --observation-input OBSERVATION_INPUT\n                        raw or structured observation\n  --source-graph-id SOURCE_GRAPH_ID\n  --frame-id FRAME_ID\n  --observer OBSERVER\n  --method {manual,generic-json,grok-vision}\n  --confidence CONFIDENCE\n  --previous-report PREVIOUS_REPORT\n                        prior fidelity report for iteration governance\n  --iteration ITERATION\n  --out OUT\n",
     );

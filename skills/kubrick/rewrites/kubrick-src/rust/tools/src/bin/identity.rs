@@ -88,6 +88,18 @@ fn main() {
         }
         ref_paths.push(path);
     }
+    let mut ref_images = Vec::new();
+    for path in &ref_paths {
+        let image = kubrick_ports::png::load_rgb(path).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(1);
+        });
+        ref_images.push(image);
+    }
+    if let Some(missing) = missing_vision_package() {
+        eprint!("{}", backend_unavailable_traceback(&missing));
+        std::process::exit(1);
+    }
     let model = match kubrick_ports::dinov2::Dinov2::load_default() {
         Ok(model) => model,
         Err(err) => {
@@ -96,12 +108,8 @@ fn main() {
         }
     };
     let mut ref_vecs = Vec::new();
-    for path in &ref_paths {
-        let image = kubrick_ports::png::load_rgb(path).unwrap_or_else(|e| {
-            eprintln!("{e}");
-            std::process::exit(1);
-        });
-        let crop = kubrick_ports::png::isolate_subject(&image, None);
+    for image in &ref_images {
+        let crop = kubrick_ports::png::isolate_subject(image, None);
         ref_vecs.push(model.embed(&crop.image));
     }
     let mut rows = Vec::new();
@@ -172,6 +180,9 @@ fn missing_value(argv: &[String], flag: &str) -> bool {
 }
 
 fn missing_manifest_traceback(path: &str) -> String {
+    if python_at_least_313() {
+        return missing_manifest_traceback_313(path);
+    }
     let root = skill_root();
     let identity = root.join("tools/board_calibration/identity.py");
     let manifest = root.join("tools/board_calibration/manifest.py");
@@ -190,6 +201,89 @@ fn missing_manifest_traceback(path: &str) -> String {
         open_line,
         open_src.trim(),
         caret_stripped(&open_src, "io.open(self, mode, buffering, encoding, errors, newline)"),
+        path
+    )
+}
+
+fn python_at_least_313() -> bool {
+    kubrick_ports::argparse_fmt::python_keeps_option_with_metavar()
+}
+
+fn python_lib_file(rel: &str) -> String {
+    let output = Command::new("python3")
+        .args(["-c", &format!("import pathlib, sysconfig; print(sysconfig.get_path('stdlib') + '/{}')", rel)])
+        .output();
+    match output {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        Err(_) => rel.to_string(),
+    }
+}
+
+fn source_line(path: &str, needle: &str, after: &str) -> (usize, String) {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let mut seen = after.is_empty();
+    for (i, line) in text.lines().enumerate() {
+        if !seen && line.contains(after) {
+            seen = true;
+            continue;
+        }
+        if seen && line.contains(needle) {
+            return (i + 1, line.to_string());
+        }
+    }
+    (0, String::new())
+}
+
+fn tb_line(line: &str) -> String {
+    line.trim().to_string()
+}
+
+fn caret_313(line: &str, call: &str, _context_prefix: &str) -> String {
+    let shown = format!("    {}", line.trim());
+    let at = shown.find(call).unwrap_or(0);
+    let open = call.rfind('(').unwrap_or(call.len());
+    let name = &call[..open];
+    let args = &call[open..];
+    format!(
+        "{}{}{}",
+        " ".repeat(at),
+        "~".repeat(name.len()),
+        "^".repeat(args.len().max(1))
+    )
+}
+
+fn missing_manifest_traceback_313(path: &str) -> String {
+    let root = skill_root();
+    let identity = root.join("tools/board_calibration/identity.py");
+    let manifest = root.join("tools/board_calibration/manifest.py");
+    let local = python_lib_file("pathlib/_local.py");
+    let abc = python_lib_file("pathlib/_abc.py");
+    let (read_line, read_src) = source_line(&local, "return PathBase.read_text", "def read_text");
+    let (abc_line, abc_src) = source_line(&abc, "with self.open(mode='r'", "def read_text");
+    let (open_line, open_src) = source_line(&local, "return io.open(self, mode, buffering, encoding, errors, newline)", "def open");
+    format!(
+        "Traceback (most recent call last):\n  File \"{}\", line 146, in <module>\n    raise SystemExit(main())\n{}\n  File \"{}\", line 111, in main\n    man = mf.load(args.manifest)\n  File \"{}\", line 44, in load\n    data = json.loads(Path(path).read_text(encoding=\"utf-8\"))\n{}\n  File \"{}\", line {}, in read_text\n    {}\n{}\n  File \"{}\", line {}, in read_text\n    {}\n{}\n  File \"{}\", line {}, in open\n    {}\n{}\nFileNotFoundError: [Errno 2] No such file or directory: '{}'\n",
+        identity.display(),
+        caret_313("    raise SystemExit(main())", "main()", ""),
+        identity.display(),
+        manifest.display(),
+        caret_313(
+            "    data = json.loads(Path(path).read_text(encoding=\"utf-8\"))",
+            "Path(path).read_text(encoding=\"utf-8\")",
+            ""
+        ),
+        local,
+        read_line,
+        tb_line(&read_src),
+        caret_313(&read_src, "PathBase.read_text(self, encoding, errors, newline)", ""),
+        abc,
+        abc_line,
+        tb_line(&abc_src),
+        caret_313(&abc_src, "self.open(mode='r', encoding=encoding, errors=errors, newline=newline)", ""),
+        local,
+        open_line,
+        tb_line(&open_src),
+        caret_313(&open_src, "io.open(self, mode, buffering, encoding, errors, newline)", ""),
         path
     )
 }
@@ -255,6 +349,9 @@ fn resolve(path: &str, roots: &[(String, String)]) -> String {
 }
 
 fn missing_ref_traceback(path: &str) -> String {
+    if python_at_least_313() {
+        return missing_ref_traceback_313(path);
+    }
     let root = skill_root();
     let identity = root.join("tools/board_calibration/identity.py");
     let pixels = root.join("src/kubrick/qc/board_pixels.py");
@@ -301,6 +398,115 @@ fn missing_ref_traceback(path: &str) -> String {
         path,
         path
     )
+}
+
+fn missing_ref_traceback_313(path: &str) -> String {
+    let root = skill_root();
+    let identity = root.join("tools/board_calibration/identity.py");
+    let pixels = root.join("src/kubrick/qc/board_pixels.py");
+    let local = python_lib_file("pathlib/_local.py");
+    let abc = python_lib_file("pathlib/_abc.py");
+    let (read_line, read_src) = source_line(&abc, "with self.open(mode='rb')", "def read_bytes");
+    let (open_line, open_src) = source_line(&local, "return io.open(self, mode, buffering, encoding, errors, newline)", "def open");
+    format!(
+        "Traceback (most recent call last):\n  File \"{}\", line 74, in load_rgb\n    data = Path(path).read_bytes()\n  File \"{}\", line {}, in read_bytes\n    {}\n{}\n  File \"{}\", line {}, in open\n    {}\n{}\nFileNotFoundError: [Errno 2] No such file or directory: '{}'\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"{}\", line 146, in <module>\n    raise SystemExit(main())\n{}\n  File \"{}\", line 119, in main\n    ref_vecs = [embedder.embed(isolate_subject(load_rgb(mf.resolve(p, root_map))).image)\n{}\n  File \"{}\", line 76, in load_rgb\n    raise ImageUnreadable(f\"cannot read {{path}}: {{exc}}\") from exc\nkubrick.qc.board_pixels.ImageUnreadable: cannot read {}: [Errno 2] No such file or directory: '{}'\n",
+        pixels.display(),
+        abc,
+        read_line,
+        tb_line(&read_src),
+        caret_313(&read_src, "self.open(mode='rb')", ""),
+        local,
+        open_line,
+        tb_line(&open_src),
+        caret_313(&open_src, "io.open(self, mode, buffering, encoding, errors, newline)", ""),
+        path,
+        identity.display(),
+        caret_313("    raise SystemExit(main())", "main()", ""),
+        identity.display(),
+        "                                               ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^",
+        pixels.display(),
+        path,
+        path
+    )
+}
+
+fn missing_vision_package() -> Option<String> {
+    for name in ["torch", "transformers", "PIL.Image"] {
+        let status = Command::new("python3")
+            .args(["-c", &format!("import {}", name)])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if !status.map(|s| s.success()).unwrap_or(false) {
+            let label = if name == "PIL.Image" { "PIL" } else { name };
+            return Some(label.to_string());
+        }
+    }
+    None
+}
+
+fn backend_unavailable_traceback(missing: &str) -> String {
+    let root = skill_root();
+    let identity = root.join("tools/board_calibration/identity.py");
+    let vision = root.join("src/kubrick/qc/board_vision.py");
+    let importlib = python_lib_file("importlib/__init__.py");
+    let (imp_line, imp_src) = source_line(&importlib, "return _bootstrap._gcd_import", "def import_module");
+    let frozen = frozen_import_lines();
+    let caret_import = if python_at_least_313() {
+        caret_313(&imp_src, "_bootstrap._gcd_import(name[level:], package, level)", "")
+    } else {
+        caret_stripped(&imp_src, "_bootstrap._gcd_import(name[level:], package, level)")
+    };
+    let exit_caret = if python_at_least_313() {
+        caret_313("    raise SystemExit(main())", "main()", "")
+    } else {
+        "                     ^^^^^^".into()
+    };
+    let embed_caret: String = if python_at_least_313() {
+        "                ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^".into()
+    } else {
+        "                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^".into()
+    };
+    let load_caret: String = if python_at_least_313() {
+        "                                   ~~~~~~~~~~^^".into()
+    } else {
+        "                                   ^^^^^^^^^^^^".into()
+    };
+    format!(
+        "Traceback (most recent call last):\n  File \"{}\", line 86, in _load\n    torch = importlib.import_module(\"torch\")\n  File \"{}\", line {}, in import_module\n    {}\n{}\n{}\nModuleNotFoundError: No module named '{}'\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"{}\", line 146, in <module>\n    raise SystemExit(main())\n{}\n  File \"{}\", line 119, in main\n    ref_vecs = [embedder.embed(isolate_subject(load_rgb(mf.resolve(p, root_map))).image)\n{}\n  File \"{}\", line 104, in embed\n    torch, pil, processor, model = self._load()\n{}\n  File \"{}\", line 90, in _load\n    raise BackendUnavailable(\n    ...<2 lines>...\n    ) from exc\nkubrick.qc.board_vision.BackendUnavailable: DINOv2 needs torch, transformers, and Pillow ({} is missing); install the board-vision extra\n",
+        vision.display(),
+        importlib,
+        imp_line,
+        tb_line(&imp_src),
+        caret_import,
+        frozen,
+        missing,
+        identity.display(),
+        exit_caret,
+        identity.display(),
+        embed_caret,
+        vision.display(),
+        load_caret,
+        vision.display(),
+        missing
+    )
+}
+
+fn frozen_import_lines() -> String {
+    let output = Command::new("python3")
+        .args(["-c", "import importlib, traceback\ntry:\n importlib.import_module('kubrick_missing_mod')\nexcept ModuleNotFoundError:\n traceback.print_exc()\n"])
+        .output();
+    let text = match output {
+        Ok(o) => String::from_utf8_lossy(&o.stderr).to_string(),
+        Err(_) => String::new(),
+    };
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        if line.contains("<frozen importlib._bootstrap>") {
+            lines.push(line.to_string());
+        }
+    }
+    lines.join("\n")
 }
 
 fn caret_stripped(line: &str, expr: &str) -> String {

@@ -80,18 +80,18 @@ pub fn run(surface: &str, actions: &[&str]) -> i32 {
         .get("--duration")
         .and_then(|s| s.parse().ok())
         .unwrap_or(8.0);
-    let compiled = compile(
+    let compiled = crate::surface_domain::compile(&crate::surface_domain::Request {
         surface,
-        &action,
-        brief.as_deref(),
-        loaded_input.as_deref(),
-        evidence.as_deref(),
-        loaded_design.as_deref(),
-        &provider,
-        &project_id,
-        &format,
+        action: &action,
+        brief: brief.as_deref(),
+        input: loaded_input.as_deref(),
+        evidence: evidence.as_deref(),
+        design: loaded_design.as_deref(),
+        provider: &provider,
+        project_id: &project_id,
+        format: &format,
         duration,
-    );
+    });
     let artifact = wrap(surface, &action, &project_id, brief.as_deref(), loaded_input.as_deref(), evidence.as_deref(), loaded_design.as_deref(), &provider, &format, duration, compiled);
     if let Some(root) = args.get("--artifact-root") {
         let _ = fs::create_dir_all(root);
@@ -129,7 +129,7 @@ fn load_optional(path: Option<&str>) -> Result<Option<String>, LoadErr> {
     let Some(path) = path else {
         return Ok(None);
     };
-    let p = PathBuf::from(path);
+    let p = resolve_read_path(path);
     if p.is_dir() {
         let mut chunks = Vec::new();
         let mut kids: Vec<_> = fs::read_dir(&p)
@@ -175,11 +175,21 @@ fn load_optional(path: Option<&str>) -> Result<Option<String>, LoadErr> {
             exit: 4,
         });
     }
-    read_text(path).map(Some).map_err(|e| LoadErr {
+    read_text(p.to_str().unwrap_or(path)).map(Some).map_err(|e| LoadErr {
         code: "IO_ERROR",
         message: e,
         exit: 1,
     })
+}
+
+fn resolve_read_path(path: &str) -> PathBuf {
+    let raw = PathBuf::from(path);
+    let joined = if raw.is_absolute() {
+        raw
+    } else {
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join(raw)
+    };
+    joined.canonicalize().unwrap_or(joined)
 }
 
 fn compile(
@@ -771,8 +781,15 @@ fn wrap(
         raw.get("warnings").cloned().unwrap_or_else(Value::array),
     );
     let mut validation = Value::object();
-    validation.set("status", Value::str("VALID"));
-    validation.set("errors", Value::array());
+    let mut errors = Vec::new();
+    if raw.get("status").is_none() {
+        errors.push(Value::str("compiler output missing status"));
+    }
+    if status == "NOT_COMPUTABLE" && raw.get("diagnostic").is_none() {
+        errors.push(Value::str("NOT_COMPUTABLE output missing diagnostic"));
+    }
+    validation.set("status", Value::str(if errors.is_empty() { "VALID" } else { "INVALID" }));
+    validation.set("errors", Value::Array(errors));
     receipt.set("validation", validation);
     let mut provenance = Value::object();
     let mut observed = Vec::new();
@@ -835,6 +852,12 @@ fn wrap(
     );
     if let Some(d) = raw.get("diagnostic") {
         body.set("diagnostic", d.clone());
+    }
+    if let Some(rev) = raw.get("source_design_revision") {
+        body.set("source_design_revision", rev.clone());
+        if let Some(result) = body.get_mut("result") {
+            result.set("source_design_revision", rev.clone());
+        }
     }
     body
 }
@@ -984,13 +1007,50 @@ fn surface_help(surface: &str) -> String {
         "video" => "{adapt,animation,blocking,continuity,motion,prompt,qa,sequence,shot,timeline,transition}",
         _ => "{}",
     };
-    let pad = match surface {
-        "design" | "script" => "                         ",
-        _ => "                        ",
+    let action_part = format!("--surface-action {}", actions);
+    let split_action = ["--surface-action", actions];
+    let grouped = [
+        "[-h]",
+        action_part.as_str(),
+        "[--brief BRIEF]",
+        "[--input INPUT]",
+        "[--evidence EVIDENCE]",
+        "[--design DESIGN]",
+        "[--provider PROVIDER]",
+        "[--project-id PROJECT_ID]",
+        "[--output OUTPUT]",
+        "[--format FORMAT]",
+        "[--duration DURATION]",
+        "[--strict]",
+        "[--artifact-root ARTIFACT_ROOT]",
+    ];
+    let split = [
+        "[-h]",
+        split_action[0],
+        split_action[1],
+        "[--brief BRIEF]",
+        "[--input INPUT]",
+        "[--evidence EVIDENCE]",
+        "[--design DESIGN]",
+        "[--provider PROVIDER]",
+        "[--project-id PROJECT_ID]",
+        "[--output OUTPUT]",
+        "[--format FORMAT]",
+        "[--duration DURATION]",
+        "[--strict]",
+        "[--artifact-root ARTIFACT_ROOT]",
+    ];
+    let parts: &[&str] = if crate::argparse_fmt::python_keeps_option_with_metavar() {
+        &grouped
+    } else {
+        &split
     };
-    format!(
-        "usage: kubrick do {surface} [-h] --surface-action\n{pad}{actions}\n{pad}[--brief BRIEF] [--input INPUT] [--evidence EVIDENCE]\n{pad}[--design DESIGN] [--provider PROVIDER]\n{pad}[--project-id PROJECT_ID] [--output OUTPUT]\n{pad}[--format FORMAT] [--duration DURATION] [--strict]\n{pad}[--artifact-root ARTIFACT_ROOT]\n\noptions:\n  -h, --help            show this help message and exit\n  --surface-action {actions}\n  --brief BRIEF\n  --input INPUT\n  --evidence EVIDENCE\n  --design DESIGN       Optional design.md path for revision linkage\n  --provider PROVIDER\n  --project-id PROJECT_ID\n  --output OUTPUT\n  --format FORMAT\n  --duration DURATION\n  --strict\n  --artifact-root ARTIFACT_ROOT\n                        Optional directory for receipts/artifacts/qa/metadata\n                        tree\n"
-    )
+    let prog = format!("kubrick do {}", surface);
+    let mut out = crate::argparse_fmt::wrap_usage(&prog, parts, crate::argparse_fmt::argparse_width());
+    out.push_str(&format!(
+        "options:\n  -h, --help            show this help message and exit\n  --surface-action {actions}\n  --brief BRIEF\n  --input INPUT\n  --evidence EVIDENCE\n  --design DESIGN       Optional design.md path for revision linkage\n  --provider PROVIDER\n  --project-id PROJECT_ID\n  --output OUTPUT\n  --format FORMAT\n  --duration DURATION\n  --strict\n  --artifact-root ARTIFACT_ROOT\n                        Optional directory for receipts/artifacts/qa/metadata\n                        tree\n"
+    ));
+    out
 }
 
 #[allow(dead_code)]

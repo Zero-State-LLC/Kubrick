@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 24
-- Rewritten in Rust: 34
-- Not rewritten: 4
+- Rewritten in Rust: 38
+- Not rewritten: 0
 
 ## Blood (15)
 
@@ -252,16 +252,27 @@ Verification: the suite matched stdout, stderr, exit code, and `out/kubrick/eval
 
 ### `tools/board_calibration/identity.py`
 Port: `rewrites/kubrick-src/rust/tools/src/bin/identity.rs`
-Verification: `--help`, the missing-`--out` error, and `--report` matched. `--report` and `--out` with no value matched the argparse error and exit 2. A missing `--manifest` path matched the `FileNotFoundError` traceback and exit 1. The default manifest matched the missing-ref traceback and exit 1. Copied PNG fixtures, including a 40x30 image, matched stdout, the written JSON, and the report. The 1x1 fixture scores were `0.9995` and `0.8637`. Scoring runs DINOv2 in the Rust port.
+Verification: `--help`, the missing-`--out` error, and `--report` matched. `--report` and `--out` with no value matched the argparse error and exit 2. A missing `--manifest` path matched the `FileNotFoundError` traceback and exit 1 on Python 3.12 and Python 3.13. The default manifest matched the missing-ref traceback and exit 1. With torch absent, the port matched the `BackendUnavailable` traceback. A two-item JPEG manifest with a WebP reference matched stdout, the written JSON, and exit 0. Scores were `0.9656` and `0.7979`. Scoring runs DINOv2 in the Rust port. JPEG and WebP decode uses libjpeg and libwebp. Resize follows the torchvision uint8 bicubic path used by the installed Transformers processor.
 
-## Not rewritten (4)
+### `src/kubrick/surfaces/design_surface.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/design_surface.rs`
+Verification: no arguments and `--help` matched on Python 3.12 and Python 3.13. Every declared action matched stdout, stderr, and exit code on an empty invocation and on a brief, after normalizing `generated_at` and receipt timestamps.
 
-Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
+### `src/kubrick/surfaces/image_surface.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/image_surface.rs`
+Verification: no arguments and `--help` matched on Python 3.12 and Python 3.13. Every declared action matched stdout, stderr, and exit code on an empty invocation and on a brief, after normalizing `generated_at` and receipt timestamps. `prompt` and `generate` without evidence exit 4 with `Provide --brief, --evidence, or --input`. `qa` without evidence exits 4 with authority `NOT_COMPUTABLE`.
 
-- `src/kubrick/surfaces/design_surface.py`: no arguments and `--help` match, but action output does not yet match `production_surface.run`.
-- `src/kubrick/surfaces/image_surface.py`: no arguments and `--help` match, but action output does not yet match `production_surface.run`.
-- `src/kubrick/surfaces/script_surface.py`: no arguments and `--help` match, but action output does not yet match `production_surface.run`.
-- `src/kubrick/surfaces/video_surface.py`: no arguments and `--help` match, but action output does not yet match `production_surface.run`.
+### `src/kubrick/surfaces/script_surface.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/script_surface.rs`
+Verification: no arguments and `--help` matched on Python 3.12 and Python 3.13. Every declared action matched stdout, stderr, and exit code on an empty invocation and on a brief, after normalizing `generated_at` and receipt timestamps.
+
+### `src/kubrick/surfaces/video_surface.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/video_surface.rs`
+Verification: no arguments and `--help` matched on Python 3.12 and Python 3.13. Every declared action matched stdout, stderr, and exit code on an empty invocation and on a brief, after normalizing `generated_at` and receipt timestamps. `qa` without evidence exits 4 with authority `NOT_COMPUTABLE`.
+
+## Not rewritten (0)
+
+Every listed script now has a Blood or Rust port under `rewrites/kubrick-src/`.
 
 ## Notes
 

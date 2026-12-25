@@ -17,3 +17,5 @@ pub mod vision_score;
 pub mod board;
 pub mod pixels;
 pub mod surfaces;
+pub mod argparse_fmt;
+pub mod surface_domain;

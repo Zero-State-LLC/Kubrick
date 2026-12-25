@@ -104,7 +104,7 @@ fn as_usize(v: &crate::value::Value) -> usize {
     }
 }
 
-fn preprocess(image: &RgbImage) -> Vec<f32> {
+pub fn preprocess(image: &RgbImage) -> Vec<f32> {
     let resized = resize_shortest(image, 256);
     let cropped = center_crop(&resized, 224);
     let mean = [0.485f32, 0.456, 0.406];
@@ -126,11 +126,41 @@ fn preprocess(image: &RgbImage) -> Vec<f32> {
 fn resize_shortest(image: &RgbImage, shortest: i32) -> RgbImage {
     let (w, h) = (image.width, image.height);
     let (nw, nh) = if w <= h {
-        (shortest, (h as f32 * shortest as f32 / w as f32).round() as i32)
+        (shortest, (shortest as i32 * h / w).max(1))
     } else {
-        ((w as f32 * shortest as f32 / h as f32).round() as i32, shortest)
+        ((shortest as i32 * w / h).max(1), shortest)
     };
-    resize_bicubic(image, nw.max(1), nh.max(1))
+    resize_torch(image, nw.max(1), nh.max(1)).unwrap_or_else(|| resize_bicubic(image, nw.max(1), nh.max(1)))
+}
+
+fn resize_torch(image: &RgbImage, nw: i32, nh: i32) -> Option<RgbImage> {
+    let mut pixels = vec![0u8; (nw * nh * 3) as usize];
+    let ok = unsafe {
+        kubrick_resize_bicubic(
+            image.pixels.as_ptr(),
+            image.width,
+            image.height,
+            nw,
+            nh,
+            pixels.as_mut_ptr(),
+        )
+    };
+    if ok == 1 {
+        Some(RgbImage { width: nw, height: nh, pixels })
+    } else {
+        None
+    }
+}
+
+extern "C" {
+    fn kubrick_resize_bicubic(
+        src: *const u8,
+        width: i32,
+        height: i32,
+        out_w: i32,
+        out_h: i32,
+        dst: *mut u8,
+    ) -> i32;
 }
 
 fn center_crop(image: &RgbImage, size: i32) -> RgbImage {

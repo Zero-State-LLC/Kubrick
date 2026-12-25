@@ -83,5 +83,8 @@ path = "src/bin/run_hermes_evals.rs"
 name = "identity"
 path = "src/bin/identity.rs"
 
+[dependencies]
+image = { version = "=0.25.2", default-features = false, features = ["jpeg", "webp"] }
+
 [profile.release]
 opt-level = 2
