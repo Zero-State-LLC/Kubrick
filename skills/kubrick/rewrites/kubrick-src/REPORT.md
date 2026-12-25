@@ -13,8 +13,8 @@ Verification compared stdout, stderr, exit code, and written files against the P
 ## Counts
 
 - Rewritten in Blood: 24
-- Rewritten in Rust: 32
-- Not rewritten: 6
+- Rewritten in Rust: 34
+- Not rewritten: 4
 
 ## Blood (15)
 
@@ -240,22 +240,28 @@ Verification: lantern plan with two speech lines and takes matched stdout, stder
 
 ### `src/kubrick/providers/video_runbook.py`
 Port: `rewrites/kubrick-src/rust/tools/src/bin/video_runbook.rs`
-Verification: lantern plan with no board image matched stdout, stderr, exit code, and help. A readable 1x1 PNG with no cast matched the clear board receipt. A cast board with no reference views matched `BOARD_IDENTITY_UNVERIFIED`. An unreadable PNG matched `BOARD_IMAGE_UNREADABLE`. The `--output` YAML matched. `checked_at`, `observed_at`, and receipt digests that include those stamps were normalized.
+Verification: lantern plan with no board image matched stdout, stderr, exit code, and help. A readable 1x1 PNG with no cast matched the clear board receipt. A cast board with no reference views matched `BOARD_IDENTITY_UNVERIFIED`. An unreadable PNG matched `BOARD_IMAGE_UNREADABLE`. The `--output` YAML matched. `checked_at`, `observed_at`, and receipt digests that include those stamps were normalized. `examples/signal-lantern/storyboard-plan.yaml` matched when jsonschema was installed. With jsonschema hidden, both exited 4, wrote the same stderr, and wrote no output file.
 
 ### `src/kubrick/qc/closed_loop_visual_qa.py`
 Port: `rewrites/kubrick-src/rust/tools/src/bin/closed_loop_visual_qa.rs`
-Verification: passing observation matched stdout, stderr, exit code, and the four written artifacts. A state mismatch matched the same outputs, including quoted evidence tuples and `None`. A graph-id mismatch matched the `NOT_COMPUTABLE` receipt. `--help` matched.
+Verification: passing observation matched stdout, stderr, exit code, and the four written artifacts. A state mismatch matched the same outputs, including quoted evidence tuples and `None`. A graph-id mismatch matched the `NOT_COMPUTABLE` receipt. `--help` matched at terminal widths 72, 74, 80, and 100, and when stdout was redirected.
 
-## Not rewritten (6)
+### `src/kubrick/runtime/run_hermes_evals.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/run_hermes_evals.rs`
+Verification: the suite matched stdout, stderr, exit code, and `out/kubrick/eval-report.json` after normalizing the compile timestamp and the retrieval receipt log name. Python itself changes those two fields between runs. The original dispatches to the same `scripts/` entry points, and the port keeps that dispatch.
+
+### `tools/board_calibration/identity.py`
+Port: `rewrites/kubrick-src/rust/tools/src/bin/identity.rs`
+Verification: `--help`, the missing-`--out` error, and `--report` matched. The default manifest matched the missing-ref traceback and exit code. A copied PNG fixture matched stdout, the written JSON, and the report, including DINOv2 scores `0.9995` and `0.8637`. Scoring loads the same DINOv2 embedder the Python tool uses.
+
+## Not rewritten (4)
 
 Each path below is still Python-only. The reason is why a faithful Blood or Rust port was not finished and verified in this pass. Size, YAML, jsonschema, subprocesses, and local imports are not treated as permanent blockers.
 
-- `src/kubrick/runtime/run_hermes_evals.py`: eval suite that subprocesses other Python scripts and writes `out/`. Not ported or verified.
 - `src/kubrick/surfaces/design_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/image_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/script_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
 - `src/kubrick/surfaces/video_surface.py`: wrapper over `production_surface.run`. Not ported or verified.
-- `tools/board_calibration/identity.py`: `--report` and the missing-`--out` error match, but DINOv2 scoring does not. The default manifest image is absent here, and this Python install has no torch, so a live score was not available to compare. The Rust port does not yet reproduce that scoring path.
 
 ## Notes
 

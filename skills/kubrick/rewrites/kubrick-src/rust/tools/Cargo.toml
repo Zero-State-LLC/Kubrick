@@ -75,5 +75,13 @@ path = "src/bin/script_surface.rs"
 name = "video_surface"
 path = "src/bin/video_surface.rs"
 
+[[bin]]
+name = "run_hermes_evals"
+path = "src/bin/run_hermes_evals.rs"
+
+[[bin]]
+name = "identity"
+path = "src/bin/identity.rs"
+
 [profile.release]
 opt-level = 2
