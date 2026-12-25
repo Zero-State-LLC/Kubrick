@@ -1,0 +1,328 @@
+mod strutil;
+mod fsutil;
+mod json;
+
+fn first_line_version_skill(text: &str) -> String {
+    let lines = strutil::split_lines(text);
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let line = lines[i].as_str();
+        if line.starts_with("version:") {
+            let rest = strutil::trim(strutil::str_slice(line, 8, line.as_bytes().len()).as_str());
+            let parts = strutil::split_ws(rest.as_str());
+            if parts.len() > 0 {
+                return String::from(parts[0].as_str());
+            }
+        }
+        i = i + 1;
+    }
+    String::new()
+}
+
+fn readme_version(text: &str) -> String {
+    let idx = strutil::find_sub(text, "<em>");
+    if idx < 0 { return String::new(); }
+    let start = (idx as usize) + 4;
+    let rest = strutil::str_slice(text, start, text.as_bytes().len());
+    // 0.\d+.\d+
+    let b = rest.as_bytes();
+    if b.len() < 5 || b[0] != 48 || b[1] != 46 { return String::new(); }
+    let mut i: usize = 2;
+    while i < b.len() && strutil::is_digit_byte(b[i]) { i = i + 1; }
+    if i >= b.len() || b[i] != 46 { return String::new(); }
+    i = i + 1;
+    let mid = i;
+    while i < b.len() && strutil::is_digit_byte(b[i]) { i = i + 1; }
+    if i == mid { return String::new(); }
+    strutil::str_slice(rest.as_str(), 0, i)
+}
+
+fn changelog_version(text: &str) -> String {
+    let lines = strutil::split_lines(text);
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let line = lines[i].as_str();
+        if line.starts_with("## [0.") {
+            let rest = strutil::str_slice(line, 4, line.as_bytes().len());
+            let close = strutil::find_sub(rest.as_str(), "]");
+            if close > 0 {
+                return strutil::str_slice(rest.as_str(), 0, close as usize);
+            }
+        }
+        i = i + 1;
+    }
+    String::new()
+}
+
+fn json_version(path: &str) -> String {
+    if !file_exists(path) { return String::new(); }
+    let data = json::parse_json(fsutil::read_text(path).as_str());
+    json::json_as_str(json::obj_get(data, "version"))
+}
+
+fn pyproject_version(text: &str) -> String {
+    let idx = strutil::find_sub(text, "[project]");
+    if idx < 0 { return String::new(); }
+    let rest = strutil::str_slice(text, (idx as usize) + 9, text.as_bytes().len());
+    let next = strutil::find_sub(rest.as_str(), "[");
+    let section = if next >= 0 { strutil::str_slice(rest.as_str(), 0, next as usize) } else { rest };
+    let lines = strutil::split_lines(section.as_str());
+    let mut i: usize = 0;
+    while i < lines.len() {
+        let line = strutil::trim(lines[i].as_str());
+        if line.as_str().starts_with("version") {
+            let q1 = strutil::find_sub(line.as_str(), "\"");
+            if q1 >= 0 {
+                let after = strutil::str_slice(line.as_str(), (q1 as usize) + 1, line.as_bytes().len());
+                let q2 = strutil::find_sub(after.as_str(), "\"");
+                if q2 >= 0 {
+                    return strutil::str_slice(after.as_str(), 0, q2 as usize);
+                }
+            }
+        }
+        i = i + 1;
+    }
+    String::new()
+}
+
+fn quoted_after(text: &str, marker: &str) -> String {
+    let idx = strutil::find_sub(text, marker);
+    if idx < 0 { return String::new(); }
+    let start = (idx as usize) + marker.as_bytes().len();
+    let rest = strutil::str_slice(text, start, text.as_bytes().len());
+    let q = strutil::find_sub(rest.as_str(), "\"");
+    if q < 0 { return String::new(); }
+    strutil::str_slice(rest.as_str(), 0, q as usize)
+}
+
+fn add_decl(decls: json::Json, mismatches: json::Json, file: &str, expected: &str, observed: &str, missing: bool) -> (json::Json, json::Json) {
+    let mut d = decls;
+    if missing {
+        d = json::obj_set(d, file, json::json_null());
+    } else {
+        d = json::obj_set(d, file, json::json_str(observed));
+    }
+    let mut m = mismatches;
+    if missing || observed != expected {
+        let mut item = json::json_obj();
+        item = json::obj_set(item, "file", json::json_str(file));
+        item = json::obj_set(item, "expected", json::json_str(expected));
+        if missing {
+            item = json::obj_set(item, "observed", json::json_null());
+            item = json::obj_set(item, "reason", json::json_str("missing file"));
+        } else {
+            item = json::obj_set(item, "observed", json::json_str(observed));
+            item = json::obj_set(item, "reason", json::json_str("version mismatch"));
+        }
+        m = json::arr_push(m, item);
+    }
+    (d, m)
+}
+
+fn main() -> i32 {
+    let n = args_count();
+    let mut output = String::new();
+    let mut strict = false;
+    let mut i = 1;
+    while i < n {
+        let a = args_get(i);
+        if a == "-h" || a == "--help" {
+            println("usage: audit_release_version.py [-h] [--output OUTPUT] [--strict]");
+            return 0;
+        } else if a == "--strict" {
+            strict = true;
+        } else if a == "--output" {
+            output = String::from(args_get(i + 1));
+            i = i + 1;
+        }
+        i = i + 1;
+    }
+    let root = fsutil::skill_root();
+    let expected = strutil::trim(fsutil::read_text(strutil::path_join(root.as_str(), "VERSION").as_str()).as_str());
+    let mut decls = json::json_obj();
+    let mut mismatches = json::json_arr();
+    if expected.as_bytes().len() == 0 {
+        decls = json::obj_set(decls, "VERSION", json::json_null());
+        let mut item = json::json_obj();
+        item = json::obj_set(item, "file", json::json_str("VERSION"));
+        item = json::obj_set(item, "expected", json::json_str("non-empty version"));
+        item = json::obj_set(item, "observed", json::json_null());
+        item = json::obj_set(item, "reason", json::json_str("missing file"));
+        mismatches = json::arr_push(mismatches, item);
+    } else {
+        decls = json::obj_set(decls, "VERSION", json::json_str(expected.as_str()));
+    }
+
+    let man = json_version(strutil::path_join(root.as_str(), "kubrick.manifest.yaml").as_str());
+    let pair = add_decl(decls, mismatches, "kubrick.manifest.yaml", expected.as_str(), man.as_str(), man.as_bytes().len() == 0);
+    decls = pair.0; mismatches = pair.1;
+
+    let pyproj = pyproject_version(fsutil::read_text(strutil::path_join(root.as_str(), "pyproject.toml").as_str()).as_str());
+    let pair2 = add_decl(decls, mismatches, "pyproject.toml", expected.as_str(), pyproj.as_str(), pyproj.as_bytes().len() == 0);
+    decls = pair2.0; mismatches = pair2.1;
+
+    let skill_v = first_line_version_skill(fsutil::read_text(strutil::path_join(root.as_str(), "SKILL.md").as_str()).as_str());
+    let pair3 = add_decl(decls, mismatches, "SKILL.md", expected.as_str(), skill_v.as_str(), skill_v.as_bytes().len() == 0);
+    decls = pair3.0; mismatches = pair3.1;
+
+    let readme_v = readme_version(fsutil::read_text(strutil::path_join(root.as_str(), "README.md").as_str()).as_str());
+    let pair4 = add_decl(decls, mismatches, "README.md", expected.as_str(), readme_v.as_str(), readme_v.as_bytes().len() == 0);
+    decls = pair4.0; mismatches = pair4.1;
+
+    let ch_v = changelog_version(fsutil::read_text(strutil::path_join(root.as_str(), "CHANGELOG.md").as_str()).as_str());
+    let pair5 = add_decl(decls, mismatches, "CHANGELOG.md", expected.as_str(), ch_v.as_str(), ch_v.as_bytes().len() == 0);
+    decls = pair5.0; mismatches = pair5.1;
+
+    let hub = strutil::path_join(root.as_str(), "skills/kubrick");
+    if fsutil::is_dir(hub.as_str()) {
+        let hv = strutil::trim(fsutil::read_text(strutil::path_join(hub.as_str(), "VERSION").as_str()).as_str());
+        let p = add_decl(decls, mismatches, "skills/kubrick/VERSION", expected.as_str(), hv.as_str(), hv.as_bytes().len() == 0);
+        decls = p.0; mismatches = p.1;
+        let hm = json_version(strutil::path_join(hub.as_str(), "kubrick.manifest.yaml").as_str());
+        let p2 = add_decl(decls, mismatches, "skills/kubrick/kubrick.manifest.yaml", expected.as_str(), hm.as_str(), hm.as_bytes().len() == 0);
+        decls = p2.0; mismatches = p2.1;
+        let hp = pyproject_version(fsutil::read_text(strutil::path_join(hub.as_str(), "pyproject.toml").as_str()).as_str());
+        let p3 = add_decl(decls, mismatches, "skills/kubrick/pyproject.toml", expected.as_str(), hp.as_str(), hp.as_bytes().len() == 0);
+        decls = p3.0; mismatches = p3.1;
+        let hs = first_line_version_skill(fsutil::read_text(strutil::path_join(hub.as_str(), "SKILL.md").as_str()).as_str());
+        let p4 = add_decl(decls, mismatches, "skills/kubrick/SKILL.md", expected.as_str(), hs.as_str(), hs.as_bytes().len() == 0);
+        decls = p4.0; mismatches = p4.1;
+    }
+
+    let readme = fsutil::read_text(strutil::path_join(root.as_str(), "README.md").as_str());
+    let skill = fsutil::read_text(strutil::path_join(root.as_str(), "SKILL.md").as_str());
+    let checklist = fsutil::read_text(strutil::path_join(root.as_str(), "docs/RELEASE-CHECKLIST.md").as_str());
+    let mut vtag = String::from("v");
+    vtag.push_str(expected.as_str());
+
+    let mut readme_checks = json::json_obj();
+    readme_checks = json::obj_set(readme_checks, "docs/ROADMAP.md", json::json_bool(strutil::contains_str(readme.as_str(), "docs/ROADMAP.md")));
+    readme_checks = json::obj_set(readme_checks, "CHANGELOG.md", json::json_bool(strutil::contains_str(readme.as_str(), "CHANGELOG.md")));
+    let mut skill_checks = json::json_obj();
+    skill_checks = json::obj_set(skill_checks, "docs/ROADMAP.md", json::json_bool(strutil::contains_str(skill.as_str(), "docs/ROADMAP.md")));
+    skill_checks = json::obj_set(skill_checks, "CHANGELOG.md", json::json_bool(strutil::contains_str(skill.as_str(), "CHANGELOG.md")));
+    let mut check_checks = json::json_obj();
+    check_checks = json::obj_set(check_checks, vtag.as_str(), json::json_bool(strutil::contains_str(checklist.as_str(), vtag.as_str())));
+    let mut road_checks = json::json_obj();
+    road_checks = json::obj_set(road_checks, "file", json::json_bool(file_exists(strutil::path_join(root.as_str(), "docs/ROADMAP.md").as_str())));
+
+    let mut refs = json::json_obj();
+    refs = json::obj_set(refs, "README.md", readme_checks);
+    refs = json::obj_set(refs, "SKILL.md", skill_checks);
+    refs = json::obj_set(refs, "docs/RELEASE-CHECKLIST.md", check_checks);
+    refs = json::obj_set(refs, "docs/ROADMAP.md", road_checks);
+
+    // reference mismatches
+    if !strutil::contains_str(readme.as_str(), "docs/ROADMAP.md") {
+        let mut item = json::json_obj();
+        item = json::obj_set(item, "file", json::json_str("README.md"));
+        item = json::obj_set(item, "expected", json::json_str("docs/ROADMAP.md"));
+        item = json::obj_set(item, "observed", json::json_null());
+        item = json::obj_set(item, "reason", json::json_str("missing current release reference"));
+        mismatches = json::arr_push(mismatches, item);
+    }
+    if !strutil::contains_str(readme.as_str(), "CHANGELOG.md") {
+        let mut item = json::json_obj();
+        item = json::obj_set(item, "file", json::json_str("README.md"));
+        item = json::obj_set(item, "expected", json::json_str("CHANGELOG.md"));
+        item = json::obj_set(item, "observed", json::json_null());
+        item = json::obj_set(item, "reason", json::json_str("missing current release reference"));
+        mismatches = json::arr_push(mismatches, item);
+    }
+    if !strutil::contains_str(skill.as_str(), "docs/ROADMAP.md") {
+        let mut item = json::json_obj();
+        item = json::obj_set(item, "file", json::json_str("SKILL.md"));
+        item = json::obj_set(item, "expected", json::json_str("docs/ROADMAP.md"));
+        item = json::obj_set(item, "observed", json::json_null());
+        item = json::obj_set(item, "reason", json::json_str("missing current release reference"));
+        mismatches = json::arr_push(mismatches, item);
+    }
+    if !strutil::contains_str(skill.as_str(), "CHANGELOG.md") {
+        let mut item = json::json_obj();
+        item = json::obj_set(item, "file", json::json_str("SKILL.md"));
+        item = json::obj_set(item, "expected", json::json_str("CHANGELOG.md"));
+        item = json::obj_set(item, "observed", json::json_null());
+        item = json::obj_set(item, "reason", json::json_str("missing current release reference"));
+        mismatches = json::arr_push(mismatches, item);
+    }
+    if !strutil::contains_str(checklist.as_str(), vtag.as_str()) {
+        let mut item = json::json_obj();
+        item = json::obj_set(item, "file", json::json_str("docs/RELEASE-CHECKLIST.md"));
+        item = json::obj_set(item, "expected", json::json_str(vtag.as_str()));
+        item = json::obj_set(item, "observed", json::json_null());
+        item = json::obj_set(item, "reason", json::json_str("missing current release reference"));
+        mismatches = json::arr_push(mismatches, item);
+    }
+    if !file_exists(strutil::path_join(root.as_str(), "docs/ROADMAP.md").as_str()) {
+        let mut item = json::json_obj();
+        item = json::obj_set(item, "file", json::json_str("docs/ROADMAP.md"));
+        item = json::obj_set(item, "expected", json::json_str("file"));
+        item = json::obj_set(item, "observed", json::json_null());
+        item = json::obj_set(item, "reason", json::json_str("missing current release reference"));
+        mismatches = json::arr_push(mismatches, item);
+    }
+
+    let engine = quoted_after(fsutil::read_text(strutil::path_join(root.as_str(), "src/kubrick/plan/production_engine.py").as_str()).as_str(), "SCHEMA_VERSION = \"");
+    let compiler = quoted_after(fsutil::read_text(strutil::path_join(root.as_str(), "src/kubrick/surfaces/surface_common.py").as_str()).as_str(), "\"schema_version\": \"");
+    let mut envelopes = json::json_obj();
+    if engine.as_bytes().len() == 0 {
+        envelopes = json::obj_set(envelopes, "src/kubrick/plan/production_engine.py", json::json_null());
+    } else {
+        envelopes = json::obj_set(envelopes, "src/kubrick/plan/production_engine.py", json::json_str(engine.as_str()));
+    }
+    if compiler.as_bytes().len() == 0 {
+        envelopes = json::obj_set(envelopes, "src/kubrick/surfaces/surface_common.py", json::json_null());
+    } else {
+        envelopes = json::obj_set(envelopes, "src/kubrick/surfaces/surface_common.py", json::json_str(compiler.as_str()));
+    }
+    if engine.as_str() != "0.16.0" {
+        let mut item = json::json_obj();
+        item = json::obj_set(item, "file", json::json_str("src/kubrick/plan/production_engine.py"));
+        item = json::obj_set(item, "expected", json::json_str("0.16.0"));
+        if engine.as_bytes().len() == 0 { item = json::obj_set(item, "observed", json::json_null()); }
+        else { item = json::obj_set(item, "observed", json::json_str(engine.as_str())); }
+        item = json::obj_set(item, "reason", json::json_str("envelope schema id must stay 0.16.0 and does not track the product version"));
+        mismatches = json::arr_push(mismatches, item);
+    }
+    if compiler.as_str() != "0.16.0" {
+        let mut item = json::json_obj();
+        item = json::obj_set(item, "file", json::json_str("src/kubrick/surfaces/surface_common.py"));
+        item = json::obj_set(item, "expected", json::json_str("0.16.0"));
+        if compiler.as_bytes().len() == 0 { item = json::obj_set(item, "observed", json::json_null()); }
+        else { item = json::obj_set(item, "observed", json::json_str(compiler.as_str())); }
+        item = json::obj_set(item, "reason", json::json_str("envelope schema id must stay 0.16.0 and does not track the product version"));
+        mismatches = json::arr_push(mismatches, item);
+    }
+
+    let mut non = json::json_obj();
+    non = json::obj_set(non, "production_envelope", json::json_str("0.16.0"));
+    non = json::obj_set(non, "installer_receipt", json::json_str("1.0.0"));
+
+    let mut mismatch_count: i64 = 0;
+    match json::clone_json(mismatches) {
+        json::Json::Arr(items) => { mismatch_count = items.len() as i64; }
+        _ => {}
+    }
+
+    let mut report = json::json_obj();
+    if mismatch_count == 0 {
+        report = json::obj_set(report, "status", json::json_str("READY"));
+    } else {
+        report = json::obj_set(report, "status", json::json_str("NOT_READY"));
+    }
+    report = json::obj_set(report, "expected_version", json::json_str(expected.as_str()));
+    report = json::obj_set(report, "declarations", decls);
+    report = json::obj_set(report, "reference_checks", refs);
+    report = json::obj_set(report, "envelope_schema_versions", envelopes);
+    report = json::obj_set(report, "non_tracking_schemas", non);
+    report = json::obj_set(report, "mismatches", mismatches);
+    report = json::obj_set(report, "tag_allowed", json::json_bool(mismatch_count == 0));
+    let rendered = json::dumps_indent2(report);
+    if output.as_bytes().len() > 0 {
+        let parent = strutil::path_dirname(output.as_str());
+        fsutil::mkdir_p(parent.as_str());
+        fsutil::write_text(output.as_str(), rendered.as_str());
+    }
+    println(rendered.as_str());
+    if strict && mismatch_count > 0 { 1 } else { 0 }
+}

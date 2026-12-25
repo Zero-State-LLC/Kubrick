@@ -1,0 +1,222 @@
+mod strutil;
+mod fsutil;
+mod json;
+
+fn obj_keys(v: json::Json) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    match v {
+        json::Json::Obj(keys, vals) => {
+            let mut i: usize = 0;
+            while i < keys.len() {
+                out.push(String::from(keys[i].as_str()));
+                i = i + 1;
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+fn obj_len(v: json::Json) -> i64 {
+    match v {
+        json::Json::Obj(keys, vals) => keys.len() as i64,
+        _ => 0,
+    }
+}
+
+fn arr_len(v: json::Json) -> i64 {
+    match v {
+        json::Json::Arr(items) => items.len() as i64,
+        _ => 0,
+    }
+}
+
+fn has_key(v: json::Json, key: &str) -> bool {
+    let keys = obj_keys(v);
+    let mut i: usize = 0;
+    while i < keys.len() {
+        if keys[i].as_str() == key { return true; }
+        i = i + 1;
+    }
+    false
+}
+
+fn collect_declared_intents(skill: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let b = skill.as_bytes();
+    let mut i: usize = 0;
+    while i < b.len() {
+        if b[i] == 96 {
+            let start = i + 1;
+            let mut j = start;
+            while j < b.len() && b[j] != 96 && b[j] != 10 { j = j + 1; }
+            if j < b.len() && b[j] == 96 {
+                let token = strutil::str_slice(skill, start, j);
+                let tb = token.as_bytes();
+                let mut ok = tb.len() > 0 && tb[0] >= 97 && tb[0] <= 122;
+                let mut k: usize = 0;
+                while k < tb.len() {
+                    let c = tb[k];
+                    if !((c >= 97 && c <= 122) || c == 45) { ok = false; }
+                    k = k + 1;
+                }
+                if ok {
+                    out.push(token);
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        i = i + 1;
+    }
+    out
+}
+
+fn contains_str_vec(items: Vec<String>, needle: &str) -> bool {
+    let mut i: usize = 0;
+    while i < items.len() {
+        if items[i].as_str() == needle { return true; }
+        i = i + 1;
+    }
+    false
+}
+
+fn main() -> i32 {
+    let n = args_count();
+    let mut output = String::new();
+    let mut i = 1;
+    while i < n {
+        let a = args_get(i);
+        if a == "-h" || a == "--help" {
+            println("usage: validate_manifest.py [-h] [--output OUTPUT]");
+            return 0;
+        } else if a == "--output" {
+            output = String::from(args_get(i + 1));
+            i = i + 1;
+        }
+        i = i + 1;
+    }
+    let root = fsutil::skill_root();
+    let manifest_path = strutil::path_join(root.as_str(), "kubrick.manifest.yaml");
+    let mut errors: Vec<String> = Vec::new();
+    let mut manifest = json::json_obj();
+    if !file_exists(manifest_path.as_str()) {
+        let mut msg = String::from("manifest missing: ");
+        msg.push_str(manifest_path.as_str());
+        errors.push(msg);
+    } else {
+        manifest = json::parse_json(fsutil::read_text(manifest_path.as_str()).as_str());
+    }
+
+    if errors.len() == 0 {
+        let required = ["manifest_version", "name", "version", "host", "runtime_profiles", "intents", "legacy_aliases", "artifact_types", "schemas", "providers", "recipes", "optional_integrations", "authority_classes", "exit_codes"];
+        let mut missing: Vec<String> = Vec::new();
+        let mut r: usize = 0;
+        while r < 14 {
+            if !has_key(json::clone_json(manifest), required[r]) {
+                missing.push(String::from(required[r]));
+            }
+            r = r + 1;
+        }
+        missing = strutil::sort_strings(missing);
+        if missing.len() > 0 {
+            let mut msg = String::from("missing top-level keys: ");
+            msg.push_str(strutil::join_str(missing, ", ").as_str());
+            errors.push(msg);
+        } else {
+            if json::json_as_str(json::obj_get(json::clone_json(manifest), "name")).as_str() != "kubrick" {
+                errors.push(String::from("name must be 'kubrick'"));
+            }
+            if json::json_as_str(json::obj_get(json::clone_json(manifest), "host")).as_str() != "hermes" {
+                errors.push(String::from("host must be 'hermes' on the main branch"));
+            }
+            let expected_version = strutil::trim(fsutil::read_text(strutil::path_join(root.as_str(), "VERSION").as_str()).as_str());
+            let version = json::json_as_str(json::obj_get(json::clone_json(manifest), "version"));
+            if version.as_str() != expected_version.as_str() {
+                let mut msg = String::from("manifest version '");
+                msg.push_str(version.as_str());
+                msg.push_str("' does not match VERSION '");
+                msg.push_str(expected_version.as_str());
+                msg.push_str("'");
+                errors.push(msg);
+            }
+            let skill = fsutil::read_text(strutil::path_join(root.as_str(), "SKILL.md").as_str());
+            let declared = collect_declared_intents(skill.as_str());
+            let intents = json::obj_get(json::clone_json(manifest), "intents");
+            let intent_keys = obj_keys(json::clone_json(intents));
+            let mut missing_intents: Vec<String> = Vec::new();
+            let mut ik: usize = 0;
+            while ik < intent_keys.len() {
+                if !contains_str_vec(declared, intent_keys[ik].as_str()) {
+                    missing_intents.push(String::from(intent_keys[ik].as_str()));
+                }
+                ik = ik + 1;
+            }
+            missing_intents = strutil::sort_strings(missing_intents);
+            if missing_intents.len() > 0 {
+                let mut msg = String::from("SKILL.md does not declare intents: ");
+                msg.push_str(strutil::join_str(missing_intents, ", ").as_str());
+                errors.push(msg);
+            }
+            let runtime = strutil::ascii_lower(fsutil::read_text(strutil::path_join(root.as_str(), "references/hermes-runtime-contract.md").as_str()).as_str());
+            let profiles = obj_keys(json::obj_get(json::clone_json(manifest), "runtime_profiles"));
+            let mut p: usize = 0;
+            while p < profiles.len() {
+                if !strutil::contains_str(runtime.as_str(), strutil::ascii_lower(profiles[p].as_str()).as_str()) {
+                    let mut msg = String::from("runtime contract does not document profile '");
+                    msg.push_str(profiles[p].as_str());
+                    msg.push_str("'");
+                    errors.push(msg);
+                }
+                p = p + 1;
+            }
+        }
+    }
+
+    let intents = json::obj_get(json::clone_json(manifest), "intents");
+    let mut action_count: i64 = 0;
+    match json::clone_json(intents) {
+        json::Json::Obj(keys, vals) => {
+            let mut k: usize = 0;
+            while k < keys.len() {
+                action_count = action_count + obj_len(json::obj_get(json::clone_json(vals[k]), "actions"));
+                k = k + 1;
+            }
+        }
+        _ => {}
+    }
+
+    let mut err_json = json::json_arr();
+    let mut e: usize = 0;
+    while e < errors.len() {
+        err_json = json::arr_push(err_json, json::json_str(errors[e].as_str()));
+        e = e + 1;
+    }
+
+    // sort_keys=True
+    let mut report = json::json_obj();
+    report = json::obj_set(report, "action_count", json::json_int(action_count));
+    report = json::obj_set(report, "alias_count", json::json_int(obj_len(json::obj_get(json::clone_json(manifest), "legacy_aliases"))));
+    report = json::obj_set(report, "errors", err_json);
+    report = json::obj_set(report, "host", json::obj_get(json::clone_json(manifest), "host"));
+    report = json::obj_set(report, "intent_count", json::json_int(obj_len(intents)));
+    report = json::obj_set(report, "manifest", json::json_str("kubrick.manifest.yaml"));
+    report = json::obj_set(report, "provider_count", json::json_int(arr_len(json::obj_get(json::clone_json(manifest), "providers"))));
+    report = json::obj_set(report, "schema_count", json::json_int(arr_len(json::obj_get(json::clone_json(manifest), "schemas"))));
+    if errors.len() == 0 {
+        report = json::obj_set(report, "status", json::json_str("PASS"));
+    } else {
+        report = json::obj_set(report, "status", json::json_str("FAIL"));
+    }
+    report = json::obj_set(report, "version", json::obj_get(manifest, "version"));
+    let rendered = json::dumps_indent2(report);
+    if output.as_bytes().len() > 0 {
+        let parent = strutil::path_dirname(output.as_str());
+        fsutil::mkdir_p(parent.as_str());
+        let mut with_nl = String::from(rendered.as_str());
+        with_nl.push_str("\n");
+        fsutil::write_text(output.as_str(), with_nl.as_str());
+    }
+    println(rendered.as_str());
+    if errors.len() == 0 { 0 } else { 1 }
+}

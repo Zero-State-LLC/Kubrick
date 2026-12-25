@@ -1,0 +1,386 @@
+mod strutil;
+mod fsutil;
+mod json;
+
+fn is_word_at(b: &[u8], i: usize) -> bool {
+    if i >= b.len() { false } else { strutil::is_word_byte(b[i]) }
+}
+
+fn find_word_ci(hay: &str, word: &str, from: usize) -> i64 {
+    let h = strutil::ascii_lower(hay);
+    let w = strutil::ascii_lower(word);
+    let hb = h.as_bytes();
+    let wb = w.as_bytes();
+    let mut i = from;
+    while i + wb.len() <= hb.len() {
+        let mut ok = true;
+        let mut j: usize = 0;
+        while j < wb.len() {
+            if hb[i + j] != wb[j] { ok = false; break; }
+            j = j + 1;
+        }
+        if ok {
+            let left = i == 0 || !strutil::is_word_byte(hb[i - 1]);
+            let right = i + wb.len() == hb.len() || !strutil::is_word_byte(hb[i + wb.len()]);
+            if left && right {
+                return i as i64;
+            }
+        }
+        i = i + 1;
+    }
+    -1
+}
+
+fn find_phrase_ci(hay: &str, phrase: &str) -> i64 {
+    let h = strutil::ascii_lower(hay);
+    let p = strutil::ascii_lower(phrase);
+    strutil::find_sub(h.as_str(), p.as_str())
+}
+
+fn first_group_n(text: &str) -> Vec<String> {
+    let words = ["tarot", "ouroboros", "pentagram", "sigil", "alchemy", "kabbalah", "qabalah"];
+    let mut hits: Vec<String> = Vec::new();
+    // Find first word, then later second word; capture from first start to second end.
+    let b = text.as_bytes();
+    let mut i: usize = 0;
+    while i < b.len() && hits.len() < 3 {
+        let mut found_first = false;
+        let mut first_start: usize = 0;
+        let mut first_end: usize = 0;
+        let mut w: usize = 0;
+        while w < 7 {
+            let idx = find_word_ci(text, words[w], i);
+            if idx >= 0 && (!found_first || (idx as usize) < first_start) {
+                found_first = true;
+                first_start = idx as usize;
+                first_end = first_start + words[w].as_bytes().len();
+            }
+            w = w + 1;
+        }
+        if !found_first { break; }
+        let mut found_second = false;
+        let mut second_end: usize = 0;
+        w = 0;
+        while w < 7 {
+            let idx = find_word_ci(text, words[w], first_end);
+            if idx >= 0 {
+                let end = (idx as usize) + words[w].as_bytes().len();
+                if !found_second || end < second_end {
+                    found_second = true;
+                    second_end = end;
+                }
+            }
+            w = w + 1;
+        }
+        if found_second {
+            // Python `.*` is greedy: extend to the last later occult word.
+            let mut last_end = second_end;
+            w = 0;
+            while w < 7 {
+                let mut from = first_end;
+                loop {
+                    let idx = find_word_ci(text, words[w], from);
+                    if idx < 0 { break; }
+                    let end = (idx as usize) + words[w].as_bytes().len();
+                    if end > last_end { last_end = end; }
+                    from = (idx as usize) + 1;
+                }
+                w = w + 1;
+            }
+            hits.push(strutil::str_slice(text, first_start, last_end));
+            i = last_end;
+        } else {
+            break;
+        }
+    }
+    hits
+}
+
+fn collect_phrase_hits(text: &str, phrases: Vec<&str>) -> Vec<String> {
+    let mut hits: Vec<String> = Vec::new();
+    let mut p: usize = 0;
+    while p < phrases.len() && hits.len() < 3 {
+        let idx = find_phrase_ci(text, phrases[p]);
+        if idx >= 0 {
+            hits.push(strutil::str_slice(text, idx as usize, (idx as usize) + phrases[p].as_bytes().len()));
+        }
+        p = p + 1;
+    }
+    hits
+}
+
+fn collect_word_hits(text: &str, words: Vec<&str>) -> Vec<String> {
+    let mut hits: Vec<String> = Vec::new();
+    let mut w: usize = 0;
+    while w < words.len() && hits.len() < 3 {
+        let idx = find_word_ci(text, words[w], 0);
+        if idx >= 0 {
+            hits.push(strutil::str_slice(text, idx as usize, (idx as usize) + words[w].as_bytes().len()));
+        }
+        w = w + 1;
+    }
+    hits
+}
+
+fn gate_o(text: &str) -> Vec<String> {
+    let lefts = ["dialogue", "image", "music", "lighting"];
+    let rights = ["same meaning", "all represent", "all symbolize"];
+    let mut hits: Vec<String> = Vec::new();
+    let mut from: usize = 0;
+    while hits.len() < 3 {
+        let mut found = false;
+        let mut best_start: usize = 0;
+        let mut best_end: usize = 0;
+        let mut i: usize = 0;
+        while i < 4 {
+            let li = find_word_ci(text, lefts[i], from);
+            if li >= 0 {
+                let start = li as usize;
+                if !found || start < best_start {
+                    let left_end = start + lefts[i].as_bytes().len();
+                    let mut r: usize = 0;
+                    let mut right_end: i64 = -1;
+                    while r < 3 {
+                        let rest = strutil::str_slice(text, left_end, text.as_bytes().len());
+                        let ri = find_phrase_ci(rest.as_str(), rights[r]);
+                        if ri >= 0 && (ri as usize) <= 80 {
+                            let end = left_end + (ri as usize) + rights[r].as_bytes().len();
+                            if right_end < 0 || (end as i64) > right_end {
+                                right_end = end as i64;
+                            }
+                        }
+                        r = r + 1;
+                    }
+                    if right_end >= 0 {
+                        found = true;
+                        best_start = start;
+                        best_end = right_end as usize;
+                    }
+                }
+            }
+            i = i + 1;
+        }
+        if !found { break; }
+        hits.push(strutil::str_slice(text, best_start, best_end));
+        from = best_end;
+    }
+    hits
+}
+
+fn add_violation(violations: json::Json, gate: &str, evidence: Vec<String>, repair: &str) -> json::Json {
+    let mut item = json::json_obj();
+    item = json::obj_set(item, "gate", json::json_str(gate));
+    let mut ev = json::json_arr();
+    let mut i: usize = 0;
+    while i < evidence.len() {
+        ev = json::arr_push(ev, json::json_str(evidence[i].as_str()));
+        i = i + 1;
+    }
+    item = json::obj_set(item, "evidence", ev);
+    item = json::obj_set(item, "repair", json::json_str(repair));
+    json::arr_push(violations, item)
+}
+
+fn audit(text: &str) -> json::Json {
+    let mut violations = json::json_arr();
+    let n = first_group_n(text);
+    if n.len() > 0 {
+        violations = add_violation(violations, "N", n, "Reduce mixed occult references to one governing observable operation.");
+    }
+    let o = gate_o(text);
+    if o.len() > 0 {
+        violations = add_violation(violations, "O", o, "Move one channel into counterpoint or remove redundant emphasis.");
+    }
+    let p_phrases = ["red means danger", "bird means freedom", "mirror means identity", "water means emotion"];
+    // collect_phrase_hits needs Vec<&str> - Blood may not allow that easily. Inline.
+    let mut p_hits: Vec<String> = Vec::new();
+    let p0 = find_phrase_ci(text, "red means danger");
+    if p0 >= 0 { p_hits.push(strutil::str_slice(text, p0 as usize, (p0 as usize) + 16)); }
+    let p1 = find_phrase_ci(text, "bird means freedom");
+    if p1 >= 0 && p_hits.len() < 3 { p_hits.push(strutil::str_slice(text, p1 as usize, (p1 as usize) + 18)); }
+    let p2 = find_phrase_ci(text, "mirror means identity");
+    if p2 >= 0 && p_hits.len() < 3 { p_hits.push(strutil::str_slice(text, p2 as usize, (p2 as usize) + 21)); }
+    let p3 = find_phrase_ci(text, "water means emotion");
+    if p3 >= 0 && p_hits.len() < 3 { p_hits.push(strutil::str_slice(text, p3 as usize, (p3 as usize) + 19)); }
+    if p_hits.len() > 0 {
+        violations = add_violation(violations, "P", p_hits, "Replace fixed equivalence with contextual mutation and consequence.");
+    }
+    let mut q_hits: Vec<String> = Vec::new();
+    // repeats? unchanged | same motif again | identical recurrence
+    let q1 = find_phrase_ci(text, "repeats unchanged");
+    let q1b = find_phrase_ci(text, "repeat unchanged");
+    if q1 >= 0 { q_hits.push(strutil::str_slice(text, q1 as usize, (q1 as usize) + 17)); }
+    else if q1b >= 0 { q_hits.push(strutil::str_slice(text, q1b as usize, (q1b as usize) + 16)); }
+    let q2 = find_phrase_ci(text, "same motif again");
+    if q2 >= 0 && q_hits.len() < 3 { q_hits.push(strutil::str_slice(text, q2 as usize, (q2 as usize) + 16)); }
+    let q3 = find_phrase_ci(text, "identical recurrence");
+    if q3 >= 0 && q_hits.len() < 3 { q_hits.push(strutil::str_slice(text, q3 as usize, (q3 as usize) + 20)); }
+    if q_hits.len() > 0 {
+        violations = add_violation(violations, "Q", q_hits, "Mutate ownership, scale, state, rhythm, or function on recurrence.");
+    }
+    let mut r_hits: Vec<String> = Vec::new();
+    let rwords = ["the archetype", "the trickster", "the shadow", "the magician"];
+    let mut ri: usize = 0;
+    while ri < 4 {
+        let idx = find_phrase_ci(text, rwords[ri]);
+        // word boundaries: check nearby
+        if idx >= 0 && r_hits.len() < 3 {
+            r_hits.push(strutil::str_slice(text, idx as usize, (idx as usize) + rwords[ri].as_bytes().len()));
+        }
+        ri = ri + 1;
+    }
+    if r_hits.len() > 0 {
+        violations = add_violation(violations, "R", r_hits, "Describe enacted behavior and relational function instead of naming an archetype.");
+    }
+    let mut s_hits: Vec<String> = Vec::new();
+    let s1 = find_phrase_ci(text, "all traditions");
+    if s1 >= 0 { s_hits.push(strutil::str_slice(text, s1 as usize, (s1 as usize) + 14)); }
+    let s2 = find_phrase_ci(text, "universal symbol");
+    if s2 >= 0 && s_hits.len() < 3 { s_hits.push(strutil::str_slice(text, s2 as usize, (s2 as usize) + 16)); }
+    // same as (zen|hindu|african|indigenous|kabbalah)
+    let same = find_phrase_ci(text, "same as ");
+    if same >= 0 && s_hits.len() < 3 {
+        let rest_start = (same as usize) + 8;
+        let rest = strutil::ascii_lower(strutil::str_slice(text, rest_start, text.as_bytes().len()).as_str());
+        let mut word_len: usize = 0;
+        if rest.as_str().starts_with("zen") { word_len = 3; }
+        else if rest.as_str().starts_with("hindu") { word_len = 5; }
+        else if rest.as_str().starts_with("african") { word_len = 7; }
+        else if rest.as_str().starts_with("indigenous") { word_len = 10; }
+        else if rest.as_str().starts_with("kabbalah") { word_len = 8; }
+        if word_len > 0 {
+            let end = rest_start + word_len;
+            let b = text.as_bytes();
+            if end == b.len() || !strutil::is_word_byte(b[end]) {
+                s_hits.push(strutil::str_slice(text, same as usize, end));
+            }
+        }
+    }
+    if s_hits.len() > 0 {
+        violations = add_violation(violations, "S", s_hits, "Restore provenance boundaries and remove unsupported equivalence.");
+    }
+    let mut u_hits: Vec<String> = Vec::new();
+    let u_ph = ["ignore causality", "symbolism matters more", "sacrifice clarity", "because it is symbolic"];
+    let mut ui: usize = 0;
+    while ui < 4 {
+        let idx = find_phrase_ci(text, u_ph[ui]);
+        if idx >= 0 && u_hits.len() < 3 {
+            u_hits.push(strutil::str_slice(text, idx as usize, (idx as usize) + u_ph[ui].as_bytes().len()));
+        }
+        ui = ui + 1;
+    }
+    if u_hits.len() > 0 {
+        violations = add_violation(violations, "U", u_hits, "Restore causality, agency, readability, and production feasibility.");
+    }
+    let mut w_hits: Vec<String> = Vec::new();
+    let w_ph = ["this proves", "the true meaning is", "the correct interpretation", "it definitely symbolizes"];
+    let mut wi: usize = 0;
+    while wi < 4 {
+        let idx = find_phrase_ci(text, w_ph[wi]);
+        if idx >= 0 && w_hits.len() < 3 {
+            w_hits.push(strutil::str_slice(text, idx as usize, (idx as usize) + w_ph[wi].as_bytes().len()));
+        }
+        wi = wi + 1;
+    }
+    if w_hits.len() > 0 {
+        violations = add_violation(violations, "W", w_hits, "Preserve interpretive openness; keep evidence concrete and avoid closure.");
+    }
+
+    let mut count: i64 = 0;
+    match json::clone_json(violations) {
+        json::Json::Arr(items) => { count = items.len() as i64; }
+        _ => {}
+    }
+    let mut result = json::json_obj();
+    if count == 0 {
+        result = json::obj_set(result, "status", json::json_str("PASS"));
+    } else {
+        result = json::obj_set(result, "status", json::json_str("FAIL"));
+    }
+    result = json::obj_set(result, "violation_count", json::json_int(count));
+    result = json::obj_set(result, "violations", violations);
+    result
+}
+
+fn main() -> i32 {
+    let n = args_count();
+    let mut input = String::new();
+    let mut text_arg = String::new();
+    let mut has_text = false;
+    let mut json_out = false;
+    let mut i = 1;
+    while i < n {
+        let a = args_get(i);
+        if a == "-h" || a == "--help" {
+            println("usage: audit_anti_slop.py [-h] [--input INPUT] [--text TEXT] [--json]");
+            println("");
+            println("options:");
+            println("  -h, --help     show this help message and exit");
+            println("  --input INPUT");
+            println("  --text TEXT");
+            println("  --json");
+            return 0;
+        } else if a == "--json" {
+            json_out = true;
+        } else if a == "--input" {
+            if i + 1 >= n {
+                eprintln("usage: audit_anti_slop.py [-h] [--input INPUT] [--text TEXT] [--json]");
+                eprintln("audit_anti_slop.py: error: argument --input: expected one argument");
+                return 2;
+            }
+            input = String::from(args_get(i + 1));
+            i = i + 1;
+        } else if a == "--text" {
+            if i + 1 >= n {
+                eprintln("usage: audit_anti_slop.py [-h] [--input INPUT] [--text TEXT] [--json]");
+                eprintln("audit_anti_slop.py: error: argument --text: expected one argument");
+                return 2;
+            }
+            text_arg = String::from(args_get(i + 1));
+            has_text = true;
+            i = i + 1;
+        } else {
+            eprintln("usage: audit_anti_slop.py [-h] [--input INPUT] [--text TEXT] [--json]");
+            let mut err = String::from("audit_anti_slop.py: error: unrecognized arguments: ");
+            err.push_str(a);
+            eprintln(err.as_str());
+            return 2;
+        }
+        i = i + 1;
+    }
+    let mut text = String::new();
+    if has_text {
+        text = text_arg;
+    } else {
+        if input.as_bytes().len() == 0 {
+            eprintln("Traceback (most recent call last):");
+            return 1;
+        }
+        text = fsutil::read_text(input.as_str());
+    }
+    let result = audit(text.as_str());
+    let status = json::json_as_str(json::obj_get(json::clone_json(result), "status"));
+    if json_out {
+        println(json::dumps_indent2(result).as_str());
+    } else if status.as_str() == "PASS" {
+        println("PASS");
+    } else {
+        match json::obj_get(result, "violations") {
+            json::Json::Arr(items) => {
+                let mut k: usize = 0;
+                while k < items.len() {
+                    let gate = json::json_as_str(json::obj_get(json::clone_json(items[k]), "gate"));
+                    let repair = json::json_as_str(json::obj_get(json::clone_json(items[k]), "repair"));
+                    let mut line = String::from("Gate ");
+                    line.push_str(gate.as_str());
+                    line.push_str(": ");
+                    line.push_str(repair.as_str());
+                    println(line.as_str());
+                    k = k + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    if status.as_str() == "PASS" { 0 } else { 1 }
+}
