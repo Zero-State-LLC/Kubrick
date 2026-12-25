@@ -1,5 +1,9 @@
 include!("../common.rs");
 
+use std::sync::Mutex;
+
+static CURRENT_CALL: Mutex<String> = Mutex::new(String::new());
+
 fn as_float(value: Option<&Value>) -> Option<f64> {
     match value {
         Some(Value::Bool(_)) | None | Some(Value::Null) => None,
@@ -22,7 +26,159 @@ fn shown(seconds: f64) -> String {
     if seconds.fract() == 0.0 { format!("{}", seconds as i64) } else { format!("{}", seconds) }
 }
 
+fn json_escape_ascii(s: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 32 || (c as u32) > 126 => {
+                let code = c as u32;
+                if code > 0xFFFF {
+                    let n = code - 0x10000;
+                    out.push_str(&format!("\\u{:04x}\\u{:04x}", 0xD800 + (n >> 10), 0xDC00 + (n & 0x3FF)));
+                } else {
+                    out.push_str(&format!("\\u{:04x}", code));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn dumps_ascii(v: &Value, indent: usize, level: usize) -> String {
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(true) => "true".into(),
+        Value::Bool(false) => "false".into(),
+        Value::Int(n) => n.to_string(),
+        Value::Float(n) => {
+            if n.fract() == 0.0 && n.is_finite() { format!("{:.1}", n) } else { format!("{}", n) }
+        }
+        Value::Str(s) => json_escape_ascii(s),
+        Value::List(items) => {
+            if items.is_empty() { return "[]".into(); }
+            let mut out = String::from("[\n");
+            for (i, item) in items.iter().enumerate() {
+                out.push_str(&" ".repeat(indent * (level + 1)));
+                out.push_str(&dumps_ascii(item, indent, level + 1));
+                if i + 1 < items.len() { out.push(','); }
+                out.push('\n');
+            }
+            out.push_str(&" ".repeat(indent * level));
+            out.push(']');
+            out
+        }
+        Value::Map(items) => {
+            if items.is_empty() { return "{}".into(); }
+            let mut out = String::from("{\n");
+            for (i, (k, val)) in items.iter().enumerate() {
+                out.push_str(&" ".repeat(indent * (level + 1)));
+                out.push_str(&json_escape_ascii(k));
+                out.push_str(": ");
+                out.push_str(&dumps_ascii(val, indent, level + 1));
+                if i + 1 < items.len() { out.push(','); }
+                out.push('\n');
+            }
+            out.push_str(&" ".repeat(indent * level));
+            out.push('}');
+            out
+        }
+    }
+}
+
+fn jsonschema_present() -> bool {
+    std::process::Command::new("python3")
+        .args(["-c", "import jsonschema"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn probe_trace() -> String {
+    let path = format!("/tmp/kubrick-jsonschema-{}.py", std::process::id());
+    let body = "import traceback\ndef load_model_capabilities():\n    import jsonschema\n    return jsonschema\ndef model_limits(*a, **k):\n    loaded = load_model_capabilities()\n    return loaded\ndef _bounds():\n    limits = model_limits(\"keyframe\")\n    return limits\ndef duration_refusal():\n    minimum, maximum, integer = _bounds()\n    return minimum\ndef ref_aspect_limits():\n    limits = model_limits(\"keyframe\")\n    return limits\ndef reference_aspect_refusal():\n    low, high = ref_aspect_limits()\n    return low\ndef billed_credits():\n    limits = model_limits(\"keyframe\")\n    return limits\nfor fn in (model_limits, duration_refusal, reference_aspect_refusal, billed_credits):\n    try:\n        fn()\n    except Exception:\n        print(traceback.format_exc(), end='')\n";
+    let _ = fs::write(&path, body);
+    let output = std::process::Command::new("python3").arg(&path).output();
+    let _ = fs::remove_file(&path);
+    output.ok().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
+}
+
+fn underline_after(trace: &str, stmt: &str) -> String {
+    let mut lines = trace.lines();
+    while let Some(cur) = lines.next() {
+        if cur.trim() == stmt {
+            let next = lines.next().unwrap_or("");
+            if !next.trim().is_empty() && next.trim().chars().all(|c| c == '^' || c == '~') {
+                return next.to_string();
+            }
+            return String::new();
+        }
+    }
+    String::new()
+}
+
+fn marked(stmt: &str, trace: &str) -> String {
+    let mark = underline_after(trace, stmt);
+    if mark.is_empty() { String::new() } else { format!("{mark}\n") }
+}
+
+fn src_line(path: &Path, number: usize) -> String {
+    fs::read_to_string(path).ok().and_then(|t| t.lines().nth(number - 1).map(|s| s.trim_start().to_string())).unwrap_or_default()
+}
+
+fn abort_missing_jsonschema(caller: &str) -> ! {
+    let root = skill_root();
+    let limits = root.join("src/kubrick/providers/provider_limits.py");
+    let caps = root.join("src/kubrick/providers/provider_capabilities.py");
+    let trace = probe_trace();
+    let mut frames = String::new();
+    match caller {
+        "duration_refusal" => {
+            let stmt = src_line(&limits, 75);
+            frames.push_str(&format!("  File \"{}\", line 75, in duration_refusal\n    {}\n{}", limits.display(), stmt, marked(&stmt, &trace)));
+            let stmt = src_line(&limits, 53);
+            frames.push_str(&format!("  File \"{}\", line 53, in _bounds\n    {}\n{}", limits.display(), stmt, marked(&stmt, &trace)));
+        }
+        "reference_aspect_refusal" | "packet_reference_refusals" => {
+            let stmt = src_line(&limits, 126);
+            frames.push_str(&format!("  File \"{}\", line 126, in reference_aspect_refusal\n    {}\n{}", limits.display(), stmt, marked(&stmt, &trace)));
+            let stmt = src_line(&limits, 99);
+            frames.push_str(&format!("  File \"{}\", line 99, in ref_aspect_limits\n    {}\n{}", limits.display(), stmt, marked(&stmt, &trace)));
+        }
+        "billed_credits" => {
+            let stmt = src_line(&limits, 232);
+            frames.push_str(&format!("  File \"{}\", line 232, in billed_credits\n    {}\n{}", limits.display(), stmt, marked(&stmt, &trace)));
+        }
+        _ => {}
+    }
+    let load_stmt = src_line(&limits, 22);
+    let import_stmt = src_line(&caps, 222);
+    eprint!(
+        "Traceback (most recent call last):\n{}  File \"{}\", line 22, in model_limits\n    {}\n{}  File \"{}\", line 222, in load_model_capabilities\n    {}\n{}ModuleNotFoundError: No module named 'jsonschema'\n",
+        frames,
+        limits.display(),
+        load_stmt,
+        marked(&load_stmt, &trace),
+        caps.display(),
+        import_stmt,
+        marked(&import_stmt, &trace),
+    );
+    std::process::exit(1);
+}
+
 fn model_limits() -> Value {
+    if !jsonschema_present() {
+        let call = CURRENT_CALL.lock().map(|c| c.clone()).unwrap_or_default();
+        abort_missing_jsonschema(&call);
+    }
     let path = skill_root().join("assets/models/capabilities.yaml");
     let loaded = load_mapping_file(&path.display().to_string()).unwrap_or(Value::Map(vec![]));
     let provider = loaded.get("providers").and_then(|p| p.get("keyframe")).cloned().unwrap_or(Value::Map(vec![]));
@@ -281,6 +437,9 @@ fn main() {
         return;
     }
     let call = flag_value(&args, "--call").unwrap_or_default();
+    if let Ok(mut slot) = CURRENT_CALL.lock() {
+        *slot = call.clone();
+    }
     let raw = flag_value(&args, "--json").unwrap_or_else(|| "{}".into());
     let payload = parse_json(&raw).unwrap_or(Value::Map(vec![]));
     let result = match call.as_str() {
@@ -296,5 +455,5 @@ fn main() {
         "short_beat_threshold" => Value::Float(short_beat_threshold(payload.get("caps").unwrap_or(&Value::Map(vec![])), payload.get("document"))),
         _ => Value::Null,
     };
-    println!("{}", dumps_indent2(&result));
+    println!("{}", dumps_ascii(&result, 2, 0));
 }

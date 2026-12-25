@@ -356,7 +356,12 @@ Library module. Harness called `model_limits`, `duration_refusal`,
 `reference_aspect_refusal`, `packet_reference_refusals`, `image_packet`,
 `billed_credits`, and `short_beat_threshold`. Compared in-range and
 out-of-range durations, reference aspects, a packet refusal, a board
-packet with and without aspect, and billed credits. Results matched.
+packet with and without aspect, and billed credits. With jsonschema
+available, `json.dumps` of those results matches the port, including
+`\u2013` for the en dash in refusal messages. With jsonschema absent,
+`model_limits`, `duration_refusal`, `reference_aspect_refusal`, and
+`billed_credits` raise `ModuleNotFoundError`; the port exits 1 with the
+same provider frames. `image_packet({})` still matches without jsonschema.
 No-args and `--help` match the Python script: both print nothing and exit 0.
 
 ## Not rewritten (68)
