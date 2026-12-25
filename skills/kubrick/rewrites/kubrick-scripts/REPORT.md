@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 52
-- Not rewritten: 56
+- Rewritten in Rust: 54
+- Not rewritten: 54
 
 ## Blood (9)
 
@@ -491,12 +491,34 @@ provider defaults and `load_model_capabilities` raises `ImportError`.
 Results matched. No-args, `--help`, and `--bogus` match the Python
 script: both print nothing and exit 0.
 
-## Not rewritten (56)
+### `scripts/drift_registry.py` -> `rust/ports/drift_registry.rs`
+
+Library module. Harness called `join_mitigations`, `load_registry`, and
+`registry_warnings`. Compared the live registry, a copied registry, the
+copied myslef-minder plan for keyframe and grok-imagine, a stale date, a
+model override, and a constructed plan covering plain-top motion, a
+missing reference, bleed, a location reference, a chained start, a short
+beat, close framing, dim practicals, a startle, a chained snap, and a
+flicker that drops a kept name. A copied registry whose version is not a
+string raised the same schema error. With jsonschema or PyYAML absent,
+loading the registry prints the install message and exits 4, including
+the JSON diagnostic. Results matched. No-args, `--help`, and `--bogus`
+match the Python script: both print nothing and exit 0.
+
+### `scripts/adapt_grok_imagine.py` -> `rust/ports/adapt_grok_imagine.rs`
+
+The Python original dispatches to `scripts/adapt_provider.py` and adds
+`--provider grok-imagine`. The port does the same dispatch. Compared
+`--help`, `-h`, no arguments, `--bogus`, `--packet` with no value, a
+missing packet, the compiled myslef-minder model-adapter packet on
+stdout, and the same packet written with `--output`. stdout, stderr,
+exit code, and the written file matched.
+
+## Not rewritten (54)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
 
-- `scripts/adapt_grok_imagine.py`: verified port not completed
 - `scripts/adapt_keyframe.py`: verified port not completed
 - `scripts/adapt_provider.py`: verified port not completed
 - `scripts/board_image_gate.py`: verified port not completed
@@ -506,7 +528,6 @@ continues on this branch.
 - `scripts/build_model_adapter_packet.py`: verified port not completed
 - `scripts/closed_loop_visual_qa.py`: verified port not completed
 - `scripts/design_surface.py`: verified port not completed
-- `scripts/drift_registry.py`: verified port not completed
 - `scripts/extract_forge_signals.py`: verified port not completed
 - `scripts/film_grammar.py`: verified port not completed
 - `scripts/graph_operators.py`: verified port not completed
