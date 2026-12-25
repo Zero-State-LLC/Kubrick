@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 27
-- Not rewritten: 81
+- Rewritten in Rust: 30
+- Not rewritten: 78
 
 ## Blood (9)
 
@@ -80,7 +80,7 @@ JSON file bytes. stdout and exit code matched.
 Verified: live tree PASS; copied tree with `VERSION` set to `9.9.9`. stdout,
 exit code, and `--output` file bytes matched.
 
-## Rust (27)
+## Rust (30)
 
 Rust was used for these files because the verified ports need JSON object
 order, PyYAML `safe_dump` bytes, or SHA-256 receipt ids. Blood 0.1.0 can
@@ -184,9 +184,11 @@ skill root. Digests matched. No-args behavior matched.
 
 Verified: copied two-node lantern spec. Also the copied `sample-graph` YAML
 whose `node_ids: [lantern, shutter]` and `edge_ids: [0]` are flow lists.
-Python exits 0 and writes block lists with `status: VALID`. The port now
+Python exits 0 and writes block lists with `status: VALID`. The port
 loads those flow lists as lists and matches stdout, written YAML, and exit
-code. No-args usage and the missing `--input` error matched.
+code. `--help` prints the argparse usage and options on stdout and exits 0.
+A missing `--input` file exits 1 with the Python FileNotFoundError
+traceback on stderr and nothing on stdout. Missing `--input` exits 2.
 
 ### `scripts/provenance.py` -> `rust/ports/provenance.rs`
 
@@ -248,9 +250,32 @@ Results matched. No-args behavior matched.
 
 Library module. Harness called `kubrick_out_dir` and `write_json_artifact`
 under a copied `KUBRICK_PROJECT_DIR`. Created paths and written bytes
-matched. No-args behavior matched.
+matched. A bad artifact name exits 4 with the original message. No-args
+behavior matched.
 
-## Not rewritten (81)
+### `scripts/manifest_contract.py` -> `rust/ports/manifest_contract.rs`
+
+Library module. Harness called `validate_manifest` on the live manifest and
+on a copy whose name is not `kubrick`. Error lists matched. A missing file
+and invalid JSON matched the `ManifestError` text. Invalid JSON error text
+comes from CPython `json.loads`, which is the decoder the original uses.
+No-args behavior matched.
+
+### `scripts/spend_safety.py` -> `rust/ports/spend_safety.rs`
+
+Library module. Harness called `whole_seconds`, `quote_unavailable`,
+`classify_submit`, `apply_unavailable_quotes`, and `reconcile_late_bill`.
+Results matched, including the billed-rate table for 4 seconds. No-args
+behavior matched.
+
+### `scripts/capability_caps.py` -> `rust/ports/capability_caps.rs`
+
+Library module. Harness called `model_limits`, `reference_cap_error`, and
+`native_audio_warnings`. With jsonschema absent, `model_limits` matched
+Python: `{"model": null}` or the document model. The cap error and the
+native-audio warning matched. No-args behavior matched.
+
+## Not rewritten (78)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -266,7 +291,6 @@ continues on this branch.
 - `scripts/board_vision.py`: verified port not completed
 - `scripts/build_model_adapter_packet.py`: verified port not completed
 - `scripts/caller_paths.py`: verified port not completed
-- `scripts/capability_caps.py`: verified port not completed
 - `scripts/check_lint_ratchet.py`: verified port not completed
 - `scripts/check_repeatability.py`: verified port not completed
 - `scripts/closed_loop_visual_qa.py`: verified port not completed
@@ -291,7 +315,6 @@ continues on this branch.
 - `scripts/kubrick_compile.py`: verified port not completed
 - `scripts/kubrick_wizard.py`: verified port not completed
 - `scripts/lock_carriers.py`: verified port not completed
-- `scripts/manifest_contract.py`: verified port not completed
 - `scripts/mcp_kubrick_server.py`: verified port not completed
 - `scripts/plan_cues.py`: verified port not completed
 - `scripts/planning_fields.py`: verified port not completed
@@ -312,7 +335,6 @@ continues on this branch.
 - `scripts/script_surface.py`: verified port not completed
 - `scripts/shot_plan.py`: verified port not completed
 - `scripts/spend_plan.py`: verified port not completed
-- `scripts/spend_safety.py`: verified port not completed
 - `scripts/storyboard_prompts.py`: verified port not completed
 - `scripts/surface_common.py`: verified port not completed
 - `scripts/surface_compilers.py`: verified port not completed

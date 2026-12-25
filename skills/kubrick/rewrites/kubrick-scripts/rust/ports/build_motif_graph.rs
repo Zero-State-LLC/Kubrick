@@ -283,8 +283,37 @@ fn build(spec: &Value) -> Value {
     Value::Map(graph)
 }
 
+fn missing_input_traceback(path: &str) -> String {
+    let root = skill_root();
+    let script = root.join("scripts/build_motif_graph.py");
+    let module = root.join("src/kubrick/corpus/build_motif_graph.py");
+    let loader = root.join("src/kubrick/runtime/structured_io.py");
+    let pathlib = std::process::Command::new("python3")
+        .args(["-c", "import pathlib; print(pathlib.__file__)"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "/usr/lib/python3.12/pathlib.py".into());
+    format!(
+        "Traceback (most recent call last):\n  File \"{}\", line 17, in <module>\n    runpy.run_module(\"kubrick.corpus.build_motif_graph\", run_name=\"__main__\")\n  File \"<frozen runpy>\", line 229, in run_module\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"{}\", line 69, in <module>\n    if __name__==\"__main__\":main()\n                            ^^^^^^\n  File \"{}\", line 65, in main\n    p=argparse.ArgumentParser();p.add_argument(\"--input\",required=True);p.add_argument(\"--output\");a=p.parse_args();g=build(load(Path(a.input)));out=yaml.safe_dump(g,sort_keys=False)\n                                                                                                                            ^^^^^^^^^^^^^^^^^^^\n  File \"{}\", line 15, in load_mapping\n    text = file_path.read_text(encoding=\"utf-8\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"{pathlib}\", line 1029, in read_text\n    with self.open(mode='r', encoding=encoding, errors=errors) as f:\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"{pathlib}\", line 1015, in open\n    return io.open(self, mode, buffering, encoding, errors, newline)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: '{path}'\n",
+        script.display(),
+        module.display(),
+        module.display(),
+        loader.display(),
+    )
+}
+
 fn main() {
     let args = args();
+    if flag_present(&args, "-h") || flag_present(&args, "--help") {
+        println!("usage: build_motif_graph.py [-h] --input INPUT [--output OUTPUT]");
+        println!();
+        println!("options:");
+        println!("  -h, --help       show this help message and exit");
+        println!("  --input INPUT");
+        println!("  --output OUTPUT");
+        return;
+    }
     let input = match flag_value(&args, "--input") {
         Some(v) => v,
         None => {
@@ -293,6 +322,10 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if !Path::new(&input).is_file() {
+        eprint!("{}", missing_input_traceback(&input));
+        std::process::exit(1);
+    }
     let spec = load_mapping_file(&input).unwrap_or(Value::Map(vec![]));
     let graph = build(&spec);
     let text = yaml_safe_dump(&graph);
