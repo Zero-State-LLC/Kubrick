@@ -308,7 +308,7 @@ fn underline_for(line: &str, missing: &str) -> String {
         format!("    {line}")
     };
     let body = format!(
-        "import traceback\nfrom pathlib import Path\nfile_path = Path({missing:?})\na = type('A', (), {{'input': {missing:?}}})()\ndef load(p):\n    return Path(p).read_text(encoding='utf-8')\ndef build(x):\n    return x\nclass P:\n    def add_argument(self, *a, **k):\n        return None\n    def parse_args(self):\n        return a\nclass argparse:\n    ArgumentParser = P\nclass yaml:\n    @staticmethod\n    def safe_dump(*a, **k):\n        return ''\ndef main():\n    load(Path(a.input))\ndef f():\n{indented}\ntry:\n    f()\nexcept Exception:\n    print(traceback.format_exc(), end='')\n"
+        "import traceback\nfrom pathlib import Path\nfile_path = Path({missing:?})\na = type('A', (), {{'input': {missing:?}}})()\ndef load(p):\n    return Path(p).read_text(encoding='utf-8')\ndef build(x):\n    return x\nclass P:\n    def add_argument(self, *a, **k):\n        return None\n    def parse_args(self):\n        return a\nclass argparse:\n    ArgumentParser = P\nclass yaml:\n    @staticmethod\n    def safe_dump(*a, **k):\n        return ''\ndef main():\n    load(Path(a.input))\nclass runpy:\n    @staticmethod\n    def run_module(*a, **k):\n        raise FileNotFoundError(2, 'No such file or directory', {missing:?})\ndef f():\n{indented}\ntry:\n    f()\nexcept Exception:\n    print(traceback.format_exc(), end='')\n"
     );
     let _ = fs::write(&probe_path, body);
     let out = std::process::Command::new("python3")
@@ -321,7 +321,12 @@ fn underline_for(line: &str, missing: &str) -> String {
     let mut lines = text.lines();
     while let Some(cur) = lines.next() {
         if cur.trim() == needle {
-            return lines.next().unwrap_or("").to_string();
+            let next = lines.next().unwrap_or("");
+            let mark = next.trim();
+            if !mark.is_empty() && mark.chars().all(|c| c == '^' || c == '~') {
+                return next.to_string();
+            }
+            return String::new();
         }
     }
     String::new()
@@ -374,23 +379,25 @@ fn emit_missing_input_failure(path: &str) -> ! {
     let module_guard = source_line(&module, 69);
     let module_main = source_line(&module, 65);
     let loader_line = source_line(&loader, 15);
+    let script_mark = underline_for(&script_line, path);
     let guard_mark = underline_for(&module_guard, path);
     let main_mark = underline_for(&module_main, path);
     let loader_mark = underline_for(&loader_line, path);
     let pathlib = pathlib_frames(path);
+    let script_under = if script_mark.is_empty() { String::new() } else { format!("{script_mark}\n") };
+    let guard_under = if guard_mark.is_empty() { String::new() } else { format!("{guard_mark}\n") };
+    let main_under = if main_mark.is_empty() { String::new() } else { format!("{main_mark}\n") };
+    let loader_under = if loader_mark.is_empty() { String::new() } else { format!("{loader_mark}\n") };
     eprint!(
-        "Traceback (most recent call last):\n  File \"{}\", line 17, in <module>\n    {}\n  File \"<frozen runpy>\", line {run_module}, in run_module\n  File \"<frozen runpy>\", line {run_code}, in _run_code\n  File \"{}\", line 69, in <module>\n    {}\n{}\n  File \"{}\", line 65, in main\n{}\n{}\n  File \"{}\", line 15, in load_mapping\n{}\n{}\n{}\n",
+        "Traceback (most recent call last):\n  File \"{}\", line 17, in <module>\n    {}\n{script_under}  File \"<frozen runpy>\", line {run_module}, in run_module\n  File \"<frozen runpy>\", line {run_code}, in _run_code\n  File \"{}\", line 69, in <module>\n    {}\n{guard_under}  File \"{}\", line 65, in main\n{}\n{main_under}  File \"{}\", line 15, in load_mapping\n{}\n{loader_under}{}\n",
         script.display(),
         script_line.trim_start(),
         module.display(),
         module_guard.trim_start(),
-        guard_mark,
         module.display(),
         module_main,
-        main_mark,
         loader.display(),
         loader_line,
-        loader_mark,
         pathlib,
     );
     std::process::exit(1);

@@ -187,9 +187,10 @@ whose `node_ids: [lantern, shutter]` and `edge_ids: [0]` are flow lists.
 Python exits 0 and writes block lists with `status: VALID`. The port
 loads those flow lists as lists and matches stdout, written YAML, and exit
 code. `--help` prints the argparse usage and options on stdout and exits 0.
-A missing `--input` file exits 1 with nothing on stdout. The port builds
-the traceback itself from this interpreter's pathlib frames, the checkout
-source lines, and the local underline style. It does not execute
+A missing `--input` file exits 1 with nothing on stdout. The port formats
+the traceback from the local interpreter, including the `runpy.run_module`
+underline when that interpreter prints one, and each pathlib frame once.
+Compared on Python 3.12.3 and Python 3.13.5. The port does not execute
 `scripts/build_motif_graph.py`. Missing `--input` exits 2.
 
 ### `scripts/provenance.py` -> `rust/ports/provenance.rs`
