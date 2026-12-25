@@ -22,8 +22,8 @@ calls the same functions.
 ## Counts
 
 - Rewritten in Blood: 9
-- Rewritten in Rust: 54
-- Not rewritten: 54
+- Rewritten in Rust: 55
+- Not rewritten: 53
 
 ## Blood (9)
 
@@ -514,7 +514,17 @@ missing packet, the compiled myslef-minder model-adapter packet on
 stdout, and the same packet written with `--output`. stdout, stderr,
 exit code, and the written file matched.
 
-## Not rewritten (54)
+### `scripts/plan_cues.py` -> `rust/ports/plan_cues.rs`
+
+Library module. Harness called `extended_drift_hits`, `cleared_keep_names`,
+`technique_matches`, and `keep_clear_warnings`. Compared the copied
+myslef-minder plan and a constructed plan with close framing, dim
+practicals, a startle, a chained snap, a twig snap that is not a camera
+move, a flicker that drops a kept name, a sound peak, an off-screen
+event, and angle triggers. Results matched. No-args, `--help`, and
+`--bogus` match the Python script: both print nothing and exit 0.
+
+## Not rewritten (53)
 
 These files do not yet have a verified Blood or Rust port. Work on them
 continues on this branch.
@@ -542,7 +552,6 @@ continues on this branch.
 - `scripts/kubrick_wizard.py`: verified port not completed
 - `scripts/lock_carriers.py`: verified port not completed
 - `scripts/mcp_kubrick_server.py`: verified port not completed
-- `scripts/plan_cues.py`: verified port not completed
 - `scripts/production_engine.py`: verified port not completed
 - `scripts/production_surface.py`: verified port not completed
 - `scripts/prompt_lint.py`: verified port not completed
