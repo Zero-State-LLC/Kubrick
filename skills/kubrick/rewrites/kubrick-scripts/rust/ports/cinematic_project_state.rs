@@ -138,7 +138,7 @@ fn build(payload: &Value) -> Value {
 
 fn main() {
     let args = args();
-    if args.len() == 1 { return; }
+    if args.len() == 1 || flag_present(&args, "--help") || flag_present(&args, "-h") { return; }
     let raw = flag_value(&args, "--json").unwrap_or_else(|| "{}".into());
     let payload = parse_json(&raw).unwrap_or(Value::Map(vec![]));
     let call = flag_value(&args, "--call").unwrap_or_else(|| "build".into());

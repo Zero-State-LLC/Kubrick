@@ -22,9 +22,7 @@ fn wants_json() -> bool {
 
 fn main() {
     let args = args();
-    if args.len() == 1 {
-        return;
-    }
+    if args.len() == 1 || flag_present(&args, "--help") || flag_present(&args, "-h") { return; }
     let status = flag_value(&args, "--status").unwrap_or_else(|| "NOT_COMPUTABLE".into());
     let code = flag_value(&args, "--code").unwrap_or_else(|| "TEST".into());
     let message = flag_value(&args, "--message").unwrap_or_else(|| "msg".into());

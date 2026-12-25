@@ -91,14 +91,8 @@ fn unique_casefolded(v: &Value) -> Value {
 
 fn main() {
     let args = args();
-    if args.len() >= 2 && (args[1] == "-h" || args[1] == "--help") {
-        println!("usage: value_coerce.py [-h] [--call NAME] [--json JSON]");
-        return;
-    }
-    // No-args matches the Python shim: load and exit 0.
-    if args.len() == 1 {
-        return;
-    }
+    // No-args and --help match the Python shim: load and exit 0.
+    if args.len() == 1 || flag_present(&args, "--help") || flag_present(&args, "-h") { return; }
     let call = flag_value(&args, "--call").unwrap_or_default();
     let raw = flag_value(&args, "--json").unwrap_or_else(|| "null".into());
     let payload = parse_json(&raw).unwrap_or(Value::Null);

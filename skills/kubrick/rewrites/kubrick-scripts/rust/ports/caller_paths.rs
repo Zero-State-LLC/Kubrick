@@ -135,7 +135,7 @@ fn project_path_value(flag: &str, value: &str, root: &Path, force_path: bool) ->
 
 fn main() {
     let args = args();
-    if args.len() == 1 {
+    if args.len() == 1 || flag_present(&args, "--help") || flag_present(&args, "-h") {
         return;
     }
     let call = flag_value(&args, "--call").unwrap_or_else(|| "rewrite".into());

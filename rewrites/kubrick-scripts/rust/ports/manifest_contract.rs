@@ -181,7 +181,7 @@ fn python_json_error(text: &str) -> String {
 
 fn main() {
     let args = args();
-    if args.len() == 1 { return; }
+    if args.len() == 1 || flag_present(&args, "--help") || flag_present(&args, "-h") { return; }
     let path = flag_value(&args, "--path").unwrap_or_else(|| skill_root().join("kubrick.manifest.yaml").display().to_string());
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,

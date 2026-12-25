@@ -58,9 +58,7 @@ fn leakage_findings(layers: &Value) -> Vec<String> {
 
 fn main() {
     let args = args();
-    if args.len() == 1 {
-        return;
-    }
+    if args.len() == 1 || flag_present(&args, "--help") || flag_present(&args, "-h") { return; }
     if args.len() >= 2 && (args[1] == "-h" || args[1] == "--help") {
         println!("usage: layer_leakage.py [--json JSON]");
         return;

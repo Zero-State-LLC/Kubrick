@@ -1,5 +1,6 @@
 include!("../common.rs");
 include!("../path_safety.rs");
+include!("../traceback.rs");
 
 fn require<'a>(data: &'a Value, key: &str) -> Result<&'a Value, String> {
     match data.get(key) {
@@ -324,18 +325,37 @@ fn emit_missing(path: &str) -> ! {
     let root = skill_root();
     let script = root.join("scripts/generate_design_spec.py");
     let module = root.join("src/kubrick/surfaces/generate_design_spec.py");
-    let (run_module, run_code) = runpy_lines();
+    let (run_module, run_code) = tb_runpy_lines();
+    let script_line = tb_source_line(&script, 17);
+    let module_line = tb_source_line(&module, 207);
+    let main_line = tb_source_line(&module, 200);
+    let load_line = tb_source_line(&module, 12);
+    let probe = format!(
+        "import traceback\nfrom pathlib import Path\nclass runpy:\n    @staticmethod\n    def run_module(*a, **k):\n        main()\nargs = type('A', (), {{'input': Path({path:?})}})()\ndef load_data(path):\n    {}\n    return path\ndef main():\n    {}\ntry:\n    {}\nexcept Exception:\n    print(traceback.format_exc(), end='')\n",
+        load_line.trim(),
+        main_line.trim(),
+        script_line.trim(),
+    );
+    let probe_text = tb_probe(&probe);
+    let run_mark = tb_underline_after(&probe_text, script_line.trim());
+    let main_call_mark = tb_underline_after(&probe_text, module_line.trim());
+    let load_mark = tb_underline_after(&probe_text, main_line.trim());
+    let read_mark = tb_underline_after(&probe_text, load_line.trim());
     eprint!(
-        "Traceback (most recent call last):\n  File \"{}\", line 17, in <module>\n    {}\n  File \"<frozen runpy>\", line {run_module}, in run_module\n  File \"<frozen runpy>\", line {run_code}, in _run_code\n  File \"{}\", line 207, in <module>\n    {}\n  File \"{}\", line 200, in main\n    {}\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"{}\", line 12, in load_data\n    {}\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n{}\n",
+        "Traceback (most recent call last):\n  File \"{}\", line 17, in <module>\n    {}\n{}  File \"<frozen runpy>\", line {run_module}, in run_module\n  File \"<frozen runpy>\", line {run_code}, in _run_code\n  File \"{}\", line 207, in <module>\n    {}\n{}  File \"{}\", line 200, in main\n    {}\n{}  File \"{}\", line 12, in load_data\n    {}\n{}{}\n",
         script.display(),
-        source_line(&script, 17).trim_start(),
+        script_line.trim_start(),
+        tb_with_mark(&run_mark),
         module.display(),
-        source_line(&module, 207).trim_start(),
+        module_line.trim_start(),
+        tb_with_mark(&main_call_mark),
         module.display(),
-        source_line(&module, 200).trim_start(),
+        main_line.trim_start(),
+        tb_with_mark(&load_mark),
         module.display(),
-        source_line(&module, 12).trim_start(),
-        pathlib_frames(path),
+        load_line.trim_start(),
+        tb_with_mark(&read_mark),
+        tb_pathlib_frames(path),
     );
     std::process::exit(1);
 }

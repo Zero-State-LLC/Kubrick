@@ -12,9 +12,7 @@ fn field_label(field: &str) -> String {
 
 fn main() {
     let args = args();
-    if args.len() == 1 {
-        return;
-    }
+    if args.len() == 1 || flag_present(&args, "--help") || flag_present(&args, "-h") { return; }
     let field = flag_value(&args, "--field").unwrap_or_default();
     println!("{}", field_label(&field));
 }

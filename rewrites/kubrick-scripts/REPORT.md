@@ -296,7 +296,7 @@ matched.
 Library module. Harness called `rewrite` on relative `--input`, inline
 `--brief` prose, a `--` terminator, project containment, and a project
 read that escapes the project root. Results and the escape error matched.
-No-args behavior matched.
+No-args and `--help` match the Python script: both print nothing and exit 0.
 
 ### `scripts/io_safety.py` -> `rust/ports/io_safety.rs`
 
@@ -311,21 +311,24 @@ Results and written bytes matched. No-args behavior matched.
 
 Library module. Harness called `write_artifact_tree` for a design build
 with markdown, a video shot, and an image QA result. Directory layout and
-written JSON and markdown bytes matched. No-args behavior matched.
+written JSON and markdown bytes matched. No-args and `--help` match the
+Python script: both print nothing and exit 0.
 
 ### `scripts/version_surfaces.py` -> `rust/ports/version_surfaces.rs`
 
 Library module. Harness called `build_report` on the live tree (`READY`)
 and a copied tree whose `VERSION` was changed (`NOT_READY`, 10 mismatches).
-Results matched. No-args behavior matched.
+Results matched. No-args and `--help` match the Python script: both print
+nothing and exit 0.
 
 ### `scripts/propagate_graph_state.py` -> `rust/ports/propagate_graph_state.rs`
 
 Verified: copied two-frame graph and plan, written YAML, `--help`, missing
 required args, invalid source graph, prohibited reset, unknown frame and
 camera fields, unknown grammar terms, and lens warnings. A missing graph
-or plan exits 1 with a traceback formatted by the port. That path does not
-execute `scripts/propagate_graph_state.py`. With jsonschema absent, a
+or plan exits 1 with a traceback formatted by the port from the local
+interpreter's caret style. That path does not execute
+`scripts/propagate_graph_state.py`. With jsonschema absent, a
 camera frame exits 4 with the dependency message. stdout, stderr, exit
 code, and written files matched.
 
@@ -343,7 +346,9 @@ Verified: copied `templates/design-specification.yaml` and the same
 document as JSON. stdout, written markdown, `--help`, and missing required
 args matched. A missing input and a missing `pillars` field exit 1 with
 tracebacks formatted by the port. Those paths do not execute
-`scripts/generate_design_spec.py`.
+`scripts/generate_design_spec.py`. The missing-input traceback follows the
+local interpreter, including whether `runpy.run_module` and `main()` are
+underlined.
 
 ## Not rewritten (69)
 

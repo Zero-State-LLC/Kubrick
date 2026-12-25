@@ -222,7 +222,7 @@ fn build_report(root: &Path) -> Value {
 
 fn main() {
     let args = args();
-    if args.len() == 1 {
+    if args.len() == 1 || flag_present(&args, "--help") || flag_present(&args, "-h") {
         return;
     }
     let raw = flag_value(&args, "--json").unwrap_or_else(|| "{}".into());

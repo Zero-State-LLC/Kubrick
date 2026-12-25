@@ -1,5 +1,6 @@
 include!("../common.rs");
 include!("../path_safety.rs");
+include!("../traceback.rs");
 
 fn jsonschema_present() -> bool {
     std::process::Command::new("python3")
@@ -707,39 +708,42 @@ fn emit_missing(path: &str, graph: bool) -> ! {
     let script = root.join("scripts/propagate_graph_state.py");
     let module = root.join("src/kubrick/plan/propagate_graph_state.py");
     let loader = root.join("src/kubrick/runtime/structured_io.py");
-    let (run_module, run_code) = runpy_lines();
-    let script_line = source_line(&script, 17);
-    let module_line = source_line(&module, 139);
-    let main_line = source_line(&module, 130);
-    let loader_line = source_line(&loader, 15);
-    let call = if graph {
-        "result = propagate(load(args.graph), load(args.plan))"
-    } else {
-        "result = propagate(load(args.graph), load(args.plan))"
-    };
-    let main_mark = underline_for(call, path);
-    let loader_mark = underline_for(&loader_line, path);
-    let main_under = if main_mark.is_empty() { String::new() } else { format!("{main_mark}\n") };
-    let loader_under = if loader_mark.is_empty() { String::new() } else { format!("{loader_mark}\n") };
-    let caret = if graph {
-        "                       ^^^^^^^^^^^^^^^^"
-    } else {
-        "                                         ^^^^^^^^^^^^^^^"
-    };
-    let _ = main_under;
+    let (run_module, run_code) = tb_runpy_lines();
+    let script_line = tb_source_line(&script, 17);
+    let module_line = tb_source_line(&module, 139);
+    let main_line = tb_source_line(&module, 130);
+    let loader_line = tb_source_line(&loader, 15);
+    let present = std::env::temp_dir().join(format!("kubrick-present-{}", std::process::id()));
+    let _ = fs::write(&present, "graph_id: present\n");
+    let graph_path = if graph { path.to_string() } else { present.display().to_string() };
+    let plan_path = if graph { present.display().to_string() } else { path.to_string() };
+    let probe = format!(
+        "import traceback\nfrom pathlib import Path\nclass runpy:\n    @staticmethod\n    def run_module(*a, **k):\n        main()\nargs = type('A', (), {{'graph': {graph_path:?}, 'plan': {plan_path:?}}})()\ndef load(path):\n    file_path = Path(path)\n    {}\n    return file_path\ndef propagate(a, b):\n    return (a, b)\ndef main():\n    {}\ntry:\n    {}\nexcept Exception:\n    print(traceback.format_exc(), end='')\n",
+        loader_line.trim(),
+        main_line.trim(),
+        script_line.trim(),
+    );
+    let probe_text = tb_probe(&probe);
+    let run_mark = tb_underline_after(&probe_text, script_line.trim());
+    let main_call_mark = tb_underline_after(&probe_text, module_line.trim());
+    let load_mark = tb_underline_after(&probe_text, main_line.trim());
+    let read_mark = tb_underline_after(&probe_text, loader_line.trim());
     eprint!(
-        "Traceback (most recent call last):\n  File \"{}\", line 17, in <module>\n    {}\n  File \"<frozen runpy>\", line {run_module}, in run_module\n  File \"<frozen runpy>\", line {run_code}, in _run_code\n  File \"{}\", line 139, in <module>\n    {}\n  File \"{}\", line 130, in main\n    {}\n{caret}\n  File \"{}\", line 15, in load_mapping\n    {}\n{loader_under}{}\n",
+        "Traceback (most recent call last):\n  File \"{}\", line 17, in <module>\n    {}\n{}  File \"<frozen runpy>\", line {run_module}, in run_module\n  File \"<frozen runpy>\", line {run_code}, in _run_code\n  File \"{}\", line 139, in <module>\n    {}\n{}  File \"{}\", line 130, in main\n    {}\n{}  File \"{}\", line 15, in load_mapping\n    {}\n{}{}\n",
         script.display(),
         script_line.trim_start(),
+        tb_with_mark(&run_mark),
         module.display(),
         module_line.trim_start(),
+        tb_with_mark(&main_call_mark),
         module.display(),
         main_line.trim_start(),
+        tb_with_mark(&load_mark),
         loader.display(),
         loader_line.trim_start(),
-        pathlib_frames(path),
+        tb_with_mark(&read_mark),
+        tb_pathlib_frames(path),
     );
-    let _ = (graph, caret);
     std::process::exit(1);
 }
 

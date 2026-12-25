@@ -118,7 +118,7 @@ fn write_artifact_tree(result: &Value, root: &str, write_document: bool) -> Valu
 
 fn main() {
     let args = args();
-    if args.len() == 1 {
+    if args.len() == 1 || flag_present(&args, "--help") || flag_present(&args, "-h") {
         return;
     }
     let raw = flag_value(&args, "--json").unwrap_or_else(|| "{}".into());

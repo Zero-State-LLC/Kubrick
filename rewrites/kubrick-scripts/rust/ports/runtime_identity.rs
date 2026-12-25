@@ -27,9 +27,7 @@ fn file_bundle_digest(root: &Path, paths: &[PathBuf]) -> String {
 
 fn main() {
     let args = args();
-    if args.len() == 1 {
-        return;
-    }
+    if args.len() == 1 || flag_present(&args, "--help") || flag_present(&args, "-h") { return; }
     let call = flag_value(&args, "--call").unwrap_or_default();
     let raw = flag_value(&args, "--json").unwrap_or_else(|| "null".into());
     let payload = parse_json(&raw).unwrap_or(Value::Null);
